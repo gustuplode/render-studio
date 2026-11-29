@@ -4,7 +4,6 @@ import React, {useMemo} from 'react';
 import * as THREE from 'three';
 import {LOOK_RAMP as ramp, lookToon, lookPaint, lookChrome, lookGlass, lookMetal, lookRubber} from '../../look/look';   // LOOK
 import {drawTireTread, drawTireSide, drawGlint, drawLens, drawCoat, drawFace} from '../../look/draw';
-import {pbrHair, pbrLeather, pbrPaint, pbrGlass, pbrMetal, pbrFur, pbrCavity, pbrTyre} from '../../look/materials';   // REALISM: PBR library
 
 export type V3 = [number, number, number];
 export type CarP = {p: V3; ry?: number; col?: string; spin?: number; door?: number; driver?: string; pitch?: number; sc?: number};
@@ -64,8 +63,7 @@ const treadT = typeof document === 'undefined' ? null : drawTireTread();
 const boardT = typeof document === 'undefined' ? null : (() => { const t = drawTireTread(); t.repeat.set(6, 1); return t; })();
 const wheelMats = typeof document === 'undefined' ? null : [lookRubber({map: treadT!, bump: treadT!}), lookRubber({color: '#ffffff', map: drawTireSide()}), lookRubber({color: '#ffffff', map: drawTireSide()})];
 const MAT = (() => { if (typeof document === 'undefined') return null as any; return {
-  body: (c: string) => pbrPaint(c), chrome: lookChrome(), tire: toon({color: '#26222a'}),
-  pglass: pbrGlass('#b6c9d6', {opacity: 0.42}), pmetal: pbrMetal('#ccd1d8', {rough: 0.2}),   // REALISM: physical glass + bright reflector metal
+  body: (c: string) => lookPaint({color: c}), chrome: lookChrome(), tire: toon({color: '#26222a'}),
   fender: (() => { const m = lookPaint({color: '#1d1a20'}); m.side = THREE.DoubleSide; return m; })(),   // V5 two-tone: black fenders + roof insert
   glass: lookGlass({}), glint: new THREE.MeshBasicMaterial({map: drawGlint(0.5), transparent: true, depthWrite: false, side: THREE.DoubleSide}),
   lens: new THREE.MeshBasicMaterial({map: drawLens()}), seam: new THREE.MeshStandardMaterial({color: '#171219', roughness: 0.6, metalness: 0.2}),
@@ -127,14 +125,9 @@ const hubRingGeo = new THREE.TorusGeometry(0.112, 0.012, 8, 24);
 
 /** one detailed wheel: treaded tyre (map+bump), painted sidewall (rings, lettering, whitewall,
     wire spokes), chrome hub dome + ring + 5 lug bolts — everything inside the spin group */
-const tyreGeo = new THREE.TorusGeometry(0.86, 0.185, 12, 36);
-const Wheel: React.FC<{x: number; z: number; sp: number}> = ({x, z, sp}) => {
-  const tyreM = useMemo(() => pbrTyre(), []);
-  return (
+const Wheel: React.FC<{x: number; z: number; sp: number}> = ({x, z, sp}) => (
   <group position={[x, 0.36, z]} rotation={[Math.PI / 2, sp, 0]}>
     <mesh geometry={wheelGeo} material={wheelMats} scale={[0.36, 0.22, 0.36]} castShadow />
-    {/* REALISM: a real torus tyre around the rim — chevron tread bump, worn rubber */}
-    <mesh geometry={tyreGeo} material={tyreM} rotation={[Math.PI / 2, 0, 0]} scale={[0.36, 0.36, 0.5]} castShadow />
     <mesh geometry={shoulderGeo} material={wheelMats[0]} rotation={[Math.PI / 2, 0, 0]} scale={[0.36, 0.36, 0.6]} />
     {[1, -1].map((s) => <group key={s}>
       <mesh geometry={sph} material={MAT.chrome} position={[0, s * 0.105, 0]} scale={[0.104, 0.05, 0.104]} />
@@ -142,8 +135,7 @@ const Wheel: React.FC<{x: number; z: number; sp: number}> = ({x, z, sp}) => {
       {[0, 1, 2, 3, 4].map((i) => { const a = (i / 5) * Math.PI * 2; return <mesh key={i} geometry={cyl} material={MAT.chrome} position={[Math.cos(a) * 0.06, s * 0.118, Math.sin(a) * 0.06]} scale={[0.013, 0.02, 0.013]} />; })}
     </group>)}
   </group>
-  );
-};
+);
 
 /** a bar (cylinder) stretched between two local points — headlight stalks, reins, shafts, cart rails */
 const Bar: React.FC<{a: V3; b: V3; r: number; m: THREE.Material}> = ({a, b, r, m}) => {
@@ -161,17 +153,17 @@ export const Car: React.FC<{c: CarP}> = ({c}) => {
         <mesh geometry={carGeo} material={col} castShadow receiveShadow />
         {/* side glass in BOTH framed windows (B-pillar between) + glints */}
         {[-0.795, 0.795].map((z) => <group key={'wg' + z}>
-          <mesh geometry={winGeoF} material={MAT.pglass} position={[0, 0, z]} />
-          <mesh geometry={winGeoR} material={MAT.pglass} position={[0, 0, z]} />
+          <mesh geometry={winGeoF} material={MAT.glass} position={[0, 0, z]} />
+          <mesh geometry={winGeoR} material={MAT.glass} position={[0, 0, z]} />
         </group>)}
         {[-0.81, 0.81].map((z) => <mesh key={'g' + z} geometry={plane} material={MAT.glint} position={[0.35, 1.45, z]} rotation={[0, z > 0 ? 0 : Math.PI, -0.35]} scale={[0.45, 0.26, 1]} />)}
         {/* windshield + rear glass laid on the body slopes, chrome centre bar on the shield */}
         <group position={[0.796, 1.497, 0]} rotation={[0, 0, -2.599]}>
-          <mesh geometry={plane} material={MAT.pglass} rotation={[0, Math.PI / 2, 0]} scale={[1.30, 0.66, 1]} />
+          <mesh geometry={plane} material={MAT.glass} rotation={[0, Math.PI / 2, 0]} scale={[1.30, 0.66, 1]} />
           <mesh geometry={box} material={MAT.chrome} position={[0, 0, 0]} scale={[0.02, 0.68, 0.035]} />
         </group>
         <group position={[-1.399, 1.496, 0]} rotation={[0, 0, 2.662]}>
-          <mesh geometry={plane} material={MAT.pglass} rotation={[0, Math.PI / 2, 0]} scale={[1.16, 0.52, 1]} />
+          <mesh geometry={plane} material={MAT.glass} rotation={[0, Math.PI / 2, 0]} scale={[1.16, 0.52, 1]} />
         </group>
         {/* black roof insert panel — two-tone cue #1 */}
         <mesh geometry={box} material={MAT.fender} position={[-0.32, 1.80, 0]} scale={[1.30, 0.045, 1.28]} castShadow />
@@ -220,8 +212,7 @@ export const Car: React.FC<{c: CarP}> = ({c}) => {
           <Bar a={[1.80, 0.82, s * 0.64]} b={[1.95, 1.01, s * 0.57]} r={0.022} m={MAT.chrome} />
           <mesh geometry={sph} material={MAT.chrome} position={[1.99, 1.03, s * 0.56]} scale={[0.13, 0.115, 0.115]} castShadow />
           <mesh geometry={hubRingGeo} material={MAT.chrome} position={[2.08, 1.03, s * 0.56]} rotation={[0, Math.PI / 2, 0]} scale={0.88} />
-          <mesh geometry={circ} material={MAT.pmetal} position={[2.10, 1.03, s * 0.56]} rotation={[0, Math.PI / 2, 0]} scale={0.082} />
-          <mesh geometry={sph} material={MAT.pglass} position={[2.115, 1.03, s * 0.56]} scale={[0.038, 0.088, 0.088]} castShadow />
+          <mesh geometry={circ} material={MAT.lens} position={[2.112, 1.03, s * 0.56]} rotation={[0, Math.PI / 2, 0]} scale={0.088} />
         </group>)}
         <mesh geometry={cyl} material={MAT.chrome} position={[2.0, 0.90, 0.30]} rotation={[0, 0, Math.PI / 2]} scale={[0.016, 0.13, 0.016]} />
         <mesh position={[2.08, 0.90, 0.30]} rotation={[0, 0, -Math.PI / 2]}><coneGeometry args={[0.045, 0.09, 12]} /><primitive object={MAT.chrome} attach="material" /></mesh>
@@ -283,8 +274,8 @@ export const Meter: React.FC<{c: MeterP}> = ({c}) => {
 // swells (hindquarter + chest) blended through a slightly tucked mid-barrel —
 // never one sphere. Belly sag is a whisper (<=0.012) at mid-barrel only; the
 // back line is near-straight with a small withers rise to exactly H. Coat tonal
-// zones (dark back / warm flanks / pale belly) ride as VERTEX COLOURS over
-// pbrFur. Neck and tail are lofted tubes; the HEAD is a displaced sphere
+// zones (dark back / warm flanks / pale belly) ride as VERTEX COLOURS over the
+// town coat material. Neck and tail are lofted tubes; the HEAD is a displaced sphere
 // (broad forehead, cheek swell, long tapered drooped muzzle).
 const sstep = (x: number, a: number, b: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const hgauss = (x: number, cx: number, s: number) => Math.exp(-((x - cx) * (x - cx)) / s);
@@ -363,6 +354,12 @@ const horseNeckG = loftGeo([[0, -0.14, 0], [0.01, 0.18, 0], [0.02, 0.42, 0], [0.
 // hocks (~0.74) — fuller mid-fall, soft taper, NO ball/tube end
 const horseTailG = loftGeo([[-0.84, 1.60, 0], [-0.905, 1.34, 0], [-0.945, 1.04, 0], [-0.935, 0.74, 0]], [0.052, 0.080, 0.076, 0.042], [0.72, 0.72, 0.70, 0.66]);
 // V5: high-segment sphere for the horse only — at proof size the shared 16x12 sphere facets
+// TOWN MATERIALS (restored 2026-11-29 per Abid's order): the horse wears the upgraded
+// kit's own materials again — satin MeshStandardMaterial + drawCoat canvas (a near-white
+// multiplier, so the coat colour tints it) — NOT the PBR library. The sculpted body/head
+// keep their vertex-colour tonal zones (dark back / warm flank / pale belly), which the
+// town coat material multiplies exactly as the canvas does.
+const coatT = typeof document === 'undefined' ? null : drawCoat();
 const sphH = new THREE.SphereGeometry(1, 28, 20);
 type HorseP = NonNullable<Things['horse']>;
 const HL: React.FC<{front: boolean; side: 1 | -1; sw: number; flex: number; m: any; dark: any; hoof: any; white: any; mane: any; sock?: boolean}> = ({front, side, sw, flex, m, dark, hoof, white, mane, sock}) => (
@@ -401,16 +398,20 @@ export const Horse: React.FC<{h: HorseP; f: number}> = ({h, f}) => {
   const pose = h.pose ?? 'stand', coat = h.coat ?? '#6e3517';   // deep warm BAY
   const M = useMemo(() => {
     const c = new THREE.Color(coat), dk = c.clone().multiplyScalar(0.30);   // black-brown points
-    const coatV = pbrFur(coat, {repeat: 2}); coatV.vertexColors = true;      // sculpted body/head read their zones from vertex colours
-    return {coat: coatV, coatP: pbrFur(coat, {repeat: 2}),
+    // TOWN COAT (upgraded-kit spec): satin standard material, roughness 0.58, env 0.35,
+    // drawCoat map. `coat` adds vertexColors so the sculpted barrel/head keep their
+    // built-in tonal zones; `coatP` is the same material without them (plain parts).
+    const coatV = new THREE.MeshStandardMaterial({color: c, map: coatT ?? undefined, roughness: 0.58, metalness: 0.0, envMapIntensity: 0.35});
+    coatV.vertexColors = true;
+    return {coat: coatV, coatP: new THREE.MeshStandardMaterial({color: c, map: coatT ?? undefined, roughness: 0.58, metalness: 0.0, envMapIntensity: 0.35}),
       dark: new THREE.MeshStandardMaterial({color: dk, roughness: 0.62, metalness: 0.0, envMapIntensity: 0.3}),
       muzzle: new THREE.MeshStandardMaterial({color: '#4f3a26', roughness: 0.6, metalness: 0.0, envMapIntensity: 0.35}),
-      mane: pbrHair(h.mane ?? '#3a2410'), leather: pbrLeather('#4a2c17'), leatherD: pbrLeather('#2e1a0e'),
-      hoof: pbrMetal('#3a352f', {rough: 0.5}),
-      eye: new THREE.MeshPhysicalMaterial({color: '#2a1508', roughness: 0.06, metalness: 0.0, clearcoat: 1.0, clearcoatRoughness: 0.04, envMapIntensity: 1.6}),
-      lid: pbrFur(new THREE.Color(coat).multiplyScalar(0.92).getStyle(), {repeat: 2}),
-      cav: pbrCavity('#1c0f08'),
-      white: new THREE.MeshStandardMaterial({color: '#f2ede2', roughness: 0.9, metalness: 0.0, envMapIntensity: 0.35})};
+      mane: lookToon({color: h.mane ?? '#2a1709'}), leather: lookToon({color: '#4a2c17'}), leatherD: lookToon({color: '#2e1a0e'}),
+      hoof: lookMetal({color: '#3b352f', rough: 0.5}),
+      eye: new THREE.MeshStandardMaterial({color: '#17101a', roughness: 0.22, metalness: 0.1}),
+      lid: new THREE.MeshStandardMaterial({color: c.clone().multiplyScalar(0.92), map: coatT ?? undefined, roughness: 0.58, metalness: 0.0, envMapIntensity: 0.35}),
+      cav: new THREE.MeshStandardMaterial({color: dk, roughness: 0.62, metalness: 0.0, envMapIntensity: 0.3}),
+      white: lookToon({color: '#f7f2e7'})};
   }, [coat, h.mane]);
   const ry = h.ry ?? (h.dir === -1 ? Math.PI / 2 : -Math.PI / 2);
   const ph = h.phase ?? 2.2;
