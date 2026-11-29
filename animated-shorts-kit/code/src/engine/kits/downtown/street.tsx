@@ -9,7 +9,7 @@ import {pbrHair, pbrLeather, pbrPaint, pbrGlass, pbrMetal, pbrFur, pbrCavity, pb
 export type V3 = [number, number, number];
 export type CarP = {p: V3; ry?: number; col?: string; spin?: number; door?: number; driver?: string; pitch?: number; sc?: number};
 export type MeterP = {p: V3; flag?: number; coin?: number; rise?: number};
-export type Things = {table?: {p: V3; k?: number; chairs?: number[]; lift?: number}; bulb?: {p: V3; k: number}; rope?: [V3, V3]; horse?: {p: V3; dir?: 1 | -1; bob?: number; rope?: V3; ry?: number; pose?: 'stand' | 'walk' | 'startle'; phase?: number; coat?: string; cart?: boolean}; paper?: {p: V3; t: number; ry?: number};
+export type Things = {table?: {p: V3; k?: number; chairs?: number[]; lift?: number}; bulb?: {p: V3; k: number}; rope?: [V3, V3]; horse?: {p: V3; dir?: 1 | -1; bob?: number; rope?: V3; ry?: number; pose?: 'stand' | 'walk' | 'startle'; phase?: number; coat?: string; mane?: string; cart?: boolean}; paper?: {p: V3; t: number; ry?: number};
   ticket?: {p: V3; ry?: number; s?: number; hand?: string}; placards?: {p: V3; text: string; tilt?: number}[]; coins?: {p: V3; n: number; t: number; hand?: string}[]};
 // solids registration (U4a): this kit has NO static set geometry — cars, meters, the
 // horse and the card table are dynamic staging objects whose boxes the checkers build
@@ -405,13 +405,13 @@ export const Horse: React.FC<{h: HorseP; f: number}> = ({h, f}) => {
     return {coat: coatV, coatP: pbrFur(coat, {repeat: 2}),
       dark: new THREE.MeshStandardMaterial({color: dk, roughness: 0.62, metalness: 0.0, envMapIntensity: 0.3}),
       muzzle: new THREE.MeshStandardMaterial({color: '#4f3a26', roughness: 0.6, metalness: 0.0, envMapIntensity: 0.35}),
-      mane: pbrHair('#3a2410'), leather: pbrLeather('#4a2c17'), leatherD: pbrLeather('#2e1a0e'),
+      mane: pbrHair(h.mane ?? '#3a2410'), leather: pbrLeather('#4a2c17'), leatherD: pbrLeather('#2e1a0e'),
       hoof: pbrMetal('#3a352f', {rough: 0.5}),
       eye: new THREE.MeshPhysicalMaterial({color: '#2a1508', roughness: 0.06, metalness: 0.0, clearcoat: 1.0, clearcoatRoughness: 0.04, envMapIntensity: 1.6}),
       lid: pbrFur(new THREE.Color(coat).multiplyScalar(0.92).getStyle(), {repeat: 2}),
       cav: pbrCavity('#1c0f08'),
       white: new THREE.MeshStandardMaterial({color: '#f2ede2', roughness: 0.9, metalness: 0.0, envMapIntensity: 0.35})};
-  }, [coat]);
+  }, [coat, h.mane]);
   const ry = h.ry ?? (h.dir === -1 ? Math.PI / 2 : -Math.PI / 2);
   const ph = h.phase ?? 2.2;
   const walk = pose === 'walk', startle = pose === 'startle';
