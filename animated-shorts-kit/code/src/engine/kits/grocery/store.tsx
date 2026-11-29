@@ -7,6 +7,7 @@ import {LOOK_RAMP as ramp, lookToon, LOOK_PREM, X} from '../../look/look';
 import {drawSign, drawTiles, drawWallpaper, drawWire, drawAwning, drawValance, drawCalendar, drawCoin, drawBulb, drawWood, drawBrick, drawMatcap, drawTin, drawAsphalt, drawSidewalk, drawBurlap, drawCanLabel, drawBoxLabel, drawPrices, drawPlaque, drawChalk, drawDay, drawDisplay, drawInterior, drawSkyBack, drawPegboard, drawRegister, drawTag, drawDial, drawClock, drawBarrelEnd} from '../../look/draw';
 import {shotAt, ease, pop, V, type V3} from '../../core/clock';
 import {CART_K} from '../../chars/charparts';
+import {grocerySolids, registerSolids} from '../../check/solids_registry';
 /** shopping cart pose */
 export type CartP = {p: V3; ry?: number; wood?: number; wheels?: number; b1?: number; b2?: number; fill?: number; dust?: number; spin?: number; sc?: number};
 /** mood: 0 = warm store, 1 = blue night (video 1 day 3); the parking-meter story keeps 0 */
@@ -429,3 +430,13 @@ const Extras: React.FC<{m: Mats; f: number; x: string[]}> = ({m, f, x}) => {
 
 export {useMats, Set, Cart, Extras};
 export type {Mats};
+
+// ---------- solids registration (U4a) ----------
+// ALL of this set's solids (store shell, facade, shelves, counter, workshop…)
+// are registered with the checkers' solids registry so CAMIN is a HARD fail
+// for the camera entering — or crossing — any of them. The boxes are pure
+// data in check/solids_registry.ts (grocerySolids(), derived from the Set
+// placements above — keep them in step if the geometry moves); the checkers
+// cannot import this React module, so registration there is what gates read.
+export const GROCERY_SOLIDS = grocerySolids();
+registerSolids('kit:grocery', GROCERY_SOLIDS);
