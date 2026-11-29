@@ -22,9 +22,12 @@ takes.ts (camera), set.tsx (which sets/props), look.ts (story mood). Then run re
 | src/engine/look/draw.ts | procedural textures (brick, tiles, wallpaper, signs, labels, coins, clock…) |
 | src/engine/look/look.ts | BASIC look: flat toon ramp, one light rig, plain sky |
 | src/engine/render/Video.tsx | BASIC render: lights + set + characters + captions |
-| src/engine/core/* | clock (shots/words → frames), staging (paths, cars, seats, auto-gaze) |
+| src/engine/core/* | clock (shots/words → frames), staging (paths, cars, seats, auto-gaze), **warp.ts — the speed-graph helper (`makeWarp`), see effect.md** |
 | src/engine/camera/* | framing solver + continuous camera "takes" |
 | src/engine/check/* | logic checker, framing checker, hard gates |
-| src/engine/tools/* | timeline.py (voice words → timeline), sheet.py (contact sheets), align.py, sbs.py |
+| src/engine/fx/fx.tsx | **shared VFX: DustBurst, ShockRing, Fx event runner, DropIn (bounce drop-in)** |
+| src/engine/tools/* | timeline.py (voice words → timeline), sheet.py (contact sheets), align.py, sbs.py, **gen_warp.py (bake a PCHIP speed-graph WARP table from a JSON spec)**, **sfx/ (the procedural SFX kit: sfx_gen.py + recipes README + a worked mix example)** |
+
+Engine upgrades merged 2026-11-28 (all additive/opt-in, older stories render exactly as before): the emotion system (`PersonP.emo`, `blinkF`, cheek amplitude to 1.8, cocky/determined expressions — in chars/), CAPTION_FX kinetic captions (render/Video.tsx; a story opts in by exporting CAPTION_FX from its timeline), the V3 gloss materials + RoomEnvironment (look/ + render/), the V5 horse + 1930s sedan (kits/downtown/street.tsx), tyre tread/sidewall textures (look/draw.ts). The root docs (../work.md, ../effect.md, ../sound.md, …) are the operating manual for all of it.
 
 Not included: the premium look (ink outlines on sets, grading, AO, bloom, depth of field) — that is a separate kit.
