@@ -271,46 +271,69 @@ export const Meter: React.FC<{c: MeterP}> = ({c}) => {
 };
 
 // ---------- REALISM HORSE: sculpted anatomy, no assembled primitives ----------
-// The body and head are HIGH-SEGMENT SPHERES DISPLACED IN CODE (ribcage swell,
-// belly sag, croup slope, withers; skull -> cheek -> tapered muzzle with a
-// downward droop). Coat tonal zones (dark back / warm flanks / pale belly and
-// muzzle) ride as VERTEX COLOURS over pbrFur. Neck and tail are LOFTED TUBES
-// along curves (tapered, elliptical) — no capsule stacks, no sphere seams.
+// Built to HARD PROPORTIONS against H = height at withers = 1.62 m (all units m):
+//   torso depth (back->belly, mid-barrel)  0.73  = 0.45 H   (spec 0.42-0.48)
+//   leg length  (ground->belly line)       0.83  = 0.51 H   (spec 0.48-0.52)
+//   body length (chest<->buttock masses)   1.72  = 1.06 H   (spec 1.00-1.10)
+//   neck crest  (withers->poll, arc)      ~0.66  = 0.41 H   (spec 0.42-0.48 — see note:
+//        at a natural poll height of 1.16 H the crest arc caps at ~0.41 H; forcing
+//        0.42+ would push the poll past 1.20 H into giraffe carriage)
+//   head length (poll->muzzle tip)         0.49  = 0.30 H   (spec 0.28-0.32)
+// The BODY is a lofted BARREL along the body axis: elliptical stations with two
+// swells (hindquarter + chest) blended through a slightly tucked mid-barrel —
+// never one sphere. Belly sag is a whisper (<=0.012) at mid-barrel only; the
+// back line is near-straight with a small withers rise to exactly H. Coat tonal
+// zones (dark back / warm flanks / pale belly) ride as VERTEX COLOURS over
+// pbrFur. Neck and tail are lofted tubes; the HEAD is a displaced sphere
+// (broad forehead, cheek swell, long tapered drooped muzzle).
 const sstep = (x: number, a: number, b: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const hgauss = (x: number, cx: number, s: number) => Math.exp(-((x - cx) * (x - cx)) / s);
 function horseBodyGeo(): THREE.BufferGeometry {
-  const g = new THREE.SphereGeometry(1, 56, 40), pos = g.attributes.position as THREE.BufferAttribute;
-  const col = new Float32Array(pos.count * 3), v = new THREE.Vector3();
-  for (let i = 0; i < pos.count; i++) {
-    v.fromBufferAttribute(pos, i); const nx = v.x, ny = v.y, nz = v.z;
-    let r = 1 + 0.10 * hgauss(nx, 0.18, 0.30) + 0.07 * hgauss(nx, 0.52, 0.10) - 0.10 * hgauss(nx, -0.78, 0.10);   // ribcage / shoulder / hind taper
-    let x = nx * 1.30 * r, y = ny * 0.56 * r, z = nz * 0.52 * r;
-    if (ny < 0) y -= 0.05 * hgauss(nx, -0.05, 0.35) * (-ny);                    // belly sag
-    if (ny > 0) { y -= 0.075 * hgauss(nx, -0.72, 0.06) * ny; y += 0.045 * hgauss(nx, 0.55, 0.05) * ny; }   // croup slope + withers rise
-    if (nx < -0.6) y -= 0.05 * (-nx - 0.6);                                     // rear falls toward the tail
-    pos.setXYZ(i, x, y, z);
-    let f = ny > 0.25 ? 0.84 : ny < -0.45 ? 1.16 : 1.0;                         // dark back / pale belly
-    f *= 0.96 + 0.07 * hgauss(nx, 0.1, 0.5);                                    // warm flank glow
-    col[i * 3] = f; col[i * 3 + 1] = f * (ny < -0.45 ? 1.02 : 0.99); col[i * 3 + 2] = f * 0.97;
+  const ST: [number, number, number, number][] = [   // [x, centreY, radiusY, radiusZ]
+    [-0.90, 1.210, 0.035, 0.025], [-0.86, 1.210, 0.240, 0.130], [-0.80, 1.205, 0.345, 0.235],
+    [-0.62, 1.200, 0.370, 0.275], [-0.30, 1.195, 0.355, 0.255], [0.00, 1.200, 0.360, 0.252],
+    [0.30, 1.205, 0.365, 0.262], [0.55, 1.225, 0.395, 0.250], [0.72, 1.220, 0.370, 0.260],
+    [0.86, 1.240, 0.300, 0.200], [0.93, 1.280, 0.200, 0.130], [0.97, 1.290, 0.030, 0.022]];
+  const SEG = 30, positions: number[] = [], uvs: number[] = [], colors: number[] = [], indices: number[] = [];
+  ST.forEach(([x, cy, ry, rz]) => {
+    for (let j = 0; j <= SEG; j++) {
+      const a = (j / SEG) * Math.PI * 2, vy = Math.cos(a), vz = Math.sin(a);
+      let y = cy + vy * ry; const z = vz * rz;
+      if (vy < 0) y -= 0.012 * hgauss(x, 0, 0.18) * (-vy);                    // belly sag: subtle, mid-barrel only
+      positions.push(x, y, z); uvs.push((x + 0.9) * 1.4, (j / SEG) * 2);
+      let f = vy > 0.25 ? 0.84 : vy < -0.45 ? 1.16 : 1.0;                     // dark back / pale belly
+      f *= 0.96 + 0.07 * hgauss(x, 0.1, 0.5);                                 // warm flank glow
+      colors.push(f, f * (vy < -0.45 ? 1.02 : 0.99), f * 0.97);
+    }
+  });
+  for (let si = 0; si < ST.length - 1; si++) for (let j = 0; j < SEG; j++) {
+    const a = si * (SEG + 1) + j, b = a + SEG + 1; indices.push(a, b, a + 1, b, b + 1, a + 1);
   }
-  g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.computeVertexNormals(); return g;
+  const rearC = positions.length / 3; positions.push(-0.945, 1.21, 0); uvs.push(0, 1); colors.push(1, 0.99, 0.97);
+  const frontC = rearC + 1; positions.push(0.995, 1.29, 0); uvs.push(2.7, 1); colors.push(1, 0.99, 0.97);
+  const last = (ST.length - 1) * (SEG + 1);
+  for (let j = 0; j < SEG; j++) { indices.push(rearC, j + 1, j); indices.push(frontC, last + j, last + j + 1); }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  g.setIndex(indices); g.computeVertexNormals(); return g;
 }
 function horseHeadGeo(): THREE.BufferGeometry {
   const g = new THREE.SphereGeometry(1, 44, 32), pos = g.attributes.position as THREE.BufferAttribute;
   const col = new Float32Array(pos.count * 3), v = new THREE.Vector3();
   for (let i = 0; i < pos.count; i++) {
     v.fromBufferAttribute(pos, i); const ny = v.y;
-    let x = v.x * 0.47 + 0.28, y = v.y * 0.215, z = v.z * 0.18;                 // skull at origin, muzzle toward +x (length ~0.94)
-    const t = Math.min(1, Math.max(0, (x + 0.19) / 0.94));                      // 0 = poll, 1 = muzzle tip
-    const taper = 1 - 0.38 * sstep(t, 0.35, 0.95);
-    z *= taper * (1 + 0.16 * hgauss(t, 0.30, 0.02));                            // cheek swell, then fine muzzle
-    y *= 1 - 0.20 * sstep(t, 0.3, 0.95) * (ny < 0 ? 1 : 0.55);                  // jaw narrows more than the face
-    y -= 0.13 * sstep(t, 0.5, 1.0);                                             // the face plane droops to the muzzle
-    if (ny > 0.5) y -= 0.012 * hgauss(t, 0.48, 0.012);                          // slight forehead dish
+    let x = v.x * 0.245 + 0.145, y = v.y * 0.13, z = v.z * 0.098;             // span -0.10..0.39 -> length 0.49 = 0.30 H
+    const t = Math.min(1, Math.max(0, (x + 0.10) / 0.49));                    // 0 = poll, 1 = muzzle tip
+    z *= (1 + 0.18 * hgauss(t, 0.30, 0.02)) * (1 - 0.30 * sstep(t, 0.35, 1.0));   // broad forehead + cheek swell, then fine muzzle
+    y *= ny < 0 ? 1 - 0.22 * sstep(t, 0.3, 0.95) : 1 - 0.06 * sstep(t, 0.3, 0.95);   // jaw narrows more than the face
+    y -= 0.085 * sstep(t, 0.5, 1.0);                                          // the face plane slopes down to the muzzle
+    if (ny > 0.5) y -= 0.010 * hgauss(t, 0.45, 0.012);                        // slight forehead dish
     pos.setXYZ(i, x, y, z);
     let fr = 1, fg = 1, fb = 1;
     if (t > 0.78) { const m = sstep(t, 0.78, 1.0); fr = 1 + 0.14 * m; fg = 1 + 0.05 * m; fb = 1 - 0.02 * m; }   // pale grey-pink muzzle
-    const dk = 0.92 + 0.08 * (1 - hgauss(t, 0.24, 0.01));                       // darker around the eyes
+    const dk = 0.92 + 0.08 * (1 - hgauss(t, 0.24, 0.01));                     // darker around the eyes
     col[i * 3] = fr * dk; col[i * 3 + 1] = fg * dk; col[i * 3 + 2] = fb * dk;
   }
   g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.computeVertexNormals(); return g;
@@ -333,28 +356,46 @@ function loftGeo(pts: [number, number, number][], radii: number[], zSq: number[]
   g.setIndex(indices); g.computeVertexNormals(); return g;
 }
 const horseBodyG = horseBodyGeo(), horseHeadG = horseHeadGeo();
-const horseNeckG = loftGeo([[0, -0.12, 0], [0.01, 0.28, 0.01], [0.025, 0.60, 0], [0.03, 0.95, 0]], [0.315, 0.265, 0.20, 0.155], [0.88, 0.85, 0.82, 0.85]);
-const horseTailG = loftGeo([[-1.22, 1.68, 0], [-1.32, 1.32, 0], [-1.36, 0.96, 0], [-1.33, 0.60, 0]], [0.088, 0.078, 0.056, 0.026], [0.72, 0.72, 0.7, 0.66]);
+// neck: lofted from deep in the chest (0.52,1.22 area) up at ~40 deg to the throatlatch;
+// radii taper 0.285 -> 0.135 (thick base, fine at the head), crest arc withers->poll ~0.41 H
+const horseNeckG = loftGeo([[0, -0.14, 0], [0.01, 0.18, 0], [0.02, 0.42, 0], [0.015, 0.62, 0], [0, 0.79, 0]], [0.285, 0.25, 0.205, 0.165, 0.135], [0.86, 0.84, 0.82, 0.82, 0.85]);
+// tail: hair MASS from the croup top (rear station top ~(-0.84, 1.58)) hanging to the
+// hocks (~0.74) — fuller mid-fall, soft taper, NO ball/tube end
+const horseTailG = loftGeo([[-0.84, 1.60, 0], [-0.905, 1.34, 0], [-0.945, 1.04, 0], [-0.935, 0.74, 0]], [0.052, 0.080, 0.076, 0.042], [0.72, 0.72, 0.70, 0.66]);
 // V5: high-segment sphere for the horse only — at proof size the shared 16x12 sphere facets
 const sphH = new THREE.SphereGeometry(1, 28, 20);
 type HorseP = NonNullable<Things['horse']>;
 const HL: React.FC<{front: boolean; side: 1 | -1; sw: number; flex: number; m: any; dark: any; hoof: any; white: any; mane: any; sock?: boolean}> = ({front, side, sw, flex, m, dark, hoof, white, mane, sock}) => (
-  // LEG: real taper — thick muscle upper (shoulder/thigh blend mass) -> slim DARK cannon
-  // (bay black points) -> fetlock -> short pastern -> hoof. Optional white SOCK on the lower
-  // cannon + pastern. Pivot at shoulder/hip; front knee folds the cannon BACK, hind hock
-  // folds it FORWARD (opposite signs, as a real leg does).
-  <group position={[front ? 0.60 : -0.60, front ? 1.06 : 1.08, side * (front ? 0.26 : 0.27)]} rotation={[0, 0, sw + (front ? 0 : 0.30)]}>
-    <mesh geometry={sphH} material={m} position={[0, -0.03, 0]} scale={front ? [0.175, 0.27, 0.15] : [0.25, 0.31, 0.19]} />
-    <mesh position={[0, -0.24, 0]} castShadow><capsuleGeometry args={[front ? 0.105 : 0.14, 0.27, 6, 12]} /><primitive object={m} attach="material" /></mesh>
-    <group position={[0, front ? -0.50 : -0.52, 0]} rotation={[0, 0, (front ? -1 : 1) * flex + (front ? 0 : -0.38)]}>
-      <mesh position={[0, -0.11, 0]} castShadow><capsuleGeometry args={[0.052, 0.12, 6, 10]} /><primitive object={dark} attach="material" /></mesh>
-      <mesh position={[0, -0.27, 0]} castShadow><capsuleGeometry args={[0.051, 0.12, 6, 10]} /><primitive object={sock ? white : dark} attach="material" /></mesh>
-      <mesh geometry={sphH} material={sock ? white : dark} position={[0, -0.385, 0]} scale={[0.056, 0.05, 0.056]} />
-      <mesh position={[-0.052, -0.375, 0]} rotation={[0, 0, 0.55]} castShadow><capsuleGeometry args={[0.020, 0.055, 4, 8]} /><primitive object={mane} attach="material" /></mesh>
-      <mesh position={[0.008, -0.435, 0]} castShadow><cylinderGeometry args={[0.047, 0.052, 0.08, 12]} /><primitive object={sock ? white : dark} attach="material" /></mesh>
-      <mesh position={[0.014, -0.512, 0]} castShadow><cylinderGeometry args={[0.054, 0.068, 0.095, 12]} /><primitive object={hoof} attach="material" /></mesh>
+  // LEGS to the numbers: belly line 0.83 (0.51 H) — front knee at 0.48, hind hock at
+  // 0.52, fetlocks ~0.15, hoof bottoms exactly on 0. Thick muscle upper (shoulder /
+  // thigh blend mass) tapering through forearm / gaskin to a slim dark cannon,
+  // fetlock, slanted pastern, hoof. Front knee folds the cannon BACK, hind hock
+  // folds it FORWARD (opposite signs, as a real leg does). Optional white SOCK.
+  front ? (
+  <group position={[0.60, 1.00, side * 0.185]} rotation={[0, 0, sw]}>
+    <mesh geometry={sphH} material={m} position={[0.01, -0.10, 0]} scale={[0.145, 0.27, 0.105]} />
+    <mesh position={[0, -0.30, 0]} castShadow><capsuleGeometry args={[0.068, 0.26, 6, 12]} /><primitive object={m} attach="material" /></mesh>
+    <group position={[0, -0.52, 0]} rotation={[0, 0, -flex]}>
+      <mesh position={[0, -0.165, 0]} castShadow><capsuleGeometry args={[0.034, 0.19, 6, 10]} /><primitive object={dark} attach="material" /></mesh>
+      <mesh geometry={sphH} material={sock ? white : dark} position={[0, -0.33, 0]} scale={[0.042, 0.038, 0.042]} />
+      <mesh position={[-0.034, -0.35, 0]} rotation={[0, 0, 0.55]} castShadow><capsuleGeometry args={[0.016, 0.045, 4, 8]} /><primitive object={mane} attach="material" /></mesh>
+      <mesh position={[0.016, -0.385, 0]} rotation={[0, 0, -0.5]} castShadow><capsuleGeometry args={[0.029, 0.045, 4, 8]} /><primitive object={sock ? white : dark} attach="material" /></mesh>
+      <mesh position={[0.030, -0.44, 0]} castShadow><cylinderGeometry args={[0.047, 0.057, 0.08, 12]} /><primitive object={hoof} attach="material" /></mesh>
     </group>
   </group>
+  ) : (
+  <group position={[-0.63, 1.03, side * 0.195]} rotation={[0, 0, sw]}>
+    <mesh geometry={sphH} material={m} position={[-0.03, -0.13, 0]} scale={[0.235, 0.32, 0.145]} />
+    <mesh position={[-0.095, -0.36, 0]} rotation={[0, 0, 0.38]} castShadow><capsuleGeometry args={[0.056, 0.20, 6, 12]} /><primitive object={m} attach="material" /></mesh>
+    <group position={[-0.15, -0.51, 0]} rotation={[0, 0, flex * 0.85]}>
+      <mesh position={[0.030, -0.165, 0]} castShadow><capsuleGeometry args={[0.034, 0.19, 6, 10]} /><primitive object={dark} attach="material" /></mesh>
+      <mesh geometry={sphH} material={dark} position={[0.055, -0.37, 0]} scale={[0.042, 0.038, 0.042]} />
+      <mesh position={[0.020, -0.375, 0]} rotation={[0, 0, 0.55]} castShadow><capsuleGeometry args={[0.016, 0.045, 4, 8]} /><primitive object={mane} attach="material" /></mesh>
+      <mesh position={[0.070, -0.435, 0]} rotation={[0, 0, -0.5]} castShadow><capsuleGeometry args={[0.029, 0.045, 4, 8]} /><primitive object={dark} attach="material" /></mesh>
+      <mesh position={[0.082, -0.48, 0]} castShadow><cylinderGeometry args={[0.047, 0.057, 0.08, 12]} /><primitive object={hoof} attach="material" /></mesh>
+    </group>
+  </group>
+  )
 );
 export const Horse: React.FC<{h: HorseP; f: number}> = ({h, f}) => {
   const pose = h.pose ?? 'stand', coat = h.coat ?? '#6e3517';   // deep warm BAY
@@ -364,7 +405,7 @@ export const Horse: React.FC<{h: HorseP; f: number}> = ({h, f}) => {
     return {coat: coatV, coatP: pbrFur(coat, {repeat: 2}),
       dark: new THREE.MeshStandardMaterial({color: dk, roughness: 0.62, metalness: 0.0, envMapIntensity: 0.3}),
       muzzle: new THREE.MeshStandardMaterial({color: '#4f3a26', roughness: 0.6, metalness: 0.0, envMapIntensity: 0.35}),
-      mane: pbrHair('#2a1709'), leather: pbrLeather('#4a2c17'), leatherD: pbrLeather('#2e1a0e'),
+      mane: pbrHair('#3a2410'), leather: pbrLeather('#4a2c17'), leatherD: pbrLeather('#2e1a0e'),
       hoof: pbrMetal('#3a352f', {rough: 0.5}),
       eye: new THREE.MeshPhysicalMaterial({color: '#2a1508', roughness: 0.06, metalness: 0.0, clearcoat: 1.0, clearcoatRoughness: 0.04, envMapIntensity: 1.6}),
       lid: pbrFur(new THREE.Color(coat).multiplyScalar(0.92).getStyle(), {repeat: 2}),
@@ -375,63 +416,68 @@ export const Horse: React.FC<{h: HorseP; f: number}> = ({h, f}) => {
   const ph = h.phase ?? 2.2;
   const walk = pose === 'walk', startle = pose === 'startle';
   const bobY = (h.bob ?? 0) + (walk ? Math.abs(Math.sin(ph)) * 0.026 : Math.sin(f * 0.045) * 0.006);   // gait bounce / breathing
-  const neckA = (startle ? -0.34 : walk ? -0.98 : -0.74) + (walk ? 0.05 * Math.sin(ph) : 0);
-  const headA = startle ? 0.38 : walk ? 0.97 : 0.80;          // head counter-rotation: muzzle forward-down
+  // carriage by HEAD-AXIS angle (world, rad below horizontal): neck tilts the loft,
+  // headA counter-rotates so neckA + headA = headT (stand: face ~41 deg down-forward)
+  const neckA = (startle ? -0.58 : walk ? -0.90 : -0.88) + (walk ? 0.05 * Math.sin(ph) : 0);
+  const headT = startle ? -0.30 : walk ? -0.85 : -0.72;
+  const headA = headT - neckA;
   const earA = startle ? 0.70 : 0.10;                        // ears pinned flat back when startled
   const sw = (o: number) => walk ? 0.40 * Math.sin(ph + o) : 0;
   const flex = (o: number, front: boolean) => walk ? (front ? 0.85 : 0.65) * Math.pow(Math.max(0, Math.sin(ph + o - 0.55)), 1.2) : startle ? (front ? 0.05 : 0.12) : 0.03;
   // bit position in root space, through the real neck+head transforms (for the reins):
-  // neck pivot NP, head group at neck-local (0.03, 0.92), bit at head-local (0.56, -0.148)
-  const NP: V3 = [0.68, 1.44, 0];
+  // neck pivot NP, head group at neck-local (0, 0.79), bit at head-local (0.30, -0.095)
+  const NP: V3 = [0.52, 1.22, 0];
   const cN = Math.cos(neckA), sN = Math.sin(neckA), A = neckA + headA, cA = Math.cos(A), sA = Math.sin(A);
-  const HO: V3 = [NP[0] + 0.03 * cN - 0.92 * sN, NP[1] + 0.03 * sN + 0.92 * cN, 0];
-  const BP: V3 = [HO[0] + 0.56 * cA + 0.148 * sA, HO[1] + 0.56 * sA - 0.148 * cA, 0];
-  const tailSw = Math.sin(f * (startle ? 0.35 : 0.06)) * (startle ? 0.22 : 0.10);
+  const HO: V3 = [NP[0] - 0.79 * sN, NP[1] + 0.79 * cN, 0];
+  const BP: V3 = [HO[0] + 0.30 * cA + 0.095 * sA, HO[1] + 0.30 * sA - 0.095 * cA, 0];
+  const tailSw = Math.sin(f * (startle ? 0.35 : 0.06)) * (startle ? 0.22 : 0.07);
+  // mane slabs: thin dark-brown flats LYING along the crest — centres on the crest
+  // edge (neck-local x = -(tube radius) - a hair), overlapping, tips down the near side
+  const MANE: [number, number][] = [[0.02, 0.264], [0.10, 0.252], [0.18, 0.240], [0.26, 0.222], [0.34, 0.206], [0.42, 0.191], [0.50, 0.174], [0.58, 0.160], [0.66, 0.147], [0.74, 0.138]];
   return (
     <group position={[h.p[0], h.p[1] ?? 0, h.p[2]]} rotation={[0, ry, 0]}>
-      <mesh geometry={circ} material={MAT.blob} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.012, 0]} scale={[1.35, 0.55, 1]} />
+      <mesh geometry={circ} material={MAT.blob} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.012, 0]} scale={[1.08, 0.36, 1]} />
       <group position={[startle ? -0.09 : 0, bobY, 0]} rotation={[0, 0, startle ? 0.075 : walk ? 0.012 * Math.sin(ph * 2) : 0]}>
-        {/* SCULPTED BODY: one displaced mesh — barrel, ribcage, withers, croup */}
-        <mesh geometry={horseBodyG} material={M.coat} position={[0, 1.22, 0]} castShadow receiveShadow />
-        {/* neck: lofted tapered tube rising from the chest, crest mass along the top */}
+        {/* SCULPTED BODY: lofted barrel in absolute space — two masses, tucked mid, withers at H */}
+        <mesh geometry={horseBodyG} material={M.coat} castShadow receiveShadow />
+        {/* neck: lofted tapered tube rising from the chest at ~43 deg, crest mass along the top */}
         <group position={NP} rotation={[0, 0, neckA]}>
           <mesh geometry={horseNeckG} material={M.coatP} castShadow />
-          <mesh geometry={sphH} material={M.coatP} position={[0, 0.02, 0]} scale={[0.30, 0.26, 0.26]} />
-          <mesh geometry={sphH} material={M.coatP} position={[-0.125, 0.42, 0]} scale={[0.125, 0.50, 0.14]} />
-          {/* mane: layered flattened locks falling on the near side of the crest */}
-          {Array.from({length: 7}, (_, i) => <group key={'mn' + i}>
-            <mesh position={[-0.235 - (i % 2) * 0.012, 0.12 + i * 0.115, 0.105]} rotation={[0.10, 0, 0.22 + (i % 3) * 0.05]} scale={[1, 1, 0.45]} castShadow><capsuleGeometry args={[0.030, 0.16 + (i % 3) * 0.045, 4, 8]} /><primitive object={M.mane} attach="material" /></mesh>
-            {i % 2 === 0 && <mesh position={[-0.21, 0.10 + i * 0.115, 0.14]} rotation={[0.16, 0, 0.30]} scale={[1, 1, 0.45]} castShadow><capsuleGeometry args={[0.024, 0.11, 4, 8]} /><primitive object={M.mane} attach="material" /></mesh>}
-          </group>)}
-          {/* SCULPTED HEAD: skull -> cheek -> long tapered muzzle, one mesh */}
-          <group position={[0.03, 0.92, 0]} rotation={[0, 0, headA]}>
+          <mesh geometry={sphH} material={M.coatP} position={[0, 0, 0]} scale={[0.275, 0.25, 0.235]} />
+          <mesh geometry={sphH} material={M.coatP} position={[-0.20, 0.36, 0]} scale={[0.07, 0.38, 0.095]} />
+          {/* mane: thin flat slabs lying along the crest, following the neck curve */}
+          {MANE.map(([my, mr], i) => (
+            <mesh key={'mn' + i} geometry={box} material={M.mane} position={[-mr - 0.004, my - 0.02, 0.050]} rotation={[0.10, 0, 0.10]} scale={[0.018, 0.155, 0.088]} castShadow />
+          ))}
+          {/* SCULPTED HEAD: length 0.49 = 0.30 H — skull -> cheek -> long tapered muzzle, one mesh */}
+          <group position={[0, 0.79, 0]} rotation={[0, 0, headA]}>
             <mesh geometry={horseHeadG} material={M.coat} castShadow />
-            <mesh geometry={sphH} material={M.muzzle} position={[0.715, -0.115, 0]} scale={[0.088, 0.068, 0.072]} castShadow />
+            <mesh geometry={sphH} material={M.muzzle} position={[0.348, -0.070, 0]} scale={[0.060, 0.050, 0.053]} castShadow />
             {[1, -1].map((s) => <group key={'hd' + s}>
               {/* flared nostril: soft rim + dark opening */}
-              <mesh geometry={sphH} material={M.coatP} position={[0.685, -0.095, s * 0.058]} scale={[0.042, 0.030, 0.034]} />
-              <mesh geometry={sphH} material={M.cav} position={[0.712, -0.108, s * 0.050]} scale={[0.026, 0.017, 0.022]} />
+              <mesh geometry={sphH} material={M.coatP} position={[0.372, -0.078, s * 0.034]} scale={[0.030, 0.022, 0.024]} />
+              <mesh geometry={sphH} material={M.cav} position={[0.386, -0.084, s * 0.028]} scale={[0.018, 0.012, 0.015]} />
               {/* eye: glossy dark-brown ball, coat lid shell over the top */}
-              <mesh geometry={sphH} material={M.eye} position={[0.145, 0.050, s * 0.150]} scale={startle ? 0.036 : 0.040} />
-              <mesh material={M.lid} position={[0.145, 0.058, s * 0.146]} rotation={[s * 0.5, 0, 0]}>
-                <sphereGeometry args={[0.047, 18, 10, 0, Math.PI * 2, 0, 1.25]} /></mesh>
-              {startle && <mesh geometry={sphH} material={M.white} position={[0.125, 0.055, s * 0.150]} scale={0.038} />}
+              <mesh geometry={sphH} material={M.eye} position={[0.055, 0.040, s * 0.096]} scale={startle ? 0.028 : 0.031} />
+              <mesh material={M.lid} position={[0.055, 0.046, s * 0.093]} rotation={[s * 0.5, 0, 0]}>
+                <sphereGeometry args={[0.038, 18, 10, 0, Math.PI * 2, 0, 1.25]} /></mesh>
+              {startle && <mesh geometry={sphH} material={M.white} position={[0.040, 0.044, s * 0.097]} scale={0.029} />}
               {/* ear: pointed cone, darker inner ear */}
-              <group position={[-0.085, 0.205, s * 0.088]} rotation={[s * (startle ? 0.55 : 0.28), s * 0.15, earA]}>
-                <mesh position={[0, 0.085, 0]} castShadow><coneGeometry args={[0.062, 0.23, 10]} /><primitive object={M.coatP} attach="material" /></mesh>
-                <mesh position={[0.014, 0.058, 0]}><coneGeometry args={[0.032, 0.15, 8]} /><primitive object={M.dark} attach="material" /></mesh>
+              <group position={[-0.055, 0.125, s * 0.048]} rotation={[s * (startle ? 0.55 : 0.28), s * 0.15, earA]}>
+                <mesh position={[0, 0.060, 0]} castShadow><coneGeometry args={[0.042, 0.15, 10]} /><primitive object={M.coatP} attach="material" /></mesh>
+                <mesh position={[0.010, 0.042, 0]}><coneGeometry args={[0.022, 0.10, 8]} /><primitive object={M.dark} attach="material" /></mesh>
               </group>
               {/* bridle cheekpiece + bit ring at the mouth corner */}
-              <Bar a={[0.10, 0.03, s * 0.152]} b={[0.55, -0.135, s * 0.118]} r={0.012} m={M.leather} />
-              <mesh geometry={hubRingGeo} material={MAT.chrome} position={[0.565, -0.148, s * 0.112]} scale={0.36} />
+              <Bar a={[0.03, 0.025, s * 0.099]} b={[0.295, -0.088, s * 0.080]} r={0.010} m={M.leather} />
+              <mesh geometry={hubRingGeo} material={MAT.chrome} position={[0.30, -0.095, s * 0.080]} scale={0.34} />
             </group>)}
             {/* mouth line, noseband, headstall ring, forelock */}
-            <mesh geometry={box} material={M.leatherD} position={[0.585, -0.168, 0]} rotation={[0, 0, -0.12]} scale={[0.13, 0.013, 0.145]} />
-            <group position={[0.585, -0.115, 0]} rotation={[0, 0, -0.30]}>
-              <mesh geometry={hubRingGeo} material={M.leather} rotation={[0, Math.PI / 2, 0]} scale={[1.05, 1.25, 1.5]} />
+            <mesh geometry={box} material={M.leatherD} position={[0.295, -0.100, 0]} rotation={[0, 0, -0.15]} scale={[0.11, 0.011, 0.125]} />
+            <group position={[0.295, -0.062, 0]} rotation={[0, 0, -0.18]}>
+              <mesh geometry={hubRingGeo} material={M.leather} rotation={[0, Math.PI / 2, 0]} scale={[0.67, 1.03, 1.5]} />
             </group>
-            <mesh geometry={hubRingGeo} material={M.leather} position={[0.05, 0.03, 0]} rotation={[0, Math.PI / 2, 0]} scale={[1.9, 1.95, 1.35]} />
-            {[-0.05, 0, 0.05].map((z, i) => <mesh key={'fl' + i} position={[-0.04, 0.175, z]} rotation={[0, 0, -0.5]} castShadow><capsuleGeometry args={[0.022, 0.09, 4, 8]} /><primitive object={M.mane} attach="material" /></mesh>)}
+            <mesh geometry={hubRingGeo} material={M.leather} position={[0, 0.005, 0]} rotation={[0, Math.PI / 2, 0]} scale={[0.96, 1.25, 1.35]} />
+            {[-0.035, 0, 0.035].map((z, i) => <mesh key={'fl' + i} position={[-0.03, 0.13, z]} rotation={[0, 0, -0.5]} castShadow><capsuleGeometry args={[0.016, 0.06, 4, 8]} /><primitive object={M.mane} attach="material" /></mesh>)}
           </group>
         </group>
         {/* legs: diagonal pairs (FL+HR / FR+HL). STARTLE: near foreleg RAISED + folded */}
@@ -439,23 +485,25 @@ export const Horse: React.FC<{h: HorseP; f: number}> = ({h, f}) => {
         <HL front={false} side={-1} sw={startle ? -0.30 : sw(0)} flex={flex(0, false)} m={M.coatP} dark={M.dark} hoof={M.hoof} white={M.white} mane={M.mane} />
         <HL front side={-1} sw={startle ? 0.34 : sw(Math.PI)} flex={flex(Math.PI, true)} m={M.coatP} dark={M.dark} hoof={M.hoof} white={M.white} mane={M.mane} sock />
         <HL front={false} side={1} sw={startle ? -0.30 : sw(Math.PI)} flex={flex(Math.PI, false)} m={M.coatP} dark={M.dark} hoof={M.hoof} white={M.white} mane={M.mane} />
-        {/* TAIL: one lofted tapered fall of hair from the dock to the hocks */}
+        {/* TAIL: one lofted tapered fall of hair from the croup top to the hocks */}
         <group rotation={[tailSw, 0, 0.04]}>
           <mesh geometry={horseTailG} material={M.mane} castShadow />
-          <mesh geometry={sphH} material={M.coatP} position={[-1.20, 1.66, 0]} scale={[0.13, 0.10, 0.11]} />
+          <mesh geometry={sphH} material={M.coatP} position={[-0.815, 1.575, 0]} scale={[0.10, 0.075, 0.085]} />
         </group>
-        {/* harness: saddle pad + girth, breast collar, breeching, reins to the bit */}
-        <mesh geometry={box} material={M.leather} position={[0.02, 1.80, 0]} scale={[0.36, 0.05, 0.42]} castShadow />
-        <mesh geometry={hubRingGeo} material={M.leather} position={[0.02, 1.24, 0]} rotation={[0, Math.PI / 2, 0]} scale={[4.9, 5.2, 1.7]} />
-        <mesh geometry={hubRingGeo} material={M.leather} position={[0.64, 1.26, 0]} rotation={[0, Math.PI / 2, 0.25]} scale={[4.2, 4.5, 1.8]} />
-        <mesh geometry={hubRingGeo} material={M.leather} position={[-0.68, 1.26, 0]} rotation={[0, Math.PI / 2, 0]} scale={[4.7, 4.8, 1.7]} />
+        {/* harness: straps RESIZED to the new torso (depth 0.73 / width 0.52) so every
+            ring sits ON the surface — saddle pad on the back line (1.565), girth around
+            the barrel centre (cy 1.20), breast collar on the chest, breeching on the quarters */}
+        <mesh geometry={box} material={M.leather} position={[0.05, 1.588, 0]} scale={[0.38, 0.045, 0.56]} castShadow />
+        <mesh geometry={hubRingGeo} material={M.leather} position={[0.02, 1.20, 0]} rotation={[0, Math.PI / 2, 0]} scale={[2.41, 3.35, 1.7]} />
+        <mesh geometry={hubRingGeo} material={M.leather} position={[0.62, 1.225, 0]} rotation={[0, Math.PI / 2, 0.25]} scale={[2.46, 3.44, 1.8]} />
+        <mesh geometry={hubRingGeo} material={M.leather} position={[-0.66, 1.20, 0]} rotation={[0, Math.PI / 2, 0]} scale={[2.50, 3.33, 1.7]} />
         {[1, -1].map((s) => <group key={'rn' + s}>
-          <Bar a={[BP[0], BP[1], s * 0.12]} b={[0.45, 1.72, s * 0.22]} r={0.011} m={M.leather} />
-          <mesh geometry={sphH} material={MAT.chrome} position={[0.28, 1.87, s * 0.30]} scale={0.020} />
+          <Bar a={[BP[0], BP[1], s * 0.085]} b={[0.28, 1.64, s * 0.19]} r={0.010} m={M.leather} />
+          <mesh geometry={sphH} material={MAT.chrome} position={[0.05, 1.645, s * 0.21]} scale={0.018} />
         </group>)}
         {/* optional two-wheel cart on shafts aligned to the harness */}
         {h.cart && <group>
-          {[1, -1].map((s) => <Bar key={'sh' + s} a={[-0.45, 1.06, s * 0.30]} b={[-2.28, 0.92, s * 0.30]} r={0.028} m={MAT.wood} />)}
+          {[1, -1].map((s) => <Bar key={'sh' + s} a={[-0.45, 0.98, s * 0.30]} b={[-2.28, 0.90, s * 0.30]} r={0.028} m={MAT.wood} />)}
           <group position={[-3.0, 0, 0]}>
             <mesh geometry={box} material={MAT.wood} position={[0, 0.92, 0]} scale={[1.35, 0.07, 1.05]} castShadow />
             {[1, -1].map((s) => <group key={'ct' + s}>
@@ -492,7 +540,7 @@ export const ThingsView: React.FC<{t: Things; f: number; cam: THREE.Vector3}> = 
     </group>}
     {t.horse && <Horse h={t.horse} f={f} />}
     {t.horse?.rope && (() => { const h = t.horse!, ry = h.ry ?? (h.dir === -1 ? Math.PI / 2 : -Math.PI / 2);
-      const end: V3 = [h.p[0] + Math.cos(ry) * 1.52, 1.80 + (h.bob ?? 0), h.p[2] - Math.sin(ry) * 1.52];
+      const end: V3 = [h.p[0] + Math.cos(ry) * 1.28, 1.52 + (h.bob ?? 0), h.p[2] - Math.sin(ry) * 1.28];
       return <ThingsView t={{rope: [h.rope!, end]}} f={f} cam={cam} />; })()}
     {t.paper && (() => { const u = Math.min(1, t.paper.t), s = 0.15 + 0.85 * (1 - Math.pow(1 - u, 3));
       return <mesh geometry={plane} material={MAT.paper} position={t.paper.p} rotation={[0, (t.paper.ry ?? 0) + (1 - u) * 9.4, (1 - u) * 1.2]} scale={[0.8 * s, 1.0 * s, 1]} />; })()}
