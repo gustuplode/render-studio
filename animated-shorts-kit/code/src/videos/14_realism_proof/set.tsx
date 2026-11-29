@@ -107,7 +107,7 @@ export const SetAfter: React.FC<P> = ({st, f, cam}) => {
       <RealCart p={[-12.0, 0, -21.5]} ry={-0.55} />
       <Label p={[-14.55, 0, -18.2]} text="GHODA" />
       <Label p={[-12.0, 0, -19.8]} text="BAILGADI" />
-      <Label p={[-9.1, 0, -20.7]} text="CAR" w={0.8} />
+      <Label p={[-9.35, 0, -20.55]} text="CAR" w={0.7} />
     </>)}
     {st.sheet === 'wall' && <SwatchWall p={[-12, 1.55, -23.9]} />}
   </>);
