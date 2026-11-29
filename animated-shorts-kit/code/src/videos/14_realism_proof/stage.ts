@@ -15,8 +15,8 @@ export function stage(f: number): Stage {
   const s = shotAt(f);
   let things: Things = {}, cars: CarP[] = [];
   if (s.name === 'horse') {
-    things = {horse: {p: [-13.4, 0, -20.6], dir: 1, pose: 'stand', coat: '#7a4a2c'}};
-    cars = [{p: [-9.4, 0, -23.2], ry: 0.1, col: '#31572c'}];
+    things = {horse: {p: [-14.55, 0, -19.9], ry: -0.60, pose: 'stand', coat: '#7a4a2c'}};
+    cars = [{p: [-9.1, 0, -22.4], ry: -0.85, col: '#31572c', sc: 0.88}];
   }
   return {people: [], carts: [], extra: [], cars, meters: [], things, clock: 9, nStoryCars: 0, sheet: s.name};
 }

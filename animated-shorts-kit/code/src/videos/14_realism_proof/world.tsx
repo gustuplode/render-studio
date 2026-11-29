@@ -6,7 +6,7 @@
 //     glass / skin / fur panels, each filling its frame, labelled.
 import React from 'react';
 import * as THREE from 'three';
-import {pbrWood, pbrConcrete, pbrStone, pbrMetal, pbrFabric, pbrGlass, pbrSkin, pbrFur, pbrPaint} from '../../engine/look/materials';
+import {pbrWood, pbrConcrete, pbrStone, pbrMetal, pbrFabric, pbrGlass, pbrSkin, pbrFur, pbrPaint, pbrPlaster, pbrTerracotta} from '../../engine/look/materials';
 import {drawSign} from '../../engine/look/draw';
 
 type V3 = [number, number, number];
@@ -39,13 +39,17 @@ export const Label: React.FC<{p: V3; text: string; w?: number}> = ({p, text, w =
 
 /* ============================ ENVIRONMENT ============================ */
 export const HouseCorner: React.FC = () => {
-  const plaster = React.useMemo(() => pbrConcrete('#d9c8a6', {repeat: 2}), []);
+  const plaster = React.useMemo(() => pbrPlaster('#e9dec6', {repeat: 2}), []);
   const stone = React.useMemo(() => pbrStone('#b8ab94', {repeat: 2}), []);
   const wood = React.useMemo(() => pbrWood('#7d5230'), []);
   const woodDark = React.useMemo(() => pbrWood('#5d3b21'), []);
   const glass = React.useMemo(() => pbrGlass(), []);
   const metal = React.useMemo(() => pbrMetal('#8f959c', {rough: 0.35}), []);
-  const roofM = React.useMemo(() => pbrStone('#9a5f43', {repeat: 3}), []);
+  const ironDark = React.useMemo(() => pbrMetal('#3c3f45', {rough: 0.55}), []);
+  const terra = React.useMemo(() => pbrTerracotta('#a85f3d'), []);
+  const terra2 = React.useMemo(() => pbrTerracotta('#9c5636'), []);
+  const terra3 = React.useMemo(() => pbrTerracotta('#b26a42'), []);
+  const innerDark = React.useMemo(() => pbrWood('#2e2015'), []);
   const WZ = -24.6, T = 0.35;   // wall plane + thickness
   return (
     <group>
@@ -65,7 +69,10 @@ export const HouseCorner: React.FC = () => {
       <Box p={[-9.75, 0.82, WZ]} s={[1.83, 0.09, 0.46]} m={woodDark} />
       <Box p={[-9.75, 1.45, WZ]} s={[0.055, 1.2, 0.1]} m={woodDark} />
       <Box p={[-9.75, 1.45, WZ]} s={[1.7, 0.055, 0.1]} m={woodDark} />
-      <mesh position={[-9.75, 1.45, WZ]} material={glass}><planeGeometry args={[1.66, 1.16]} /></mesh>
+      <Box p={[-9.75, 1.45, WZ - 0.17]} s={[1.66, 1.2, 0.04]} m={innerDark} />{/* dark room behind the glass, so the pane reads as a real opening */}
+      <mesh position={[-9.75, 1.45, WZ - 0.05]} material={glass}><planeGeometry args={[1.66, 1.16]} /></mesh>
+      <Cyl p={[-10.06, 1.45, WZ + 0.05]} r={0.021} h={1.2} m={ironDark} />
+      <Cyl p={[-9.44, 1.45, WZ + 0.05]} r={0.021} h={1.2} m={ironDark} />{/* two iron window bars */}
       <Box p={[-9.75, 0.76, WZ + 0.08]} s={[1.95, 0.07, 0.6]} m={stone} />{/* sill */}
       {/* door: frame with depth, panelled slab, metal knob + hinges */}
       <Box p={[-14.85, 1.1, WZ]} s={[0.1, 2.2, 0.48]} m={woodDark} />
@@ -79,10 +86,24 @@ export const HouseCorner: React.FC = () => {
         <Box p={[-13.98, y, WZ + 0.075]} s={[0.05, 0.6, 0.02]} m={woodDark} />
       </group>)}
       <Sph p={[-13.88, 1.05, WZ + 0.12]} s={[0.045, 0.045, 0.045]} m={metal} seg={12} />
+      {[-14.72, -13.88].map((x, i) => <group key={i}>
+        <Box p={[x, 1.78, WZ + 0.075]} s={[0.09, 0.3, 0.025]} m={ironDark} />
+        <Box p={[x, 0.42, WZ + 0.075]} s={[0.09, 0.3, 0.025]} m={ironDark} /></group>)}{/* strap iron hinges on the door */}
+      <Box p={[-14.3, 0.06, WZ + 0.42]} s={[1.35, 0.12, 0.72]} m={stone} />{/* worn stone step at the door */}
       <Box p={[-12, 3.28, WZ]} s={[11.6, 0.16, 0.55]} m={woodDark} />{/* wall plate */}
-      {/* sloped roof slabs + gable */}
-      <Box p={[-14.6, 3.95, WZ - 0.55]} s={[6.4, 0.09, 2.2]} m={roofM} rx={0.62} />
-      <Box p={[-9.4, 3.95, WZ - 0.55]} s={[6.4, 0.09, 2.2]} m={roofM} rx={0.62} />
+      {/* roof: dark under-slab + rows of half-round terracotta tile rolls running
+          down the slope (three fired shades, slight per-roll jitter = hand-laid),
+          a ridge roll along the apex */}
+      <Box p={[-14.6, 3.90, WZ - 0.55]} s={[6.4, 0.07, 2.3]} m={woodDark} rx={0.62} />
+      <Box p={[-9.4, 3.90, WZ - 0.55]} s={[6.4, 0.07, 2.3]} m={woodDark} rx={0.62} />
+      {[-14.6, -9.4].map((cx) => Array.from({length: 21}, (_, i) => {
+        const lx = cx - 3.0 + i * 0.30, tm = [terra, terra2, terra3][i % 3];
+        return <mesh key={`${cx}_${i}`} position={[lx, 4.02 + Math.sin(i * 2.7) * 0.008, WZ - 0.55]} rotation={[2.19 + Math.sin(i * 1.3) * 0.012, 0, 0]} material={tm} castShadow receiveShadow>
+          <cylinderGeometry args={[0.088, 0.088, 2.34, 10]} /></mesh>;
+      }))}
+      <Cyl p={[-12, 4.62, WZ - 1.42]} r={0.115} h={12.4} m={terra2} rz={Math.PI / 2} />{/* ridge roll */}
+      <Cyl p={[-17.95, 4.55, WZ - 1.38]} r={0.13} h={0.5} m={terra} rz={Math.PI / 2} />
+      <Cyl p={[-6.05, 4.55, WZ - 1.38]} r={0.13} h={0.5} m={terra} rz={Math.PI / 2} />
       {/* chimney through the roof line */}
       <Box p={[-15.6, 4.35, WZ - 0.4]} s={[0.55, 1.3, 0.55]} m={stone} />
       <Box p={[-15.6, 5.05, WZ - 0.4]} s={[0.7, 0.1, 0.7]} m={stone} />
@@ -99,33 +120,47 @@ export const HouseCorner: React.FC = () => {
 const SpokeWheel: React.FC<{p: V3; r: number}> = ({p, r}) => {
   const wood = React.useMemo(() => pbrWood('#6f4525'), []);
   const brass = React.useMemo(() => pbrMetal('#c89a4a', {rough: 0.3}), []);
+  const iron = React.useMemo(() => pbrMetal('#43464c', {rough: 0.5}), []);
   return (
     <group position={p}>
       <Torus p={[0, 0, 0]} r={r} t={0.05} m={wood} />
+      <Torus p={[0, 0, 0]} r={r + 0.018} t={0.02} m={iron} />{/* iron tyre band shrunk over the wooden rim */}
       {Array.from({length: 7}, (_, i) => { const a = (i / 7) * Math.PI;
-        return <Cyl key={i} p={[0, 0, 0]} r={0.02} h={r * 2 - 0.05} m={wood} rz={a} />; })}
+        return <Cyl key={i} p={[0, 0, 0]} r={0.019} h={r * 2 - 0.05} m={wood} rz={a} />; })}{/* 7 bars = 14 spokes */}
       <Cyl p={[0, 0, 0]} r={r * 0.15} h={0.11} m={brass} rx={Math.PI / 2} />
+      <Sph p={[0, 0, 0.075]} s={[0.045, 0.045, 0.03]} m={iron} seg={10} />{/* axle cap */}
     </group>
   );
 };
-export const RealCart: React.FC<{p: V3}> = ({p}) => {
-  const wood = React.useMemo(() => pbrWood('#9a6a38'), []);
+export const RealCart: React.FC<{p: V3; ry?: number}> = ({p, ry = 0}) => {
+  const planks = React.useMemo(() => [1, 2, 3, 4, 5].map((sd) => pbrWood('#9a6a38', {seed: sd})), []);
   const woodDark = React.useMemo(() => pbrWood('#6f4525'), []);
   const steel = React.useMemo(() => pbrMetal('#9aa4ae', {rough: 0.45}), []);
   return (
-    <group position={p}>
+    <group position={p} rotation={[0, ry, 0]}>
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.012, 0]}>
+        <circleGeometry args={[1.7, 24]} />
+        <meshBasicMaterial color="#000000" transparent opacity={0.26} depthWrite={false} />
+      </mesh>{/* contact shadow */}
       <SpokeWheel p={[0, 0.8, 0.68]} r={0.78} />
       <SpokeWheel p={[0, 0.8, -0.68]} r={0.78} />
       <Cyl p={[0, 0.8, 0]} r={0.045} h={1.4} m={steel} rx={Math.PI / 2} />
-      <Box p={[0, 1.02, 0]} s={[2.3, 0.07, 1.32]} m={wood} />
-      {[0.44, 0, -0.44].map((z) => <Box key={z} p={[0, 1.062, z]} s={[2.3, 0.016, 0.028]} m={woodDark} />)}
+      {/* bed: five SEPARATE planks with gaps, each its own grain seed + a whisper of height jitter */}
+      {[-0.52, -0.26, 0, 0.26, 0.52].map((z, i) => (
+        <Box key={z} p={[0, 1.02 + (i % 2) * 0.004, z]} s={[2.3, 0.07, 0.235]} m={planks[i]} />))}
+      {[-0.55, 0.55].map((x) => <Box key={x} p={[x, 0.955, 0]} s={[0.09, 0.07, 1.3]} m={woodDark} />)}{/* under-bed cross beams */}
       {[0.62, -0.62].map((z) => <group key={z}>
-        {[-1.05, -0.35, 0.35, 1.05].map((x) => <Box key={x} p={[x, 1.28, z]} s={[0.055, 0.5, 0.055]} m={wood} />)}
-        <Box p={[0, 1.52, z]} s={[2.3, 0.055, 0.055]} m={wood} />
-        <Box p={[0, 1.3, z]} s={[2.3, 0.04, 0.04]} m={wood} /></group>)}
-      <Bar a={[1.05, 0.9, 0.38]} b={[1.85, 0.68, 0.38]} r={0.035} m={wood} />
-      <Bar a={[1.05, 0.9, -0.38]} b={[1.85, 0.68, -0.38]} r={0.035} m={wood} />
-      <Bar a={[1.85, 0.68, 0.44]} b={[1.85, 0.68, -0.44]} r={0.03} m={woodDark} />
+        {[-1.05, -0.35, 0.35, 1.05].map((x) => <Box key={x} p={[x, 1.28, z]} s={[0.055, 0.5, 0.055]} m={planks[1]} />)}
+        <Box p={[0, 1.52, z]} s={[2.3, 0.055, 0.055]} m={planks[3]} />
+        <Box p={[0, 1.3, z]} s={[2.3, 0.04, 0.04]} m={planks[3]} /></group>)}
+      {/* shafts: two-segment — level off the bed, then angling down to the yoke */}
+      <Bar a={[1.05, 0.92, 0.38]} b={[1.5, 0.86, 0.38]} r={0.035} m={planks[0]} />
+      <Bar a={[1.05, 0.92, -0.38]} b={[1.5, 0.86, -0.38]} r={0.035} m={planks[0]} />
+      <Bar a={[1.5, 0.86, 0.38]} b={[1.95, 0.62, 0.38]} r={0.032} m={planks[0]} />
+      <Bar a={[1.5, 0.86, -0.38]} b={[1.95, 0.62, -0.38]} r={0.032} m={planks[0]} />
+      <Bar a={[1.95, 0.62, 0.46]} b={[1.95, 0.62, -0.46]} r={0.03} m={woodDark} />{/* yoke bar */}
+      <Sph p={[1.95, 0.62, 0.30]} s={[0.045, 0.045, 0.045]} m={woodDark} seg={10} />
+      <Sph p={[1.95, 0.62, -0.30]} s={[0.045, 0.045, 0.045]} m={woodDark} seg={10} />{/* yoke pegs */}
     </group>
   );
 };
