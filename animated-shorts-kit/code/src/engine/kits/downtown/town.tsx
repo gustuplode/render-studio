@@ -233,3 +233,11 @@ export const StreetClock: React.FC<{hours: number}> = ({hours}) => {
     <group position={[0, 0, 0.16]} rotation={[0, 0, mA]}><mesh geometry={PLANE} material={CM.hand} position={[0, 0.14, 0]} scale={[0.025, 0.28, 1]} /></group>
   </group>)}</group>;
 };
+
+// ---------- solids registration (U4a) ----------
+// The downtown block's solids (every storefront body/facade, awning, tower, lamp,
+// clock, hydrant, bin, mailbox, far car) are enumerated by townData.townSolids()
+// from the same layout data this module renders, and registered with the checkers
+// in engine/check/solids_registry.ts as 'kit:downtown' — CAMIN hard-fails if the
+// camera enters or crosses any of them. Re-exported here for set-side consumers.
+export {DOWNTOWN_SOLIDS} from './townData';

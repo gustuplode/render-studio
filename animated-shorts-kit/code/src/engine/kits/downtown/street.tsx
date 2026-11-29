@@ -10,6 +10,13 @@ export type CarP = {p: V3; ry?: number; col?: string; spin?: number; door?: numb
 export type MeterP = {p: V3; flag?: number; coin?: number; rise?: number};
 export type Things = {table?: {p: V3; k?: number; chairs?: number[]; lift?: number}; bulb?: {p: V3; k: number}; rope?: [V3, V3]; horse?: {p: V3; dir?: 1 | -1; bob?: number; rope?: V3; ry?: number; pose?: 'stand' | 'walk' | 'startle'; phase?: number; coat?: string; cart?: boolean}; paper?: {p: V3; t: number; ry?: number};
   ticket?: {p: V3; ry?: number; s?: number; hand?: string}; placards?: {p: V3; text: string; tilt?: number}[]; coins?: {p: V3; n: number; t: number; hand?: string}[]};
+// solids registration (U4a): this kit has NO static set geometry — cars, meters, the
+// horse and the card table are dynamic staging objects whose boxes the checkers build
+// per frame from the staging (check_framing's CARS/cart boxes, check_logic's PT checks).
+// The static downtown solids (buildings, lamps, clock…) live in townData.townSolids()
+// and are registered as 'kit:downtown' in engine/check/solids_registry.ts. If a static
+// prop is ever added here, export its boxes and registerSolids() them the same way.
+export const STREET_STATIC_SOLIDS: [number, number, number, number, number, number, string][] = [];
 
 const toon = lookToon;   // LOOK
 const INK = '#241726';
