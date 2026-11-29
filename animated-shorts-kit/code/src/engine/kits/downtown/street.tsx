@@ -4,6 +4,7 @@ import React, {useMemo} from 'react';
 import * as THREE from 'three';
 import {LOOK_RAMP as ramp, lookToon, lookPaint, lookChrome, lookGlass, lookMetal, lookRubber} from '../../look/look';   // LOOK
 import {drawTireTread, drawTireSide, drawGlint, drawLens, drawCoat, drawFace} from '../../look/draw';
+import {pbrHair, pbrLeather, pbrPaint} from '../../look/materials';   // REALISM: PBR library
 
 export type V3 = [number, number, number];
 export type CarP = {p: V3; ry?: number; col?: string; spin?: number; door?: number; driver?: string; pitch?: number};
@@ -63,7 +64,7 @@ const treadT = typeof document === 'undefined' ? null : drawTireTread();
 const boardT = typeof document === 'undefined' ? null : (() => { const t = drawTireTread(); t.repeat.set(6, 1); return t; })();
 const wheelMats = typeof document === 'undefined' ? null : [lookRubber({map: treadT!, bump: treadT!}), lookRubber({color: '#ffffff', map: drawTireSide()}), lookRubber({color: '#ffffff', map: drawTireSide()})];
 const MAT = (() => { if (typeof document === 'undefined') return null as any; return {
-  body: (c: string) => lookPaint({color: c}), chrome: lookChrome(), tire: toon({color: '#26222a'}),
+  body: (c: string) => pbrPaint(c), chrome: lookChrome(), tire: toon({color: '#26222a'}),
   fender: (() => { const m = lookPaint({color: '#1d1a20'}); m.side = THREE.DoubleSide; return m; })(),   // V5 two-tone: black fenders + roof insert
   glass: lookGlass({}), glint: new THREE.MeshBasicMaterial({map: drawGlint(0.5), transparent: true, depthWrite: false, side: THREE.DoubleSide}),
   lens: new THREE.MeshBasicMaterial({map: drawLens()}), seam: new THREE.MeshStandardMaterial({color: '#171219', roughness: 0.6, metalness: 0.2}),
@@ -293,12 +294,12 @@ export const Horse: React.FC<{h: HorseP; f: number}> = ({h, f}) => {
     const c = new THREE.Color(coat), dk = c.clone().multiplyScalar(0.30);   // black-brown points
     // V5 COAT MATERIAL: satin standard material (roughness 0.52 + env) so the kit sun rakes a
     // soft sheen band along the barrel/neck — round 1's flat toon coat read as plastic.
-    return {coat: new THREE.MeshStandardMaterial({color: c, map: coatT ?? undefined, roughness: 0.58, metalness: 0.0, envMapIntensity: 0.35}),
+    return {coat: new THREE.MeshPhysicalMaterial({color: c, map: coatT ?? undefined, roughness: 0.55, metalness: 0.0, envMapIntensity: 0.5, sheen: 0.7, sheenRoughness: 0.5, sheenColor: new THREE.Color(coat).multiplyScalar(1.4)}),
       dark: new THREE.MeshStandardMaterial({color: dk, roughness: 0.62, metalness: 0.0, envMapIntensity: 0.3}),
-      face: new THREE.MeshStandardMaterial({color: c, map: faceT ?? undefined, roughness: 0.58, metalness: 0.0, envMapIntensity: 0.35}),
+      face: new THREE.MeshPhysicalMaterial({color: c, map: faceT ?? undefined, roughness: 0.55, metalness: 0.0, envMapIntensity: 0.5, sheen: 0.7, sheenRoughness: 0.5, sheenColor: new THREE.Color(coat).multiplyScalar(1.4)}),
       muzzle: new THREE.MeshStandardMaterial({color: '#4f3a26', roughness: 0.6, metalness: 0.0, envMapIntensity: 0.35}),
-      mane: lookToon({color: '#2a1709'}), leather: lookToon({color: '#4a2c17'}), leatherD: lookToon({color: '#2e1a0e'}),
-      hoof: lookMetal({color: '#3b352f', rough: 0.5}), eye: new THREE.MeshStandardMaterial({color: '#17101a', roughness: 0.22, metalness: 0.1}),
+      mane: pbrHair('#2a1709'), leather: pbrLeather('#4a2c17'), leatherD: pbrLeather('#2e1a0e'),
+      hoof: lookMetal({color: '#3b352f', rough: 0.5}), eye: new THREE.MeshPhysicalMaterial({color: '#17101a', roughness: 0.08, metalness: 0.0, clearcoat: 1.0, clearcoatRoughness: 0.05, envMapIntensity: 1.5}),
       white: lookToon({color: '#f7f2e7'})};
   }, [coat]);
   const ry = h.ry ?? (h.dir === -1 ? Math.PI / 2 : -Math.PI / 2);
