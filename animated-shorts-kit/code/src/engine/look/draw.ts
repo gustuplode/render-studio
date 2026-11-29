@@ -203,14 +203,18 @@ export function drawWood(base: string, o: {planks?: number; vertical?: boolean; 
   }
   g.restore(); return rep(tex(c));
 }
-export function drawBrick(base = '#b9552f', mortar = '#d8c9a8') { // 1 m tile, 4 x 10 bricks
-  const [c, g] = mk(256, 256), rnd = R(9); g.fillStyle = mortar; g.fillRect(0, 0, 256, 256);
+export function drawBrick(base = '#b9552f', mortar = '#d8c9a8') { // 1 m tile, 4 x 10 bricks (drawn at 512 for crisp mortar + per-brick variation)
+  const [c, g] = mk(512, 512), rnd = R(9); g.fillStyle = mortar; g.fillRect(0, 0, 512, 512);
+  speck(g, 512, 512, 900, 0.10, rnd, 3, '90,70,50');   // mortar grain
   for (let r = 0; r < 10; r++) for (let i = -1; i < 4; i++) {
-    const x = i * 64 + (r % 2 ? 32 : 0), y = r * 25.6, col = new THREE.Color(base).offsetHSL((rnd() - 0.5) * 0.02, 0, (rnd() - 0.5) * 0.09);
-    g.fillStyle = '#' + col.getHexString(); g.fillRect(x + 2, y + 2, 60, 21.6);
-    g.fillStyle = 'rgba(255,230,200,.16)'; g.fillRect(x + 2, y + 2, 60, 3); g.fillStyle = 'rgba(30,10,5,.22)'; g.fillRect(x + 2, y + 19, 60, 4);
+    const x = i * 128 + (r % 2 ? 64 : 0), y = r * 51.2;
+    const col = new THREE.Color(base).offsetHSL((rnd() - 0.5) * 0.03, (rnd() - 0.5) * 0.08, (rnd() - 0.5) * 0.11 - (rnd() < 0.07 ? 0.10 : 0));   // tone drift + the odd dark burnt brick
+    g.fillStyle = '#' + col.getHexString(); g.fillRect(x + 4, y + 4, 120, 43.2);
+    g.fillStyle = 'rgba(255,230,200,.16)'; g.fillRect(x + 4, y + 4, 120, 6); g.fillStyle = 'rgba(30,10,5,.22)'; g.fillRect(x + 4, y + 39, 120, 8);
+    if (rnd() < 0.16) { g.fillStyle = mortar; const cxp = x + 4 + (rnd() < 0.5 ? 0 : 104), cyp = y + 4 + (rnd() < 0.5 ? 0 : 32); g.fillRect(cxp, cyp, 16, 11); }   // chipped corner
+    if (rnd() < 0.10) { g.strokeStyle = 'rgba(30,10,5,.35)'; g.lineWidth = 2; g.beginPath(); g.moveTo(x + 20 + rnd() * 70, y + 6); g.lineTo(x + 30 + rnd() * 70, y + 44); g.stroke(); }   // hairline crack
   }
-  speck(g, 256, 256, 500, 0.12, rnd, 3); return rep(tex(c));
+  speck(g, 512, 512, 1100, 0.12, rnd, 3); return rep(tex(c));
 }
 export function drawMatcap(kind: 'chrome' | 'brass') {
   const [c, g] = mk(256, 256);
@@ -234,12 +238,19 @@ export function drawAsphalt(base = '#5c5e6c') { const [c, g] = mk(512, 512), rnd
   for (let k = 0; k < 26; k++) { const x = rnd() * 512, y = rnd() * 512, r = 30 + rnd() * 90; const gr = g.createRadialGradient(x, y, 2, x, y, r); const dark = rnd() < 0.6; gr.addColorStop(0, dark ? 'rgba(24,20,30,.13)' : 'rgba(255,255,255,.06)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2); }
   speck(g, 512, 512, 5200, 0.20, rnd, 2, '255,255,255'); speck(g, 512, 512, 2600, 0.28, rnd, 3); speck(g, 512, 512, 500, 0.16, rnd, 5, '200,205,220');
   g.strokeStyle = 'rgba(20,12,24,.34)'; g.lineWidth = 3; for (let k = 0; k < 4; k++) { g.beginPath(); let x = rnd() * 512, y = rnd() * 512; g.moveTo(x, y); for (let s = 0; s < 5; s++) { x += rnd() * 80 - 20; y += rnd() * 80 - 20; g.lineTo(x, y); } g.stroke(); }
-  for (let k = 0; k < 3; k++) { const x = rnd() * 512, y = rnd() * 512, r = 18 + rnd() * 30; const gr = g.createRadialGradient(x, y, 1, x, y, r); gr.addColorStop(0, 'rgba(12,10,18,.28)'); gr.addColorStop(1, 'rgba(12,10,18,0)'); g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2); } return rep(tex(c)); }
+  for (let k = 0; k < 3; k++) { const x = rnd() * 512, y = rnd() * 512, r = 18 + rnd() * 30; const gr = g.createRadialGradient(x, y, 1, x, y, r); gr.addColorStop(0, 'rgba(12,10,18,.28)'); gr.addColorStop(1, 'rgba(12,10,18,0)'); g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2); }
+  // loose gravel clusters + pale stone chips kicked up from the surface
+  for (let k = 0; k < 7; k++) { const cx = rnd() * 512, cy = rnd() * 512; for (let s = 0; s < 26; s++) { g.fillStyle = `rgba(${rnd() < 0.5 ? '215,218,228' : '40,36,44'},${0.14 + rnd() * 0.2})`; g.fillRect(cx + (rnd() - 0.5) * 44, cy + (rnd() - 0.5) * 30, 2.6, 2.6); } }
+  speck(g, 512, 512, 300, 0.10, rnd, 4, '225,228,238'); return rep(tex(c)); }
 export function drawSidewalk(base = '#b9b3a8') { const [c, g] = mk(512, 512), rnd = R(33); g.fillStyle = base; g.fillRect(0, 0, 512, 512);
   // V3: per-slab tint drift, fine concrete grain, hairline cracks, dark joints
   for (const [sx, sy] of [[0, 0], [256, 0], [0, 256], [256, 256]]) { g.fillStyle = `rgba(${rnd() < 0.5 ? '255,255,255' : '30,24,30'},${0.03 + rnd() * 0.05})`; g.fillRect(sx, sy, 256, 256); }
   speck(g, 512, 512, 4200, 0.18, rnd, 2, '255,255,255'); speck(g, 512, 512, 2200, 0.16, rnd, 3); speck(g, 512, 512, 260, 0.10, rnd, 6, '90,84,80');
   g.strokeStyle = 'rgba(36,23,38,.16)'; g.lineWidth = 1.5; for (let k = 0; k < 5; k++) { g.beginPath(); let x = rnd() * 512, y = rnd() * 512; g.moveTo(x, y); for (let s = 0; s < 4; s++) { x += rnd() * 46 - 23; y += rnd() * 46 - 23; g.lineTo(x, y); } g.stroke(); }
+  // chipped slab corners (dark notches at the joints) + trodden gum spots + a pale wear sheen along the middle of each slab
+  g.fillStyle = 'rgba(40,34,36,.35)'; for (const [sx, sy] of [[0, 0], [256, 0], [0, 256], [256, 256]]) for (const [ox, oy] of [[0, 0], [244, 0], [0, 244], [244, 244]]) if (rnd() < 0.55) g.fillRect(sx + ox, sy + oy, 12, 12);
+  for (let k = 0; k < 22; k++) { g.beginPath(); g.ellipse(rnd() * 512, rnd() * 512, 3 + rnd() * 3, 2 + rnd() * 2, rnd() * 3, 0, 7); g.fillStyle = `rgba(38,32,36,${0.16 + rnd() * 0.16})`; g.fill(); }
+  for (const [sx, sy] of [[0, 0], [256, 0], [0, 256], [256, 256]]) { const gr = g.createLinearGradient(sx, sy, sx, sy + 256); gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(0.5, 'rgba(255,255,255,.05)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(sx, sy, 256, 256); }
   g.strokeStyle = 'rgba(36,23,38,.55)'; g.lineWidth = 6; g.strokeRect(0, 0, 512, 512); g.beginPath(); g.moveTo(256, 0); g.lineTo(256, 512); g.lineWidth = 3; g.stroke(); return rep(tex(c)); }
 export function drawBurlap() { const [c, g] = mk(128, 128), rnd = R(4); g.fillStyle = '#d6b98a'; g.fillRect(0, 0, 128, 128);
   for (let i = 0; i < 128; i += 4) { g.fillStyle = 'rgba(90,60,30,.16)'; g.fillRect(i, 0, 1.6, 128); g.fillRect(0, i, 128, 1.6); } speck(g, 128, 128, 300, 0.2, rnd, 2);
@@ -336,35 +347,50 @@ export function drawInterior() { // dim warm store interior seen through the sho
 /** tyre tread band — wraps the circumference (x = around, y = across). Chevron blocks with
     shadowed grooves + two wear ribs; used as map AND bumpMap so the tread reads in light. */
 export function drawTireTread() {
-  const [c, g] = mk(512, 128), rnd = R(77);
-  g.fillStyle = '#1d1a22'; g.fillRect(0, 0, 512, 128);
-  const N = 16, bw = 512 / N;
-  for (let i = 0; i < N; i++) { const x = i * bw;
-    for (const s of [-1, 1]) { g.save(); g.translate(x + bw / 2, 64); g.rotate(s * 0.5);
-      g.fillStyle = '#4d485c'; g.fillRect(-bw * 0.34, s > 0 ? -58 : 6, bw * 0.68, 52);
-      g.fillStyle = 'rgba(255,255,255,.20)'; g.fillRect(-bw * 0.34, s > 0 ? -58 : 6, bw * 0.68, 6);
-      g.fillStyle = 'rgba(0,0,0,.65)'; g.fillRect(-bw * 0.34, s > 0 ? -11 : 53, bw * 0.68, 6); g.restore(); }
-    g.fillStyle = 'rgba(0,0,0,.7)'; g.fillRect(x, 0, 4, 128); }
-  g.fillStyle = 'rgba(0,0,0,.55)'; g.fillRect(0, 58, 512, 5); g.fillRect(0, 66, 512, 5);
-  speck(g, 512, 128, 500, 0.14, rnd, 2, '200,200,215'); return rep(tex(c)); }
+  const [c, g] = mk(1024, 256), rnd = R(77);
+  g.fillStyle = '#17141b'; g.fillRect(0, 0, 1024, 256);   // groove floor: near-black rubber
+  const N = 28, bw = 1024 / N;   // 28 blocks — matches the ribbed tyre geometry in street.tsx
+  for (let i = 0; i < N; i++) { const x = i * bw, tone = 0.92 + rnd() * 0.16;
+    for (const s of [-1, 1]) { g.save(); g.translate(x + bw / 2, 128); g.rotate(s * 0.52);
+      g.fillStyle = `rgb(${Math.round(68 * tone)},${Math.round(63 * tone)},${Math.round(80 * tone)})`;
+      g.fillRect(-bw * 0.36, s > 0 ? -118 : 8, bw * 0.72, 110);
+      g.fillStyle = 'rgba(255,255,255,.22)'; g.fillRect(-bw * 0.36, s > 0 ? -118 : 8, bw * 0.72, 9);   // lit leading edge
+      g.fillStyle = 'rgba(0,0,0,.55)'; g.fillRect(-bw * 0.36, s > 0 ? -20 : 103, bw * 0.72, 15);       // shadowed trailing edge
+      g.fillStyle = 'rgba(0,0,0,.5)'; for (let k = 0; k < 3; k++) g.fillRect(-bw * 0.36, (s > 0 ? -100 : 26) + k * 34, bw * 0.72, 4);   // sipe cuts
+      g.restore(); }
+    g.fillStyle = 'rgba(0,0,0,.8)'; g.fillRect(x, 0, 5, 256); }   // deep groove between blocks
+  // circumferential wear ribs + centre line (aligned with the geometry grooves at |t| = .17 / 0)
+  g.fillStyle = 'rgba(0,0,0,.75)'; g.fillRect(0, 256 * 0.335 - 5, 1024, 10); g.fillRect(0, 256 * 0.665 - 5, 1024, 10); g.fillRect(0, 124, 1024, 8);
+  g.fillStyle = 'rgba(255,255,255,.10)'; g.fillRect(0, 256 * 0.335 + 5, 1024, 3); g.fillRect(0, 256 * 0.665 + 5, 1024, 3);
+  speck(g, 1024, 256, 1400, 0.16, rnd, 3, '205,205,220'); speck(g, 1024, 256, 500, 0.12, rnd, 4, '150,130,100'); return rep(tex(c)); }
 /** tyre sidewall disc (cap UV = full disc): outer shoulder ring, raised sidewall rings,
     lettering arcs, wire-spoke annulus, whitewall ring, hub centre for the chrome cap. */
 export function drawTireSide() {
-  const [c, g] = mk(512, 512), rnd = R(78); const C = 256;
-  g.fillStyle = '#232028'; g.fillRect(0, 0, 512, 512);
+  const [c, g] = mk(1024, 1024), rnd = R(78); const C = 512;
+  g.fillStyle = '#232028'; g.fillRect(0, 0, 1024, 1024);
   const ring = (r: number, col: string, wdt: number) => { g.beginPath(); g.arc(C, C, r, 0, 7); g.strokeStyle = col; g.lineWidth = wdt; g.stroke(); };
-  ring(248, 'rgba(0,0,0,.6)', 10); ring(238, 'rgba(255,255,255,.07)', 5);
-  ring(224, 'rgba(0,0,0,.45)', 6); ring(212, 'rgba(255,255,255,.05)', 4);
-  g.fillStyle = 'rgba(215,212,225,.5)'; g.font = `900 25px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle';
-  const arcText = (txt: string, r: number, a0: number, flip = false) => { const n = txt.length; for (let i = 0; i < n; i++) { const a = a0 + (i - (n - 1) / 2) * 0.16; g.save(); g.translate(C + Math.cos(a) * r, C + Math.sin(a) * r); g.rotate(a + (flip ? -Math.PI / 2 : Math.PI / 2)); g.fillText(txt[i], 0, 0); g.restore(); } };
-  arcText('CORD · BALLOON', 196, -Math.PI / 2); arcText('30 x 5', 196, Math.PI / 2, true);
-  g.beginPath(); g.arc(C, C, 168, 0, 7); g.fillStyle = '#ddd6c4'; g.fill(); ring(168, 'rgba(36,23,38,.35)', 4); ring(140, 'rgba(36,23,38,.25)', 3);
-  speck(g, 512, 512, 260, 0.08, rnd, 3, '120,100,80');
-  g.beginPath(); g.arc(C, C, 138, 0, 7); g.fillStyle = '#17141c'; g.fill();
-  g.strokeStyle = 'rgba(198,206,220,.75)'; g.lineWidth = 3;
-  for (let i = 0; i < 28; i++) { const a = (i / 28) * Math.PI * 2; g.beginPath(); g.moveTo(C + Math.cos(a) * 34, C + Math.sin(a) * 34); g.lineTo(C + Math.cos(a) * 134, C + Math.sin(a) * 134); g.stroke(); }
-  ring(136, 'rgba(0,0,0,.7)', 5); ring(36, '#0e0c12', 6);
-  g.beginPath(); g.arc(C, C, 33, 0, 7); g.fillStyle = '#262230'; g.fill(); return tex(c); }
+  // shoulder + sidewall moulding rings: dark groove with a lit lip under each (embossed read)
+  ring(496, 'rgba(0,0,0,.6)', 20); ring(478, 'rgba(255,255,255,.07)', 9);
+  ring(452, 'rgba(0,0,0,.5)', 10); ring(440, 'rgba(255,255,255,.09)', 5);
+  ring(424, 'rgba(0,0,0,.45)', 9); ring(414, 'rgba(255,255,255,.06)', 5);
+  // scuff arcs from a life on the street
+  for (let k = 0; k < 9; k++) { const r = 400 + rnd() * 84, a0 = rnd() * 6.3; g.beginPath(); g.arc(C, C, r, a0, a0 + 0.5 + rnd() * 0.9); g.strokeStyle = `rgba(255,255,255,${0.04 + rnd() * 0.05})`; g.lineWidth = 5 + rnd() * 10; g.stroke(); }
+  // RAISED lettering: dark drop pass + light face pass so the letters stand off the rubber
+  const arcText = (txt: string, r: number, a0: number, fs: number, flip = false) => { const n = txt.length;
+    for (const [dy, col] of [[3, 'rgba(0,0,0,.6)'], [0, 'rgba(218,215,228,.62)']] as [number, string][]) { g.fillStyle = col; g.font = `900 ${fs}px ${FONT}`;
+      for (let i = 0; i < n; i++) { const a = a0 + (i - (n - 1) / 2) * (fs * 0.0029); g.save(); g.translate(C + Math.cos(a) * r, C + Math.sin(a) * r + dy); g.rotate(a + (flip ? -Math.PI / 2 : Math.PI / 2)); g.fillText(txt[i], 0, 0); g.restore(); } } };
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  arcText('CORD · BALLOON', 392, -Math.PI / 2, 50); arcText('30 x 5', 392, Math.PI / 2, 50, true);
+  arcText('MADE IN U.S.A.', 392, -Math.PI / 2 - 2.05, 30); arcText('TUBE TYPE', 392, -Math.PI / 2 + 2.05, 30);
+  ring(352, 'rgba(0,0,0,.4)', 5);
+  g.beginPath(); g.arc(C, C, 336, 0, 7); g.fillStyle = '#ddd6c4'; g.fill(); ring(336, 'rgba(36,23,38,.35)', 7); ring(282, 'rgba(36,23,38,.25)', 5);
+  g.fillStyle = 'rgba(120,100,80,.16)'; g.beginPath(); g.arc(C, C, 336, 0, 7); g.fill();   // dust film over the whitewall
+  speck(g, 1024, 1024, 700, 0.09, rnd, 4, '120,100,80');
+  g.beginPath(); g.arc(C, C, 276, 0, 7); g.fillStyle = '#17141c'; g.fill();
+  g.strokeStyle = 'rgba(198,206,220,.78)'; g.lineWidth = 5;
+  for (let i = 0; i < 28; i++) { const a = (i / 28) * Math.PI * 2; g.beginPath(); g.moveTo(C + Math.cos(a) * 68, C + Math.sin(a) * 68); g.lineTo(C + Math.cos(a) * 268, C + Math.sin(a) * 268); g.stroke(); }
+  ring(272, 'rgba(0,0,0,.7)', 9); ring(72, '#0e0c12', 10);
+  g.beginPath(); g.arc(C, C, 66, 0, 7); g.fillStyle = '#262230'; g.fill(); return tex(c); }
 /** diagonal reflection streak (alpha) for glass / paint / panel faces */
 export function drawGlint(a = 0.55) {
   const [c, g] = mk(256, 256);
