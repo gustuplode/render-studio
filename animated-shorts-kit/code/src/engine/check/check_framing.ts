@@ -14,13 +14,18 @@ import {camAt, applyCam, oldF, setupAt, charPts, findPerson, inWhip, ASPECT, Set
 import {TOTAL, type V3} from '../core/clock';
 import {stage, velocities} from '../core/staging';
 import {SOLIDS} from '@story/solids';
+import {mergeSolids, registeredSolids} from './solids_registry';
 import {CART_K} from '../chars/charparts';
 const camV2 = (_f: number): any => { throw new Error('v2 camera compare removed in the engine'); };
 
 type Box = [number, number, number, number, number, number, string]; // x0 x1 y0 y1 z0 z1 name
 const B = (x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, n: string): Box => [x0, x1, y0, y1, z0, z1, n];
-// solid set geometry the camera must not enter / that hides subjects (story: '@story/solids')
-const SET: Box[] = SOLIDS;
+// solid set geometry the camera must not enter / that hides subjects: the story's own
+// '@story/solids' MERGED with the solids registry (check/solids_registry.ts) — every kit /
+// world module registers ALL its solids there (grocery walls/shelves/counter, the full
+// downtown block, future topic-built worlds), closing the old blind spot where a set's
+// own walls were invisible to this checker. De-duplicated by bounds+name.
+const SET: Box[] = mergeSolids(SOLIDS, registeredSolids());
 const cartBoxOf = (c: {p: V3; ry?: number; sc?: number}): Box => { const r = c.ry ?? 0, k = (c.sc ?? 1) * CART_K, hx = k * (Math.abs(0.33 * Math.cos(r)) + Math.abs(0.24 * Math.sin(r))), hz = k * (Math.abs(0.33 * Math.sin(r)) + Math.abs(0.24 * Math.cos(r)));
   return [c.p[0] - hx, c.p[0] + hx, 0, 1.05 * k, c.p[2] - hz, c.p[2] + hz, 'cart']; };
 const V3v = (p: V3) => new THREE.Vector3(p[0], 1.0, p[2]);
@@ -43,8 +48,9 @@ const SINGLE_HW: Record<string, number> = {ECU: 1.0, CU: 0.8, MCU: 0.6, MS: 0.46
 export type Issue = {f: number; t: number; key: string; kind: string; msg: string};
 export function check(step = 2, from = 0, to = TOTAL, v2 = false) {
   const cam = new THREE.PerspectiveCamera(40, ASPECT, 0.05, 80), out: Issue[] = [];
+  let prevP: THREE.Vector3 | null = null, prevShot = '';   // previous sampled camera position (wall-crossing path test)
   for (let fr = from; fr < to; fr += step) {
-    const rt = fr / 30; if (inWhip(rt)) continue;
+    const rt = fr / 30; if (inWhip(rt)) { prevP = null; continue; }
     const c = camAt(rt);
     if (v2) { const o = camV2(oldF(rt)); c.p = o.p; c.anchor = c.anchor; cam.position.copy(o.p); cam.up.set(0, 1, 0); cam.lookAt(o.l); cam.rotateZ(o.roll); cam.fov = o.fov; cam.updateProjectionMatrix(); cam.updateMatrixWorld(true); }
     else applyCam(cam, c);
@@ -58,6 +64,17 @@ export function check(step = 2, from = 0, to = TOTAL, v2 = false) {
     st.carts.forEach((ct) => { if (inside(c.p, cartBoxOf(ct), 0.02)) add('CAMIN', 'camera inside a cart'); });
     const CARS: Box[] = st.cars.map((k, j) => { const r = k.ry ?? 0, hx = Math.abs(2.16 * Math.cos(r)) + Math.abs(0.95 * Math.sin(r)), hz = Math.abs(2.16 * Math.sin(r)) + Math.abs(0.95 * Math.cos(r)); return [k.p[0] - hx, k.p[0] + hx, 0, 1.6, k.p[2] - hz, k.p[2] + hz, 'car ' + j] as Box; });
     for (const b of CARS) if (inside(c.p, b, 0.05)) add('CAMIN', `camera inside ${b[6]}`);
+    // THE CAMERA MUST NEVER CROSS A WALL (user law): the point tests above sample every
+    // `step`-th frame — a fast move could tunnel through a thin wall BETWEEN samples.
+    // Test the travelled segment prev -> current against every registered solid (and the
+    // dynamic car/cart boxes) as well; a crossing is CAMIN, hard, exactly like being inside.
+    if (c.shot !== prevShot) prevP = null;   // a CUT teleports the camera — only continuous travel within a take is path-tested
+    if (prevP && prevP.distanceTo(c.p) > 1e-6) {
+      for (const b of SET) if (!inside(c.p, b) && segHits(prevP, c.p, b, 0)) add('CAMIN', `camera path crosses ${b[6]}`);
+      for (const b of CARS) if (!inside(c.p, b, 0.05) && segHits(prevP, c.p, b, 0)) add('CAMIN', `camera path crosses ${b[6]}`);
+      st.carts.forEach((ct) => { const bx = cartBoxOf(ct); if (!inside(c.p, bx, 0.02) && segHits(prevP, c.p, bx, 0)) add('CAMIN', 'camera path crosses a cart'); });
+    }
+    prevP = c.p.clone(); prevShot = c.shot;
     if (moving) continue;   // takes v4: travelling between two subjects - only the camera-position checks apply
     const MET: Box[] = st.meters.map((m, j) => [m.p[0] - 0.12, m.p[0] + 0.12, 0, 1.45, m.p[2] - 0.1, m.p[2] + 0.1, 'meter ' + j] as Box);
     const subjChars = new Set<number>(); const subjCarts = new Set<number>();

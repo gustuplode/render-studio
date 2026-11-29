@@ -8,6 +8,7 @@
 //   CROP      the subject's face cut by the frame (unless the setup is marked ecu)
 //   OCCL      the subject hidden behind set geometry / a car / a person for >= 5 frames
 //   FGBLOCK   a non-subject in the foreground covering the subject
+//   GRIP      a createGrip() hold not honoured by the rig on held frames (check_grip; stories opt in via GRIP_CHECKS in stage.ts)
 // Soft warnings (printed, never block): EDGE, OFFC, SIZE, HANDS, FEET, HEADROOM, CAPT, SIGN, MISS
 import * as THREE from 'three';
 import {TOTAL} from '../core/clock';
@@ -15,9 +16,10 @@ import {stage, velocities} from '../core/staging';
 import {camAt, applyCam, oldF, charPts, ASPECT} from '../camera/camera';
 import {check} from './check_framing';
 import {logic} from './check_logic';
+import {gripIssues} from './check_grip';
 import {GATE_WAIVERS} from '@story/solids';
 
-const HARD = ['LOGIC', 'FLOOR', 'CAMIN', 'CAMFACE', 'CROP', 'OCCL', 'FGBLOCK'];
+const HARD = ['LOGIC', 'FLOOR', 'CAMIN', 'CAMFACE', 'CROP', 'OCCL', 'FGBLOCK', 'GRIP'];
 type G = {kind: string; key: string; f: number; msg: string};
 const out: G[] = [];
 
@@ -42,6 +44,9 @@ for (let fr = 0; fr < TOTAL; fr++) {
 
 // ---- framing (every 2nd real frame) ----
 for (const i of check(2, 0, TOTAL)) out.push({kind: i.kind, key: i.key, f: i.f, msg: i.msg});
+
+// ---- GRIP (stories exporting GRIP_CHECKS from stage.ts; a no-op otherwise) ----
+for (const i of gripIssues(2)) out.push({kind: 'GRIP', key: 'grip', f: i.f, msg: i.msg});
 
 // ---- report ----
 const waived = (g: G) => GATE_WAIVERS.some((w) => w.key === g.key && w.kind === g.kind);
