@@ -6,7 +6,7 @@ import {ThreeCanvas} from '@remotion/three';
 import {useThree} from '@react-three/fiber';
 import * as THREE from 'three';
 import {RoomEnvironment} from 'three/examples/jsm/environments/RoomEnvironment.js';
-import {LOOK_LIGHT, LOOK_SKY} from '../look/look';
+import {LOOK_SKY, sunFor, todAt, type Tod} from '../look/look';
 import {TOTAL, warp, pop as popEase} from '../core/clock';
 import * as TL from '@story/timeline';
 import {stage, velocities} from '../core/staging';
@@ -35,16 +35,19 @@ export const Env: React.FC = () => {
   return null;
 };
 
-/** one warm key sun (casts shadows) + cool sky fill + a little ambient — see references/07_BASIC_LIGHT.md */
-export const Lights: React.FC<{at: THREE.Vector3}> = ({at}) => {
-  const L = LOOK_LIGHT, target = React.useMemo(() => new THREE.Object3D(), []);
+/** the sun rig for the current time of day (U5, look.ts SUN): warm key sun (casts
+    shadows) + sky fill + a little ambient. The sun's offset from the anchor IS its
+    direction, so shadow direction always matches the sun; per-tod hemisphere and
+    ambient keep faces filled at every hour. Legacy tods use the original rig. */
+export const Lights: React.FC<{at: THREE.Vector3; tod?: Tod}> = ({at, tod = 'day'}) => {
+  const L = sunFor(tod), target = React.useMemo(() => new THREE.Object3D(), []);
   target.position.set(at.x, 0, at.z);
   return (<>
     <primitive object={target} />
     <ambientLight intensity={L.ambI} color={L.amb} />
     <hemisphereLight args={[L.skyFill, L.groundFill, L.hemiI]} />
     <directionalLight position={[at.x + L.sunOff[0], L.sunOff[1], at.z + L.sunOff[2]]} target={target} intensity={L.sunI} color={L.sun} castShadow
-      shadow-mapSize={[2048, 2048]} shadow-camera-left={-20} shadow-camera-right={20} shadow-camera-top={20} shadow-camera-bottom={-20} shadow-bias={-0.0004} />
+      shadow-mapSize={[2048, 2048]} shadow-camera-left={-20} shadow-camera-right={20} shadow-camera-top={20} shadow-camera-bottom={-20} shadow-bias={-0.0004} shadow-normalBias={0.02} />
   </>);
 };
 
@@ -85,19 +88,20 @@ const Caption: React.FC<{f: number; width: number; height: number}> = ({f, width
 
 export const Video: React.FC = () => {
   const fr = useCurrentFrame(), {width, height} = useVideoConfig(), rt = fr / 30, f = warp(rt) * 30;
-  const d = useSetData(), st = stage(f), cc = camAt(rt), cam = cc.p, vel = velocities(f, st), fl = flashAt(rt);
+  const d = useSetData(), st = stage(f), cc = camAt(rt), cam = cc.p, vel = velocities(f, st), fl = flashAt(rt), tod = todAt(rt);
   return (
     <AbsoluteFill style={{backgroundColor: '#000'}}>
       {AUDIO.voice && <Audio src={staticFile(AUDIO.voice)} />}
       {AUDIO.bed && <Audio src={staticFile(AUDIO.bed)} />}
-      <ThreeCanvas width={width} height={height} shadows camera={{fov: 38, near: 0.05, far: 450}}>
-        <color attach="background" args={[LOOK_SKY.day.cap]} />
+      <ThreeCanvas width={width} height={height} shadows camera={{fov: 38, near: 0.05, far: 450}}
+        onCreated={({gl}) => { gl.shadowMap.type = THREE.PCFSoftShadowMap; }}>
+        <color attach="background" args={[LOOK_SKY[tod].cap]} />
         <Env />
         <Rig c={cc} />
-        <Lights at={cc.anchor} />
-        <SetBefore d={d} f={f} st={st} cam={cam} vel={vel} tod="day" />
+        <Lights at={cc.anchor} tod={tod} />
+        <SetBefore d={d} f={f} st={st} cam={cam} vel={vel} tod={tod} />
         {st.people.map((p, i) => <Character key={i} c={p} f={f} cam={cam} vel={vel[i]} />)}
-        <SetAfter d={d} f={f} st={st} cam={cam} vel={vel} tod="day" />
+        <SetAfter d={d} f={f} st={st} cam={cam} vel={vel} tod={tod} />
       </ThreeCanvas>
       {fl > 0 && <AbsoluteFill style={{backgroundColor: '#fff', opacity: fl}} />}
       <Caption f={fr} width={width} height={height} />
