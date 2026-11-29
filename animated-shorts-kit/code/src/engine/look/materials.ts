@@ -80,6 +80,28 @@ const drawFurT: DrawFn = (g, s, rnd) => {
     g.strokeStyle = dark ? `rgba(74,58,40,${0.14 + rnd() * 0.24})` : `rgba(250,244,232,${0.12 + rnd() * 0.2})`; g.lineWidth = 0.8 + rnd() * 0.9;
     g.beginPath(); g.moveTo(x, y); g.lineTo(x + (rnd() - 0.5) * 4, y + len); g.stroke(); }   // strands, directional growth
 };
+const drawPlasterT: DrawFn = (g, s, rnd) => {
+  g.fillStyle = '#efe6d0'; g.fillRect(0, 0, s, s);
+  for (let i = 0; i < 5200; i++) { const v = 205 + rnd() * 45 | 0; g.fillStyle = `rgba(${v},${v - 8},${v - 30},${0.10 + rnd() * 0.16})`; g.fillRect(rnd() * s, rnd() * s, 1 + rnd() * 2.4, 1 + rnd() * 2.4); }   // lime grain
+  for (let i = 0; i < 26; i++) { const x = rnd() * s, w = 3 + rnd() * 13, len = s * (0.25 + rnd() * 0.7); const gr = g.createLinearGradient(x, 0, x + w, 0);
+    gr.addColorStop(0, 'rgba(120,100,70,0)'); gr.addColorStop(0.5, `rgba(120,100,70,${0.05 + rnd() * 0.09})`); gr.addColorStop(1, 'rgba(120,100,70,0)');
+    g.fillStyle = gr; g.fillRect(x, rnd() * s * 0.2, w, len); }   // rain streak stains running DOWN from the roof line
+  for (let i = 0; i < 4; i++) { const x = rnd() * s, y = rnd() * s, w = 40 + rnd() * 90, h = 30 + rnd() * 70;   // patch repairs: slightly different lime tone, hard edge
+    g.fillStyle = `rgba(${225 + rnd() * 20 | 0},${212 + rnd() * 16 | 0},${182 + rnd() * 14 | 0},0.5)`; g.fillRect(x, y, w, h);
+    g.strokeStyle = 'rgba(110,92,64,0.35)'; g.lineWidth = 1.2; g.strokeRect(x, y, w, h); }
+  g.strokeStyle = 'rgba(96,80,58,0.4)'; for (let i = 0; i < 4; i++) { let x = rnd() * s, y = rnd() * s; g.lineWidth = 0.9; g.beginPath(); g.moveTo(x, y);
+    for (let k = 0; k < 8; k++) { x += (rnd() - 0.5) * 26; y += rnd() * 34; g.lineTo(x, y); } g.stroke(); }   // settling cracks
+  for (let i = 0; i < 7; i++) { const x = rnd() * s, y = s - rnd() * s * 0.16, r = 16 + rnd() * 44; const gr = g.createRadialGradient(x, y, 1, x, y, r);
+    gr.addColorStop(0, `rgba(96,74,44,${0.10 + rnd() * 0.12})`); gr.addColorStop(1, 'rgba(96,74,44,0)'); g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2); }   // splash-back dirt at the base
+};
+const drawTreadT: DrawFn = (g, s, rnd) => {
+  g.fillStyle = '#8a8a8a'; g.fillRect(0, 0, s, s);
+  const n = 8, w = s / n;
+  for (let i = 0; i < n; i++) for (let k = 0; k < 2; k++) { const x = i * w + (k ? w * 0.5 : 0);   // chevron tread blocks (drawn bright = raised in bump)
+    g.fillStyle = `rgb(${168 + rnd() * 30 | 0},${168 + rnd() * 30 | 0},${168 + rnd() * 30 | 0})`;
+    g.beginPath(); g.moveTo(x + 2, s * 0.52); g.lineTo(x + w * 0.5, s * 0.10); g.lineTo(x + w - 2, s * 0.52); g.lineTo(x + w * 0.72, s * 0.52); g.lineTo(x + w * 0.5, s * 0.30); g.lineTo(x + w * 0.28, s * 0.52); g.closePath(); g.fill(); }
+  for (let i = 0; i < 2200; i++) { const v = 90 + rnd() * 90 | 0; g.fillStyle = `rgba(${v},${v},${v},${rnd() * 0.25})`; g.fillRect(rnd() * s, rnd() * s, 1.4, 1.4); }   // rubber grain / wear
+};
 const drawNoiseT: DrawFn = (g, s, rnd) => { const img = g.createImageData(s, s); for (let i = 0; i < img.data.length; i += 4) { const v = 118 + rnd() * 60 | 0; img.data[i] = img.data[i + 1] = img.data[i + 2] = v; img.data[i + 3] = 255; } g.putImageData(img, 0, 0); };
 const drawDirtT: DrawFn = (g, s, rnd) => {
   g.fillStyle = '#9a7d58'; g.fillRect(0, 0, s, s);
@@ -156,6 +178,23 @@ export const pbrLeather = (color: C) => {
 export const pbrDirt = (color: C = '#c9b18a', o: {repeat?: number} = {}) => {
   const t = ctex('dirt', 512, drawDirtT, o.repeat ?? 4);
   return std({color, map: t?.map, bumpMap: t?.lin, bumpScale: 0.7, roughness: 1.0, metalness: 0.0, envMapIntensity: 0.25});
+};
+/** PLASTER / LIMEWASH — warm off-white village plaster: lime grain, rain streaks
+    running down from the roof line, patch repairs, settling cracks, dirt splash
+    at the base. Bump carries the grain + patch edges. */
+export const pbrPlaster = (color: C = '#e9dec6', o: {repeat?: number} = {}) => {
+  const t = ctex('plaster', 512, drawPlasterT, o.repeat ?? 1);
+  return std({color, map: t?.map, bumpMap: t?.lin, bumpScale: 0.45, roughness: 0.94, metalness: 0.0, envMapIntensity: 0.32});
+};
+/** TERRACOTTA ROOF TILE — fired clay: orange-peel noise bump, matte-satin */
+export const pbrTerracotta = (color: C = '#a85f3d') => {
+  const t = ctex('noise', 256, drawNoiseT, 5);
+  return std({color, roughness: 0.82, metalness: 0.0, bumpMap: t?.lin, bumpScale: 0.3, envMapIntensity: 0.4});
+};
+/** TYRE RUBBER — near-black, chevron tread in the bump, worn grain */
+export const pbrTyre = (color: C = '#232126') => {
+  const t = ctex('tread', 256, drawTreadT, 4);
+  return std({color, map: t?.map, bumpMap: t?.lin, bumpScale: 0.9, roughness: 0.94, metalness: 0.0, envMapIntensity: 0.3});
 };
 /** DARK CAVITY (mouth interior, nostrils) — near-black, slightly wet sheen */
 export const pbrCavity = (color: C = '#2a0f0c') => phys({color, roughness: 0.35, metalness: 0.0, clearcoat: 0.5, clearcoatRoughness: 0.4, envMapIntensity: 0.4});
