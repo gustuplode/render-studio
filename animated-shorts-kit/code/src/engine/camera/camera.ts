@@ -263,8 +263,9 @@ function solvedAt(rt: number): Solved & {u: number; moving: boolean; move?: Move
     const aim = lerpV(A.anchor, B.anchor, e);
     return {p: aim.clone().addScaledVector(fwd, -d), fwd, fov: A.fov + (B.fov - A.fov) * e, anchor: aim, az, el, u, moving, move: mv, j};
   }
-  // pan / whip: aim leads, position lags; dolly: both together
-  const ea = mv === 'dolly' ? e : easeF('ref', u / 0.7), ep = mv === 'dolly' ? e : easeF('io', (u - 0.35) / 0.65);
+  // pan / whip: aim leads, position lags; dolly / wipe: both together (a wipe is a fast
+  // dolly behind a frame-filling occluder — takes_api.occluderWipe; its blur peaks below)
+  const ea = mv === 'dolly' || mv === 'wipe' ? e : easeF('ref', u / 0.7), ep = mv === 'dolly' || mv === 'wipe' ? e : easeF('io', (u - 0.35) / 0.65);
   const p = lerpV(A.p, B.p, ep), aim = lerpV(A.anchor, B.anchor, ea), fwd = aim.clone().sub(p).normalize();
   return {p, fwd, fov: A.fov + (B.fov - A.fov) * ep, anchor: aim, az: angLerp(A.az, B.az, ea), el: A.el + (B.el - A.el) * ea, u, moving, move: mv, j};
 }
@@ -284,7 +285,7 @@ export function camAt(rt: number): Cam {
   for (const q of KICKS) { const d = (rt - q.t) * 30; if (d < 0 || d > 9) continue; const dec = Math.exp(-d / 2.6);
     pitch += Math.sin(d * 2.3) * q.a * (8 / 960) * Tt * dec; yaw += Math.sin(d * 1.9 + 1) * q.a * (4 / 960) * Tt * dec; fz *= 1 - q.z * dec; }
   const w = whipAmt(rt); yaw += w.ang;
-  const mb = moving && s.move === 'whip' ? (s.blur ?? 9) * Math.sin(Math.PI * u) ** 2 : 0;   // in-take whip pan: motion blur
+  const mb = moving && (s.move === 'whip' || s.move === 'wipe') ? (s.blur ?? 9) * Math.sin(Math.PI * u) ** 2 : 0;   // in-take whip pan / occluder wipe: motion blur peaking mid-travel
   const focus = Math.max(0.3, F.anchor.clone().sub(p).dot(fwd));
   const prev = tk.ks[Math.max(0, j - 1)].s, cInf = moving ? (prev.dof ?? DOF[prev.size]) + ((s.dof ?? DOF[s.size]) - (prev.dof ?? DOF[prev.size])) * easeF('ref', u) : (s.dof ?? DOF[s.size]);
   return {p, l, fov: F.fov * fz, roll, yaw, pitch, blur: Math.max(w.blur, mb), key: tk.name + j + (moving ? '~' : ''), focus, cInf, setup: s, shot: tk.name, anchor: F.anchor};
