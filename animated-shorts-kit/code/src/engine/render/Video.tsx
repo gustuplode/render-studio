@@ -35,6 +35,25 @@ export const Env: React.FC = () => {
   return null;
 };
 
+/** REALISM GRADE (opt-in per story via tod 'real'): ACES filmic tone mapping +
+    calibrated exposure + a stronger environment so PBR materials (engine/look/
+    materials.ts) get real reflections and a filmic highlight roll-off. Legacy
+    tods restore three's defaults EXACTLY (NoToneMapping, env 0.4), so every
+    existing folder renders bit-identically to before this component existed. */
+export const RealGrade: React.FC<{tod: Tod}> = ({tod}) => {
+  const {gl, scene} = useThree();
+  React.useMemo(() => {
+    if (tod === 'real') {
+      gl.toneMapping = THREE.ACESFilmicToneMapping; gl.toneMappingExposure = 1.12;
+      gl.outputColorSpace = THREE.SRGBColorSpace; (scene as any).environmentIntensity = 0.9;
+    } else {
+      gl.toneMapping = THREE.NoToneMapping; gl.toneMappingExposure = 1.0;
+      gl.outputColorSpace = THREE.SRGBColorSpace; (scene as any).environmentIntensity = 0.4;
+    }
+  }, [gl, scene, tod]);
+  return null;
+};
+
 /** the sun rig for the current time of day (U5, look.ts SUN): warm key sun (casts
     shadows) + sky fill + a little ambient. The sun's offset from the anchor IS its
     direction, so shadow direction always matches the sun; per-tod hemisphere and
@@ -97,6 +116,7 @@ export const Video: React.FC = () => {
         onCreated={({gl}) => { gl.shadowMap.type = THREE.PCFSoftShadowMap; }}>
         <color attach="background" args={[LOOK_SKY[tod].cap]} />
         <Env />
+        <RealGrade tod={tod} />
         <Rig c={cc} />
         <Lights at={cc.anchor} tod={tod} />
         <SetBefore d={d} f={f} st={st} cam={cam} vel={vel} tod={tod} />
