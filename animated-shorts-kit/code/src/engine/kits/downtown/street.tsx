@@ -61,7 +61,9 @@ const bulbTex = () => { const c = cv(256, 256), g = c.getContext('2d')!; g.lineJ
 // lit by the scene environment in render/Video.tsx); flat props stay toon.
 const treadT = typeof document === 'undefined' ? null : drawTireTread();
 const boardT = typeof document === 'undefined' ? null : (() => { const t = drawTireTread(); t.repeat.set(6, 1); return t; })();
-const wheelMats = typeof document === 'undefined' ? null : [lookRubber({map: treadT!, bump: treadT!}), lookRubber({color: '#ffffff', map: drawTireSide()}), lookRubber({color: '#ffffff', map: drawTireSide()})];
+const sideT = typeof document === 'undefined' ? null : drawTireSide();
+const treadMat = typeof document === 'undefined' ? null : lookRubber({map: treadT!, bump: treadT!});
+const wheelMats = typeof document === 'undefined' ? null : [lookRubber({color: '#211d26'}), lookRubber({color: '#ffffff', map: sideT!, bump: sideT!}), lookRubber({color: '#ffffff', map: sideT!, bump: sideT!})];
 const MAT = (() => { if (typeof document === 'undefined') return null as any; return {
   body: (c: string) => lookPaint({color: c}), chrome: lookChrome(), tire: toon({color: '#26222a'}),
   fender: (() => { const m = lookPaint({color: '#1d1a20'}); m.side = THREE.DoubleSide; return m; })(),   // V5 two-tone: black fenders + roof insert
@@ -118,17 +120,42 @@ const fenderGeo2 = (t: 1 | -1) => {
   return g; };
 const fenderF2 = fenderGeo2(-1), fenderR2 = fenderGeo2(1);
 const steerGeo = new THREE.TorusGeometry(0.155, 0.018, 8, 24);
-// V3 wheel geometry: 28-seg cylinder (material groups: side = tread, caps = sidewall) + rounded shoulder torus
-const wheelGeo = new THREE.CylinderGeometry(1, 1, 1, 28);
-const shoulderGeo = new THREE.TorusGeometry(0.86, 0.14, 10, 28);
+/** V6 TYRE: the tread has REAL form, not just a printed texture — an open cylinder whose
+    radius is displaced by the tread pattern itself: 28 chevron blocks stand proud of the
+    carcass, two circumferential grooves and a centre groove are cut in, and the shoulders
+    roll down to the sidewall puck (r 0.90). Block boundaries land on the tread texture's
+    own boundaries (cylinder u = 0.25 - ang/2PI), so map, bump and silhouette agree. */
+const sstep2 = (x: number, a: number, b: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+const tyreGeo = (() => {
+  const RS = 168, HS = 12, g = new THREE.CylinderGeometry(1, 1, 1, RS, HS, true);
+  const pos = g.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i), r0 = Math.hypot(x, z); if (r0 < 1e-6) continue;
+    const ang = Math.atan2(z, x), at = Math.abs(y);
+    const sh = sstep2(at, 0.30, 0.5);   // shoulder roll-off
+    let r = 1 - 0.10 * sh;
+    r -= 0.016 * Math.exp(-(((at - 0.17) / 0.03) ** 2)) + 0.010 * Math.exp(-((y / 0.022) ** 2));   // twin wear grooves + centre groove
+    const ph = (ang / (Math.PI * 2)) * 28 + (y >= 0 ? 1 : -1) * (0.5 - at) * 0.9, s = ph - Math.floor(ph);
+    r += 0.021 * sstep2(s, 0.05, 0.22) * (1 - sstep2(s, 0.78, 0.95)) * (1 - sh);   // the tread blocks themselves
+    pos.setX(i, (x / r0) * r); pos.setZ(i, (z / r0) * r);
+  }
+  g.computeVertexNormals();
+  const nrm = g.attributes.normal as THREE.BufferAttribute;   // weld the UV-seam normals so no shading seam shows
+  for (let iy = 0; iy <= HS; iy++) { const a = iy * (RS + 1), b = a + RS;
+    const nx = (nrm.getX(a) + nrm.getX(b)) / 2, ny = (nrm.getY(a) + nrm.getY(b)) / 2, nz = (nrm.getZ(a) + nrm.getZ(b)) / 2;
+    nrm.setXYZ(a, nx, ny, nz); nrm.setXYZ(b, nx, ny, nz); }
+  return g; })();
+const puckGeo = new THREE.CylinderGeometry(0.9, 0.9, 1, 48);
 const hubRingGeo = new THREE.TorusGeometry(0.112, 0.012, 8, 24);
 
-/** one detailed wheel: treaded tyre (map+bump), painted sidewall (rings, lettering, whitewall,
-    wire spokes), chrome hub dome + ring + 5 lug bolts — everything inside the spin group */
+/** one detailed wheel: ribbed RUBBER tyre (real tread form + tread map/bump), painted
+    sidewall puck (moulding rings, raised lettering, whitewall, wire spokes — the sidewall
+    canvas doubles as its bump so the lettering stands off the rubber), chrome hub dome +
+    ring + 5 lug bolts — everything inside the spin group */
 const Wheel: React.FC<{x: number; z: number; sp: number}> = ({x, z, sp}) => (
   <group position={[x, 0.36, z]} rotation={[Math.PI / 2, sp, 0]}>
-    <mesh geometry={wheelGeo} material={wheelMats} scale={[0.36, 0.22, 0.36]} castShadow />
-    <mesh geometry={shoulderGeo} material={wheelMats[0]} rotation={[Math.PI / 2, 0, 0]} scale={[0.36, 0.36, 0.6]} />
+    <mesh geometry={tyreGeo} material={treadMat} scale={[0.36, 0.22, 0.36]} castShadow />
+    <mesh geometry={puckGeo} material={wheelMats} scale={[0.36, 0.22, 0.36]} />
     {[1, -1].map((s) => <group key={s}>
       <mesh geometry={sph} material={MAT.chrome} position={[0, s * 0.105, 0]} scale={[0.104, 0.05, 0.104]} />
       <mesh geometry={hubRingGeo} material={MAT.chrome} position={[0, s * 0.112, 0]} rotation={[Math.PI / 2, 0, 0]} />
