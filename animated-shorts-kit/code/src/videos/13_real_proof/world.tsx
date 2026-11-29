@@ -13,6 +13,7 @@
 import React from 'react';
 import * as THREE from 'three';
 import {lookToon, lookPaint, lookChrome, lookMetal, lookRubber} from '../../engine/look/look';
+import {pbrFur, pbrHair} from '../../engine/look/materials';
 import {drawWood, drawSign} from '../../engine/look/draw';
 
 type V3 = [number, number, number];
@@ -21,16 +22,16 @@ const woodDarkTex = drawWood('#6f4525', {planks: 3, seed: 11});
 export const M = {
   wood: lookToon({color: '#ffffff', map: woodTex}), woodDark: lookToon({color: '#ffffff', map: woodDarkTex}),
   woodPlain: lookToon({color: '#8a5a32'}), cream: lookToon({color: '#f2e3c0'}), ink: lookToon({color: '#2c2430'}),
-  ox: lookToon({color: '#b3a189'}), oxDark: lookToon({color: '#8a7458'}), oxLight: lookToon({color: '#cbbca4'}),
-  dog: lookToon({color: '#a5713d'}), dogDark: lookToon({color: '#6e4525'}), dogLight: lookToon({color: '#d9b98c'}),
-  goat: lookToon({color: '#cfc4b2'}), goatDark: lookToon({color: '#8d8271'}),
+  ox: pbrFur('#b3a189'), oxDark: pbrFur('#8a7458'), oxLight: pbrFur('#cbbca4'),
+  dog: pbrFur('#a5713d'), dogDark: pbrFur('#6e4525'), dogLight: pbrFur('#d9b98c'),
+  goat: pbrFur('#cfc4b2'), goatDark: pbrFur('#8d8271'),
   horn: lookToon({color: '#e8e0cc'}), hoof: lookToon({color: '#3a3230'}),
   skin: lookToon({color: '#eec39e'}), skinLight: lookToon({color: '#f7ddba'}), skinShade: lookToon({color: '#cf9a6e'}),
   blush: lookToon({color: '#e59a7d'}), lip: lookToon({color: '#b8503f'}), hairM: lookToon({color: '#4a2e1e'}), hairDark: lookToon({color: '#33200f'}),
   eyeW: lookToon({color: '#fdfbf7'}), iris: lookToon({color: '#5a3a22'}), pupil: lookToon({color: '#17110c'}),
   cloth: lookToon({color: '#b2391f', side: THREE.DoubleSide}), cloth2: lookToon({color: '#2f6f73', side: THREE.DoubleSide}),
   seam: lookToon({color: '#7c2415'}),
-  horseCoat: lookPaint({color: '#6a3d22'}), horseDark: lookToon({color: '#3d2415'}), horseLight: lookToon({color: '#8a5a34'}),
+  horseCoat: lookPaint({color: '#6a3d22'}), horseDark: pbrHair('#3d2415'), horseLight: pbrFur('#8a5a34'),
   teal: lookPaint({color: '#2f6f73'}), chrome: lookChrome(), steel: lookMetal({color: '#9aa4ae'}),
   rubber: lookRubber({color: '#26222a'}), brass: lookMetal({color: '#c89a4a', rough: 0.3}),
 };
