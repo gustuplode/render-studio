@@ -9,7 +9,7 @@ export const V5 = false;
  *  LOOK_LIGHT, unchanged, so every delivered film re-renders identically. The four
  *  U5 tods (dawn / morning / noon / evening) carry the new sun system (SUN below) —
  *  a story opts into the new light by naming them in its look.ts TOD schedule. */
-export type Tod = 'day' | 'golden' | 'workshop' | 'indoor' | 'dawn' | 'morning' | 'noon' | 'evening';
+export type Tod = 'day' | 'golden' | 'workshop' | 'indoor' | 'dawn' | 'morning' | 'noon' | 'evening' | 'moon' | 'real';
 
 /** 5-step toon ramp (V3): shadow / low-mid / mid / high-mid / lit — smoother falloff, less banding */
 export const LOOK_RAMP = (() => {
@@ -36,6 +36,8 @@ export const SUN: Record<Tod, SunPreset> = {
   morning: {sun: '#ffd9a3', sunI: 3.1, sunOff: [12.1, 5.7, 3.9], skyFill: '#a9c4ee', groundFill: '#c9a983', hemiI: 0.9, amb: '#ffffff', ambI: 0.24},   // az 72, el 24 — morning gold
   noon: {sun: '#fff8ec', sunI: 3.9, sunOff: [1.7, 12.5, 5.9], skyFill: '#a9c4ee', groundFill: '#c9a983', hemiI: 1.0, amb: '#ffffff', ambI: 0.28},      // az 16, el 64 — noon white-warm
   evening: {sun: '#ff9a5c', sunI: 2.5, sunOff: [-13.5, 2.2, 2.4], skyFill: '#8d9cc9', groundFill: '#7d5f4a', hemiI: 0.7, amb: '#ffd9c0', ambI: 0.16},   // az -80, el 9 — evening amber
+  moon: {sun: '#b9cdf5', sunI: 1.45, sunOff: [5.5, 11.5, -6.5], skyFill: '#33509e', groundFill: '#141a2e', hemiI: 0.55, amb: '#54679c', ambI: 0.12},   // az 40, el 56 — silver-blue moonlight key, deep blue night fill
+  real: {sun: '#fff2dd', sunI: 3.2, sunOff: [10.5, 8.5, 6.5], skyFill: '#bcd3f2', groundFill: '#9a8567', hemiI: 0.55, amb: '#ffffff', ambI: 0.12},   // REALISM preset: strong neutral sun for PBR + ACES (Video.tsx RealGrade); env light does the filling, hemi/amb kept low so PBR shading keeps its contrast
 };
 export const sunFor = (tod: Tod): SunPreset => SUN[tod] ?? LOOK_LIGHT;
 
@@ -47,6 +49,8 @@ export const LOOK_SKY: Record<Tod, Sky> = {
   morning: {stops: [[0, '#4a86d8'], [0.6, '#a8cdf2'], [1, '#fdf3d8']], cap: '#4a86d8', skyline: SKY.skyline, cloud: SKY.cloud, cloudShade: SKY.cloudShade},
   noon: {stops: [[0, '#3a7bd5'], [0.6, '#9cc4ee'], [1, '#eef4fa']], cap: '#3a7bd5', skyline: SKY.skyline, cloud: SKY.cloud, cloudShade: SKY.cloudShade},
   evening: {stops: [[0, '#3d4a7a'], [0.55, '#c96f4a'], [1, '#f2b879']], cap: '#3d4a7a', skyline: ['rgba(110,100,150,.7)', 'rgba(95,85,140,.75)'], cloud: 'rgba(255,196,150,.92)', cloudShade: 'rgba(150,100,110,.45)'},
+  moon: {stops: [[0, '#060d24'], [0.55, '#0e1c42'], [1, '#274069']], cap: '#060d24', skyline: ['rgba(16,26,54,.85)', 'rgba(10,18,40,.9)'], cloud: 'rgba(148,170,220,.5)', cloudShade: 'rgba(40,60,110,.4)'},
+  real: {stops: [[0, '#3f74c9'], [0.6, '#9cc4ee'], [1, '#eef3f6']], cap: '#3f74c9', skyline: SKY.skyline, cloud: SKY.cloud, cloudShade: SKY.cloudShade},
 };
 
 /** colours are used as given (no harmonising) */
