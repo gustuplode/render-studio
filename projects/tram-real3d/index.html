@@ -53,6 +53,13 @@ import * as THREE from 'three';
    ================================================================ */
 const W = 1080, H = 1920;
 const shot = new URLSearchParams(location.search).get('shot') || 'a';
+/* FILM MODE: ?f=<frame> switches the page to the deterministic film
+   build (see the poseAll section near the end). Everything is posed
+   from the frame number alone — no rAF, no accumulated state — so a
+   driver can step frames in any order or chunk. Without ?f= the page
+   is the v3 proof exactly as before (?shot=a / ?shot=b). */
+const FPARAM = new URLSearchParams(location.search).get('f');
+const FILM = FPARAM !== null;
 const SLOPE = 0.085, THETA = Math.atan(SLOPE);
 const h = z => -SLOPE * z;
 
@@ -141,6 +148,32 @@ const limb = (a, b, r, m, parent) => {
   q.castShadow = true; parent.add(q); return q;
 };
 const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
+/* deterministic film helpers: smoothstep, lerp, seeded hash (no Math.random in poses) */
+const sstep = (a, b, x) => { const u = Math.min(1, Math.max(0, (x - a) / (b - a))); return u * u * (3 - 2 * u); };
+const lerp = (a, b, u) => a + (b - a) * u;
+const hash1 = i => { const x = Math.sin(i * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
+/* value track through [frame, value] keys, smoothstepped between keys */
+function keyTrack(f, keys) {
+  if (f <= keys[0][0]) return keys[0][1];
+  for (let i = 0; i < keys.length - 1; i++) {
+    const [f0, v0] = keys[i], [f1, v1] = keys[i + 1];
+    if (f <= f1) return lerp(v0, v1, sstep(f0, f1, f));
+  }
+  return keys[keys.length - 1][1];
+}
+/* dynamic limb: a unit-height cylinder re-posed between two points per frame */
+function dynLimb(r, m, parent) {
+  const q = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 0.88, 1, 10), m);
+  q.castShadow = true; parent.add(q); return q;
+}
+const _ld = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0);
+function setLimb(mesh, a, b) {
+  _ld.subVectors(b, a);
+  const len = Math.max(_ld.length(), 0.001);
+  mesh.position.copy(a).addScaledVector(_ld, 0.5);
+  mesh.quaternion.setFromUnitVectors(_up, _ld.normalize());
+  mesh.scale.set(1, len, 1);
+}
 
 /* soft cloud sprites (same as warships) */
 const cloudTex = canvasTex(256, 256, (g) => {
@@ -239,6 +272,7 @@ const grate = new THREE.Mesh(new THREE.PlaneGeometry(0.45, 0.85), new THREE.Mesh
 grate.rotation.x = -Math.PI / 2; grate.position.set(-5.5, 0.012, 10.6); slopeG.add(grate);
 /* THE SWITCH: a diverging pair of rails curving east from the points just
    down-slope of the tram — the route the hero's lever diverts the tram onto */
+let bladeL = null, bladeR = null;   // film: the point blades slide (L10)
 {
   const seg = 26, pts = [];
   for (let i = 0; i <= seg; i++) { const t = i / seg; pts.push([2.6 * t * t, 8.0 + t * 15]); }
@@ -263,8 +297,8 @@ grate.rotation.x = -Math.PI / 2; grate.position.set(-5.5, 0.012, 10.6); slopeG.a
     slD.setMatrixAt(i, m4);
   }
   slD.receiveShadow = true; slopeG.add(slD);
-  box(0.07, 0.1, 1.6, railMat, -0.68, 0.08, 8.6, slopeG).castShadow = false;   // point blades at the toe
-  box(0.07, 0.1, 1.6, railMat, 0.82, 0.08, 8.6, slopeG).castShadow = false;
+  bladeL = box(0.07, 0.1, 1.6, railMat, -0.68, 0.08, 8.6, slopeG); bladeL.castShadow = false;   // point blades at the toe
+  bladeR = box(0.07, 0.1, 1.6, railMat, 0.82, 0.08, 8.6, slopeG); bladeR.castShadow = false;
 }
 /* trolley wire following the gradient + hanger droppers */
 {
@@ -666,8 +700,10 @@ function buildTram() {
   }
   box(1.7, 0.045, 0.14, tramDarkMat, 0, 5.455, -0.5, g);                      // contact strip — meets the wire (slope y ≈ 5.61 vs wire 5.62)
   /* ---- bogies: framed, sprung, flanged wheels on the rails (the black slab is gone) ---- */
+  g.userData.bogies = [];
   for (const bz of [3.3, -3.3]) {
     const bg = new THREE.Group(); bg.position.set(0, 0, bz); bg.rotation.y = bz > 0 ? 0.09 : -0.07; g.add(bg);
+    g.userData.bogies.push({g: bg, baseYaw: bg.rotation.y, front: bz > 0});   // film: bogies yaw onto the diverging rails (L11)
     box(1.66, 0.3, 2.3, tramDarkMat, 0, 0.48, 0, bg);
     for (const sx of [-1, 1]) {
       box(0.12, 0.32, 2.15, frameMetalMat, sx * 0.8, 0.38, 0, bg);           // side frame
@@ -692,6 +728,42 @@ slopeG.add(tram);
 const poolTex = canvasTex(128, 128, (gr) => { const rg = gr.createRadialGradient(64, 64, 4, 64, 64, 62); rg.addColorStop(0, 'rgba(255,196,110,0.55)'); rg.addColorStop(0.6, 'rgba(255,170,80,0.22)'); rg.addColorStop(1, 'rgba(255,160,60,0)'); gr.fillStyle = rg; gr.fillRect(0, 0, 128, 128); });
 const pool = new THREE.Mesh(new THREE.CircleGeometry(1.5, 24), new THREE.MeshBasicMaterial({map: poolTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending}));
 pool.rotation.x = -Math.PI / 2; pool.scale.set(1.05, 2.0, 1); pool.position.set(0.15, 0.175, 11.4); slopeG.add(pool);
+
+/* ================================================================
+   FILM-ONLY SET PIECES (posed by poseAll in film mode; in proof
+   mode they sit at rest, down-slope behind the proof cameras):
+   a crate stack ON the diverging track (L12 smash) and a spark
+   particle system (points burst L10, wheel sparks L11–L12, smash
+   shower L12). All motion is closed-form in the frame number.
+   ================================================================ */
+const FSMASH = 1116;   // frame the tram's nose reaches the crate stack (t = 37.2s, mid-L12)
+const smashCrates = [];
+{
+  const defs = [
+    // size, x, y, z (slope-local, straddling the diverging centreline xc(z) = 2.6*((z-8)/15)^2), rotY
+    [0.85, 0.30, 0.425, 15.1, 0.2],
+    [0.85, 1.05, 0.425, 15.5, -0.15],
+    [0.80, 0.68, 1.25, 15.3, 0.45],
+    [0.70, 0.55, 0.35, 16.3, 0.9],
+  ];
+  defs.forEach(([s, x, y, z, ry], i) => {
+    const m = box(s, s, s, crateMat, x, y, z, slopeG);
+    m.rotation.y = ry;
+    smashCrates.push({
+      m, p0: V3(x, y, z), ry, restY: s / 2,
+      v: V3(0.9 + hash1(i * 7 + 1) * 1.5, 1.7 + hash1(i * 7 + 2) * 1.7, 0.7 + hash1(i * 7 + 3) * 1.3),
+      w: V3((hash1(i * 7 + 4) - 0.5) * 6, (hash1(i * 7 + 5) - 0.5) * 5, (hash1(i * 7 + 6) - 0.5) * 6),
+    });
+  });
+}
+const SPK_N = 240;
+const spkPos = new Float32Array(SPK_N * 3);
+for (let i = 0; i < SPK_N; i++) { spkPos[i * 3] = 0; spkPos[i * 3 + 1] = -999; spkPos[i * 3 + 2] = 0; }
+const spkGeo = new THREE.BufferGeometry();
+spkGeo.setAttribute('position', new THREE.BufferAttribute(spkPos, 3).setUsage(THREE.DynamicDrawUsage));
+const sparks = new THREE.Points(spkGeo, new THREE.PointsMaterial({color: 0xffb45e, size: 0.06, sizeAttenuation: true, transparent: true, opacity: 0.95, depthWrite: false, blending: THREE.AdditiveBlending}));
+sparks.frustumCulled = false;
+slopeG.add(sparks);
 
 /* ================================================================
    CHARACTERS — smooth-shaded 3D cartoon, PBR-ish standard
@@ -733,6 +805,8 @@ function makeHead(r, skin, opts = {}) {
    axis, finger tori wrapped around it. No pose register, no IK —
    the hands are on the handle because the geometry says so. */
 const heroG = new THREE.Group();
+const heroDyn = {arms: {}};              // film: dynamic lever + arm meshes, re-posed by poseHero()
+let heroTorso = null, heroHead = null;   // film: lean + head-turn refs
 {
   const overallMat = new THREE.MeshStandardMaterial({color: 0x2456a8, roughness: 0.72, envMapIntensity: 0.5});
   const shirtMat = new THREE.MeshStandardMaterial({color: 0xdcc9a3, roughness: 0.8, envMapIntensity: 0.4});
@@ -748,6 +822,7 @@ const heroG = new THREE.Group();
   box(0.34, 0.03, 0.15, darkMat, 0.26, 0.015, 0.15, heroG); box(0.34, 0.03, 0.15, darkMat, -0.22, 0.015, -0.16, heroG); // boot soles
   // torso group leaning BACK (top away from the stand: the pull)
   const torso = new THREE.Group(); torso.position.set(0, 0.98, 0); torso.rotation.z = 0.16; heroG.add(torso);
+  heroTorso = torso;
   const chest = new THREE.Mesh(new THREE.CapsuleGeometry(0.21, 0.34, 6, 14), overallMat);
   chest.position.set(0, 0.3, 0); chest.castShadow = true; torso.add(chest);
   box(0.3, 0.34, 0.06, overallMat, 0.1, 0.34, 0.14, torso);                  // bib front straps read
@@ -759,6 +834,7 @@ const heroG = new THREE.Group();
   ball(0.115, shirtMat, 0, 0.52, 0.235, torso); ball(0.115, shirtMat, 0, 0.52, -0.235, torso); // shirt shoulders
   const headG = makeHead(0.235, skinMat, {angry: true, grimace: true});
   headG.position.set(0.01, 0.6, 0); headG.rotation.y = Math.PI / 2 - 0.55;         // face +Z -> +X
+  heroHead = headG;
   torso.add(headG);
   const capMat = new THREE.MeshStandardMaterial({color: 0x2456a8, roughness: 0.65, envMapIntensity: 0.5});
   const capTop = new THREE.Mesh(new THREE.SphereGeometry(0.245, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.52), capMat);
@@ -784,32 +860,33 @@ const heroG = new THREE.Group();
   box(0.17, 0.68, 0.17, castIronMat, 0.58, 0.5, 0, heroG);                   // column
   const pivot = cyl(0.115, 0.115, 0.3, castIronMat, 0.58, 0.86, 0, heroG, 14); pivot.rotation.x = Math.PI / 2; // pivot housing (axis Z)
   ball(0.095, castIronMat, 0.68, 0.6, 0, heroG);                             // counterweight ball
-  limb(V3(0.58, 0.86, 0), V3(0.44, 1.22, 0), 0.042, castIronMat, heroG);     // lever arm, pulled toward hero
-  const BAR = V3(0.44, 1.22, 0);
-  const bar = cyl(0.032, 0.032, 0.56, woodMat, BAR.x, BAR.y, BAR.z, heroG, 12); bar.rotation.x = Math.PI / 2; // T-handle along Z
-  for (const ez of [-0.29, 0.29]) ball(0.042, woodMat, BAR.x, BAR.y, ez, heroG); // handle end knobs
+  /* lever arm + T-handle are DYNAMIC (film: the pull, L9). Built once as
+     posable meshes and set every frame by poseHero(); at the proof pose
+     (theta = THETA_PULLED, lean 0.16, hands on the bar) the geometry is
+     exactly the old static build: bar centre (0.44, 1.22, 0). */
+  heroDyn.leverArm = dynLimb(0.042, castIronMat, heroG);
+  heroDyn.bar = cyl(0.032, 0.032, 0.56, woodMat, 0, 0, 0, heroG, 12); heroDyn.bar.rotation.x = Math.PI / 2; // T-handle along Z
+  heroDyn.knobs = [ball(0.042, woodMat, 0, 0, 0, heroG), ball(0.042, woodMat, 0, 0, 0, heroG)];               // handle end knobs
   limb(V3(0.58, 0.1, 0), V3(1.7, 0.05, 0), 0.022, castIronMat, heroG);       // linkage rod toward the track
   // switch target post + red disc behind the stand
   cyl(0.03, 0.03, 1.5, castIronMat, 0.72, 0.72, -0.62, heroG, 8);
   const disc = cyl(0.17, 0.17, 0.04, new THREE.MeshPhysicalMaterial({color: 0xb3242c, roughness: 0.3, clearcoat: 0.7, envMapIntensity: 1.0}), 0.72, 1.44, -0.62, heroG, 20);
   disc.rotation.x = Math.PI / 2;
-  // --- arms: shoulder (lean-corrected) -> elbow -> hand ON the bar ---
-  const lean = 0.16, sl = Math.sin(lean), cl = Math.cos(lean);
+  // --- arms: DYNAMIC chains (shoulder -> elbow -> hand), re-posed by poseHero() ---
   for (const sgn of [1, -1]) {
-    const shoulder = V3(-0.52 * sl, 0.98 + 0.52 * cl, sgn * 0.235);         // torso-local (0,0.52,±0.235) leaned
-    const hand = V3(BAR.x, BAR.y, sgn * 0.15);                              // ON the bar, ±0.15 along it
-    const elbow = shoulder.clone().add(hand).multiplyScalar(0.5).add(V3(-0.03, -0.17, sgn * 0.11));
-    limb(shoulder, elbow, 0.075, shirtMat, heroG);                          // upper arm (shirt)
-    ball(0.075, shirtMat, elbow.x, elbow.y, elbow.z, heroG);
-    limb(elbow, hand, 0.06, skinMat, heroG);                                // forearm (rolled sleeves)
-    ball(0.082, skinMat, hand.x, hand.y, hand.z, heroG, 1, 0.85, 1.15);     // palm centred on the bar axis
-    for (const fz of [-0.048, 0, 0.048]) {                                  // fingers: torus arcs wrapping the bar
-      const f = new THREE.Mesh(new THREE.TorusGeometry(0.052, 0.02, 8, 14, Math.PI * 1.3), skinMat);
-      f.position.set(hand.x, hand.y, hand.z + fz);
-      f.rotation.z = Math.PI * 0.85;
-      f.castShadow = true; heroG.add(f);
+    const A = {};
+    A.upper = dynLimb(0.075, shirtMat, heroG);                            // upper arm (shirt)
+    A.elbow = ball(0.075, shirtMat, 0, 0, 0, heroG);
+    A.fore = dynLimb(0.06, skinMat, heroG);                               // forearm (rolled sleeves)
+    A.palm = ball(0.082, skinMat, 0, 0, 0, heroG, 1, 0.85, 1.15);         // palm centred on the bar axis when gripping
+    A.fingers = [];
+    for (const fz of [-0.048, 0, 0.048]) {                                // fingers: torus arcs wrapping the bar
+      const fm = new THREE.Mesh(new THREE.TorusGeometry(0.052, 0.02, 8, 14, Math.PI * 1.3), skinMat);
+      fm.rotation.z = Math.PI * 0.85; fm.castShadow = true; heroG.add(fm);
+      A.fingers.push(fm);
     }
-    limb(V3(hand.x + 0.045, hand.y - 0.03, hand.z - sgn * 0.055), V3(hand.x - 0.01, hand.y - 0.062, hand.z - sgn * 0.012), 0.019, skinMat, heroG); // thumb under the bar
+    A.thumb = dynLimb(0.019, skinMat, heroG);                             // thumb under the bar
+    heroDyn.arms[sgn] = A;
   }
 }
 heroG.position.set(-1.55, h(9.7), 9.7); // down-slope at the crossing's up-slope edge, beside the west rail
@@ -869,12 +946,16 @@ function figure(opts) {
   if (opts.cane) limb(opts.cane[0], opts.cane[1], 0.018, darkMat, g);
   g.position.copy(opts.pos);
   g.rotation.y = opts.rotY || 0;
+  g.userData.torsoG = torsoG; g.userData.headG = headG;               // film: group-level recoil/relief poses
+  g.userData.basePos = opts.pos.clone();
+  g.userData.baseStoop = opts.stoop || 0;
+  g.userData.baseHeadPitch = opts.headPitch || 0;
   scene.add(g);
   return g;
 }
 const dressMat = new THREE.MeshStandardMaterial({color: 0xa31640, roughness: 0.75, envMapIntensity: 0.45});
 const hairMat = new THREE.MeshStandardMaterial({color: 0x4a2c17, roughness: 0.8, envMapIntensity: 0.35});
-figure({ // woman: hands flying to her face, frozen at the street's west edge up-slope of the hero, front-side to the cameras
+const woman = figure({ // woman: hands flying to her face, frozen at the street's west edge up-slope of the hero, front-side to the cameras
   pos: V3(-2.45, h(7.3), 7.3), rotY: 0.62, scale: 0.93, dress: dressMat, top: dressMat, hair: hairMat,
   collar: new THREE.MeshStandardMaterial({color: 0xf2ead8, roughness: 0.8}), buttons: true,
   face: {mouthO: true}, headYaw: -0.1, headPitch: -0.12,
@@ -883,7 +964,7 @@ figure({ // woman: hands flying to her face, frozen at the street's west edge up
     [V3(-0.2, 1.3, 0), V3(-0.3, 1.1, 0.28), V3(-0.16, 1.42, 0.15)],
   ],
 });
-figure({ // old man: stooped, cane, cap, beard, one arm thrown up — beside the woman, front-side to the cameras
+const oldman = figure({ // old man: stooped, cane, cap, beard, one arm thrown up — beside the woman, front-side to the cameras
   pos: V3(-2.05, h(7.95), 7.95), rotY: 0.78, scale: 0.95, stoop: 0.17,
   top: new THREE.MeshStandardMaterial({color: 0x6b4a33, roughness: 0.85, envMapIntensity: 0.35}),
   bottom: new THREE.MeshStandardMaterial({color: 0x4a3628, roughness: 0.85, envMapIntensity: 0.35}),
@@ -894,7 +975,7 @@ figure({ // old man: stooped, cane, cap, beard, one arm thrown up — beside the
   ],
   cane: [V3(0.36, 0.76, 0.3), V3(0.44, 0.02, 0.42)],
 });
-figure({ // kid: small, both arms up, frozen mid-step — far side of the group, front-side to the cameras
+const kid = figure({ // kid: small, both arms up, frozen mid-step — far side of the group, front-side to the cameras
   pos: V3(-2.95, h(6.7), 6.7), rotY: 0.5, scale: 0.56,
   top: new THREE.MeshStandardMaterial({color: 0xe89b1c, roughness: 0.75, envMapIntensity: 0.45}),
   bottom: new THREE.MeshStandardMaterial({color: 0x1f5f66, roughness: 0.8, envMapIntensity: 0.4}),
@@ -905,36 +986,282 @@ figure({ // kid: small, both arms up, frozen mid-step — far side of the group,
   ],
 });
 
+/* ================================================================
+   FILM POSE ENGINE — everything below is a pure function of the
+   frame number f (30 fps, 1710 frames for the 57.0s stem). No rAF,
+   no accumulated state: poseAll(f) can be called in any order.
+   Beats follow vo/beatmap.json (line start frames: L1 0, L2 121,
+   L3 196, L4 289, L5 382, L6 541, L7 619, L8 729, L9 808, L10 901,
+   L11 976, L12 1079, L13 1241, L14 1289, L15 1377, L16 1511).
+   ================================================================ */
+const PIVOT = V3(0.58, 0.86, 0);                                   // lever pivot (hero-group local)
+const LEVER_LEN = Math.hypot(0.14, 0.36);                          // pivot -> T-handle bar centre
+const THETA_REST = 1.134;                                          // lever at rest (~65°: bar up-slope of the pivot)
+const THETA_PULLED = Math.atan2(0.36, -0.14);                      // pulled: bar centre lands exactly on (0.44, 1.22)
+const HEAD_Y = Math.PI / 2 - 0.55;                                 // hero head base yaw (proof)
+const HERO_BASE = V3(-1.55, h(9.7), 9.7);
+const barCentre = th => V3(PIVOT.x + LEVER_LEN * Math.cos(th), PIVOT.y + LEVER_LEN * Math.sin(th), 0);
+
+/* poseHero: lever + arms from (theta, lean, hand targets, grip, pullP).
+   THE GRIP, per frame: hand targets are points ON the bar (bar centre
+   ± 0.15 along Z); each arm chain is rebuilt shoulder -> elbow -> hand
+   from the CURRENT bar position and the lean-corrected shoulder, the
+   palm is centred on the bar axis and the finger tori wrap it — so
+   during the pull the hands ride the handle through its arc because
+   the geometry is recomputed from the moving handle every frame. */
+function poseHero(theta, lean, hands, grips, pullP) {
+  const barC = barCentre(theta);
+  setLimb(heroDyn.leverArm, PIVOT, barC);
+  heroDyn.bar.position.copy(barC);
+  heroDyn.knobs[0].position.set(barC.x, barC.y, barC.z - 0.29);
+  heroDyn.knobs[1].position.set(barC.x, barC.y, barC.z + 0.29);
+  heroTorso.rotation.z = lean;
+  const sl = Math.sin(lean), cl = Math.cos(lean);
+  for (const sgn of [1, -1]) {
+    const A = heroDyn.arms[sgn], hand = hands[sgn], g = grips[sgn];
+    const shoulder = V3(-0.52 * sl, 0.98 + 0.52 * cl, sgn * 0.235);          // torso-local (0,0.52,±0.235) leaned
+    const gripOff = V3(lerp(-0.05, -0.03, pullP), lerp(-0.30, -0.17, pullP), sgn * lerp(0.13, 0.11, pullP));
+    const hangOff = V3(0.03, -0.04, sgn * 0.15);
+    const off = hangOff.lerp(gripOff, g);
+    const elbow = shoulder.clone().add(hand).multiplyScalar(0.5).add(off);
+    setLimb(A.upper, shoulder, elbow);
+    A.elbow.position.copy(elbow);
+    setLimb(A.fore, elbow, hand);
+    A.palm.position.copy(hand);
+    const fz = [-0.048, 0, 0.048];
+    A.fingers.forEach((fm, i) => fm.position.set(hand.x, hand.y, hand.z + fz[i]));
+    setLimb(A.thumb, V3(hand.x + 0.045, hand.y - 0.03, hand.z - sgn * 0.055), V3(hand.x - 0.01, hand.y - 0.062, hand.z - sgn * 0.012));
+  }
+}
+
+/* tram path: z keys on line boundaries (linear), x/heading follow the
+   diverging centreline xc(z) = 2.6*((z-8)/15)^2 once the points are
+   crossed; shake grows with speed, body roll through the curve. */
+const PATH = [[0, -38], [9.5, -24], [12.6, -19.5], [20.5, -10], [26.7, -3.4], [29.9, 0.6], [32.4, 3.0], [33.6, 4.7], [35.8, 7.0], [37.2, 9.54], [40.2, 12.6], [41.2, 13.2], [57, 13.2]];
+function pathZ(t) {
+  if (t <= PATH[0][0]) return PATH[0][1];
+  for (let i = 0; i < PATH.length - 1; i++) {
+    const [t0, z0] = PATH[i], [t1, z1] = PATH[i + 1];
+    if (t <= t1) return lerp(z0, z1, (t - t0) / (t1 - t0));
+  }
+  return PATH[PATH.length - 1][1];
+}
+function tramPoseAt(t, f) {
+  const z = pathZ(t);
+  const zc = Math.min(23, Math.max(8, z + 2));
+  const xc = 2.6 * Math.pow((zc - 8) / 15, 2);
+  const k = sstep(4.7, 9.5, z);
+  const shakeAmp = t < 33.6 ? 0.0035 + 0.004 * (t / 33.6) : Math.max(0, 0.0075 - (t - 33.6) * 0.0022);
+  let roll = Math.sin(f * 1.31) * shakeAmp * 0.55;
+  if (t < 41.2) roll += 0.032 * Math.sin(Math.PI * Math.min(1, Math.max(0, (z - 4.7) / 8.5)));
+  return {x: xc * k, z, rotY: 0.11 + Math.atan(0.02311 * (zc - 8)) * k * 0.9, roll, shakeY: Math.sin(f * 1.93) * shakeAmp};
+}
+
+function poseHeroFilm(f) {
+  const reach = sstep(470, 590, f);                                  // L5–L6: hands come up onto the bar
+  let lean = lerp(0.05, 0.16, reach);
+  lean = lerp(lean, 0.21, sstep(620, 700, f));                       // L7: brace
+  const pullP = sstep(815, 851, f);                                  // L9: THE PULL (~1.2s sweep)
+  const theta = lerp(THETA_REST, THETA_PULLED, pullP);
+  lean = lerp(lean, 0.30, pullP);                                    // heaves back with the pull
+  lean = lerp(lean, 0.26, sstep(860, 900, f));                       // settle, still holding
+  const letgo = sstep(1245, 1285, f);                                // L13: lets go
+  lean = lerp(lean, 0.10, letgo);
+  lean = lerp(lean, 0.07, sstep(1511, 1560, f));                     // L16: standing easy
+  const g = reach * (1 - letgo);
+  const barC = barCentre(theta);
+  const hang = sgn => V3(0.10, 0.72, sgn * 0.30);
+  const hands = {}, grips = {};
+  for (const sgn of [1, -1]) {
+    hands[sgn] = hang(sgn).lerp(V3(barC.x, barC.y, sgn * 0.15), g);
+    grips[sgn] = g;
+  }
+  const wipe = sstep(1330, 1365, f) * (1 - sstep(1440, 1475, f));    // L14–L15: brow wipe, sgn +1 hand
+  if (wipe > 0) {
+    const cl = Math.cos(lean), sl = Math.sin(lean);
+    const fh = V3(0.16 * cl - 0.82 * sl + 0.03, 0.98 + 0.16 * sl + 0.82 * cl + 0.01, 0.09);   // forehead, lean-corrected
+    if (f > 1365 && f < 1440) fh.x += Math.sin((f - 1365) * 0.35) * 0.025;
+    hands[1] = hang(1).lerp(fh, wipe);
+    grips[1] = g * (1 - wipe);
+  }
+  poseHero(theta, lean, hands, grips, pullP);
+  const sh = sstep(810, 822, f) * (1 - sstep(1225, 1245, f)) * (f < 895 ? 1 : 0.35);   // stand shudder under the load
+  heroG.position.set(HERO_BASE.x + Math.sin(f * 12.9) * 0.005 * sh, HERO_BASE.y, HERO_BASE.z + Math.sin(f * 15.7) * 0.004 * sh);
+  heroHead.rotation.y = HEAD_Y + keyTrack(f, [[0, 0.45], [470, 0.45], [560, 0.10], [900, 0.10], [960, 0.55], [1240, 0.55], [1300, 0.30], [1505, 0.30], [1560, 0.50], [1710, 0.50]]);
+}
+
+function poseCrowd(f) {
+  const rec = sstep(289, 335, f);                                    // L4: the freeze / step back
+  const rel = sstep(1245, 1340, f);                                  // L13: relief
+  const recEff = rec * (1 - 0.55 * rel);
+  [[woman, 0], [oldman, 1], [kid, 2]].forEach(([fig, i]) => {
+    const b = fig.userData.basePos;
+    const px = b.x - 0.38 * recEff, pz = b.z - 0.10 * recEff;
+    fig.position.set(px, h(pz), pz);
+    fig.userData.torsoG.rotation.x = fig.userData.baseStoop - 0.10 * rec + (fig === oldman ? 0.18 : 0.12) * rel;
+    fig.userData.headG.rotation.x = fig.userData.baseHeadPitch - 0.16 * rec + 0.14 * rel;
+    fig.rotation.z = (f > 382 && f < 1241) ? Math.sin(f * 1.7 + i * 2.1) * 0.004 : 0;
+  });
+  const clutch = sstep(300, 365, f) * (1 - 0.4 * rel);               // kid clutches the woman (L4)
+  if (clutch > 0) {
+    const target = V3(woman.position.x + 0.55, 0, woman.position.z + 0.35);
+    target.y = h(target.z);
+    kid.position.lerp(target, clutch * 0.55);
+  }
+}
+
+function poseCrates(f) {
+  const dt = (f - FSMASH) / 30;
+  for (const c of smashCrates) {
+    if (dt <= 0) { c.m.position.copy(c.p0); c.m.rotation.set(0, c.ry, 0); continue; }
+    const tLand = (c.v.y + Math.sqrt(c.v.y * c.v.y + 13 * Math.max(0, c.p0.y - c.restY))) / 6.5;
+    const te = Math.min(dt, tLand);
+    c.m.position.set(c.p0.x + c.v.x * te, Math.max(c.restY, c.p0.y + c.v.y * te - 3.25 * te * te), c.p0.z + c.v.z * te);
+    c.m.rotation.set(c.w.x * te, c.ry + c.w.y * te, c.w.z * te);
+  }
+}
+
+function poseSparks(f) {
+  for (let i = 0; i < SPK_N; i++) {
+    const h1 = hash1(i * 3 + 11), h2 = hash1(i * 3 + 12), h3 = hash1(i * 3 + 13), h4 = hash1(i * 3 + 14);
+    let birth, life, ox, oy, oz, vx, vy, vz;
+    if (i < 110) {                    // A: burst at the points — blades slide + tram crosses (L10–L11)
+      birth = 905 + Math.floor(h1 * 100); life = 12 + h2 * 14;
+      ox = 0.3; oy = 0.22; oz = 8.6;
+      vx = (h2 - 0.5) * 2.2; vy = 1.0 + h3 * 2.2; vz = (h4 - 0.5) * 2.2;
+    } else if (i < 200) {             // C: wheel sparks grinding through the curve (L11–L12)
+      birth = 985 + Math.floor(h1 * 235); life = 10 + h2 * 10;
+      const bp = tramPoseAt(birth / 30, birth);
+      ox = bp.x + 0.55; oy = 0.32; oz = bp.z + 3.1;
+      vx = (h2 - 0.5) * 1.2; vy = 0.4 + h3 * 1.0; vz = -(1.5 + h4 * 2.0);
+    } else {                          // B: smash shower at the crates (L12)
+      birth = FSMASH + Math.floor(h1 * 7); life = 16 + h2 * 14;
+      ox = 0.65; oy = 0.7; oz = 15.4;
+      vx = (h2 - 0.5) * 3.4; vy = 1.8 + h3 * 2.6; vz = (h4 - 0.5) * 3.4;
+    }
+    const dt = f - birth;
+    if (dt < 0 || dt > life) { spkPos[i * 3 + 1] = -999; continue; }
+    const tau = dt / 30;
+    spkPos[i * 3] = ox + vx * tau;
+    spkPos[i * 3 + 1] = oy + vy * tau - 3.75 * tau * tau;
+    spkPos[i * 3 + 2] = oz + vz * tau;
+  }
+  spkGeo.attributes.position.needsUpdate = true;
+}
+
+/* film cameras: cuts ONLY on line boundaries; never frozen inside a
+   segment (slow drifts / tracking throughout); the only hold is the
+   final ~1.5s of L16, for the end frame. */
+function filmCamera(f) {
+  let pos, look, fov = 55;
+  const L = (a, b, u) => a.clone().lerp(b, u);
+  if (f < 289) {                        // L1–L3: low tracking at the crossing, tram diving in
+    const u = sstep(0, 288, f), tp = tramPoseAt(f / 30, f);
+    pos = L(V3(3.6, h(14) + 1.15, 14.2), V3(2.7, h(12.6) + 1.05, 12.8), u);
+    look = V3(tp.x, h(tp.z) + 1.9, tp.z + 2.5); fov = 58;
+  } else if (f < 382) {                 // L4: the crowd freezes
+    const u = sstep(289, 381, f);
+    pos = L(V3(-0.4, h(10.8) + 1.5, 10.9), V3(-0.7, h(10.6) + 1.45, 10.6), u);
+    look = V3(-2.45, h(7.4) + 1.25, 7.4);
+  } else if (f < 808) {                 // L5–L8: hero at the stand (proof-A framing, slow drift)
+    const u = sstep(382, 807, f);
+    pos = L(V3(0.3, h(12.6) + 1.3, 12.6), V3(-0.1, h(12.3) + 1.26, 12.3), u);
+    look = L(V3(-2.6, 1.4, 3.6), V3(-2.5, 1.35, 3.9), u); fov = 65;
+  } else if (f < 901) {                 // L9: grip close (proof-B framing, slight push)
+    const u = sstep(808, 900, f);
+    pos = L(V3(-0.05, h(12.7) + 1.35, 12.7), V3(-0.35, h(12.5) + 1.3, 12.45), u);
+    look = L(V3(-1.84, 1.04, 4.94), V3(-1.8, 1.02, 5.0), u); fov = 64;
+  } else if (f < 976) {                 // L10: track level at the points
+    const u = sstep(901, 975, f);
+    pos = L(V3(2.3, h(10.8) + 0.4, 10.9), V3(2.05, h(10.6) + 0.36, 10.6), u);
+    look = V3(0.1, h(8.6) + 0.1, 8.6); fov = 50;
+  } else if (f < 1079) {                // L11: side tracking with the tram through the points
+    const tp = tramPoseAt(f / 30, f);
+    pos = V3(tp.x + 4.4, h(tp.z + 2) + 1.7, tp.z + 4.5);
+    look = V3(tp.x, h(tp.z) + 1.7, tp.z);
+  } else if (f < 1241) {                // L12: ahead of the tram on the side track — the smash
+    const u = sstep(1079, 1240, f), tp = tramPoseAt(f / 30, f);
+    pos = L(V3(3.6, h(19.5) + 1.25, 19.8), V3(3.3, h(19.2) + 1.2, 19.4), u);
+    if (f >= FSMASH && f < FSMASH + 10) { const d = 1 - (f - FSMASH) / 10; pos.x += Math.sin(f * 9.7) * 0.05 * d; pos.y += Math.sin(f * 11.3) * 0.04 * d; }
+    look = V3(tp.x + 0.9, h(tp.z + 5) + 1.6, tp.z + 5.2);
+  } else if (f < 1511) {                // L13–L15: calm wide — hero + crowd
+    const u = sstep(1241, 1510, f);
+    pos = L(V3(1.8, h(13.5) + 1.7, 13.8), V3(1.5, h(13.3) + 1.65, 13.5), u);
+    look = V3(-1.55, h(9.7) + 1.2, 9.7); fov = 58;
+  } else {                              // L16: slow push toward the stand + stopped tram; camera holds for the last ~1.5s
+    const fe = Math.min(f, 1665), u = sstep(1511, 1665, fe);
+    pos = L(V3(2.4, h(15) + 1.5, 15.2), V3(1.2, h(13.8) + 1.35, 13.9), u);
+    look = L(V3(-0.9, h(10) + 1.1, 10.2), V3(0.6, h(14) + 1.5, 14.6), u); fov = 58;
+  }
+  if (camera.fov !== fov) { camera.fov = fov; camera.updateProjectionMatrix(); }
+  camera.position.copy(pos);
+  camera.lookAt(look);
+}
+
+function poseAll(f) {
+  const tp = tramPoseAt(f / 30, f);
+  tram.position.set(tp.x, 0.155 + tp.shakeY, tp.z);
+  tram.rotation.set(0, tp.rotY, tp.roll);
+  for (const b of tram.userData.bogies) b.g.rotation.y = b.baseYaw + (b.front ? 0.13 * sstep(4.0, 7.5, tp.z) : 0.13 * sstep(7.5, 11.0, tp.z));
+  pool.position.x = tp.x + 0.15; pool.position.z = tp.z + 9.2;      // headlamp pool follows the nose
+  poseHeroFilm(f);
+  poseCrowd(f);
+  const bs = sstep(905, 935, f);                                    // L10: the blades slide over
+  bladeL.position.x = -0.68 + 0.07 * bs;
+  bladeR.position.x = 0.82 + 0.065 * bs;
+  poseCrates(f);
+  poseSparks(f);
+  filmCamera(f);
+  renderer.render(scene, camera);
+}
+
 /* ---------------- cameras (reworked after the v1 eye-check failure — see header) ----------------
    Both cameras now sit DOWN-SLOPE of the hero, on his side of the
    street, looking up-slope past him: hero foreground-left and big,
    face 3/4 (he faces +X, cameras sit south-east of him), hands on
    the T-handle centre-left, tram front three-quarter bursting the
    right edge, crowd mid-frame up-slope-west, faces to camera. */
-if (shot === 'b') { // grip close: hero head+torso left, both hands on the handle centre-left, tram looming behind-right
-  camera.fov = 64; camera.updateProjectionMatrix();
-  camera.position.set(-0.05, h(12.7) + 1.35, 12.7);
-  camera.lookAt(-1.84, 1.04, 4.94);
-} else {           // shot a (hook): low (1.3 m) at the crossing, hero big foreground-left, tram diving in centre-right
-  camera.fov = 65; camera.updateProjectionMatrix();
-  camera.position.set(0.3, h(12.6) + 1.3, 12.6);
-  camera.lookAt(-2.77, 1.45, 3.16);
+if (!FILM) {
+  if (shot === 'b') { // grip close: hero head+torso left, both hands on the handle centre-left, tram looming behind-right
+    camera.fov = 64; camera.updateProjectionMatrix();
+    camera.position.set(-0.05, h(12.7) + 1.35, 12.7);
+    camera.lookAt(-1.84, 1.04, 4.94);
+  } else {           // shot a (hook): low (1.3 m) at the crossing, hero big foreground-left, tram diving in centre-right
+    camera.fov = 65; camera.updateProjectionMatrix();
+    camera.position.set(0.3, h(12.6) + 1.3, 12.6);
+    camera.lookAt(-2.77, 1.45, 3.16);
+  }
 }
 
 /* ---------------- render + self-check (saturation gate, logged for the workflow) ---------------- */
-renderer.render(scene, camera);
-{
-  const c2 = document.createElement('canvas'); c2.width = 135; c2.height = 240;
-  const g2 = c2.getContext('2d'); g2.drawImage(renderer.domElement, 0, 0, 135, 240);
-  const d = g2.getImageData(0, 0, 135, 240).data;
-  let sat = 0, n = 0;
-  for (let i = 0; i < d.length; i += 16) {
-    const r = d[i] / 255, gg = d[i + 1] / 255, b = d[i + 2] / 255;
-    const mx = Math.max(r, gg, b), mn = Math.min(r, gg, b);
-    sat += mx === 0 ? 0 : (mx - mn) / mx; n++;
+if (FILM) {
+  /* film mode: pose the requested frame, then expose the stepping API
+     for film.mjs — window.__pose(f) re-poses + renders frame f alone
+     and stamps window.__POSED so the driver can screenshot it. */
+  const f0 = Math.max(0, parseInt(FPARAM, 10) || 0);
+  poseAll(f0);
+  window.__POSED = f0;
+  window.__pose = f => { poseAll(f); window.__POSED = f; };
+  console.log('FILM_MODE f0=' + f0);
+} else {
+  /* proof mode: pose the hero at the exact v3 proof pose (lever pulled,
+     lean 0.16, both hands on the bar) and render the still. */
+  const barP = barCentre(THETA_PULLED);
+  poseHero(THETA_PULLED, 0.16, {1: V3(barP.x, barP.y, 0.15), '-1': V3(barP.x, barP.y, -0.15)}, {1: 1, '-1': 1}, 1);
+  renderer.render(scene, camera);
+  {
+    const c2 = document.createElement('canvas'); c2.width = 135; c2.height = 240;
+    const g2 = c2.getContext('2d'); g2.drawImage(renderer.domElement, 0, 0, 135, 240);
+    const d = g2.getImageData(0, 0, 135, 240).data;
+    let sat = 0, n = 0;
+    for (let i = 0; i < d.length; i += 16) {
+      const r = d[i] / 255, gg = d[i + 1] / 255, b = d[i + 2] / 255;
+      const mx = Math.max(r, gg, b), mn = Math.min(r, gg, b);
+      sat += mx === 0 ? 0 : (mx - mn) / mx; n++;
+    }
+    console.log('SATURATION_MEAN ' + (sat / n).toFixed(3) + ' (gate >= 0.45)');
+    console.log('SCENE_OK tram=1 hero=1 crowd=3 shot=' + shot);
   }
-  console.log('SATURATION_MEAN ' + (sat / n).toFixed(3) + ' (gate >= 0.45)');
-  console.log('SCENE_OK tram=1 hero=1 crowd=3 shot=' + shot);
 }
 window.__READY = true;
 </script>
