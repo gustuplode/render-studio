@@ -1,0 +1,1 @@
+{"compilerOptions":{"noEmit":true,"paths":{"@story/*":["./*"]}},"extends":"../../../tsconfig.json","include":["../../engine/**/*","./**/*","../../Root.tsx","../../index.ts"]}
