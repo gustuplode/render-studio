@@ -1,31 +1,30 @@
 // 12_instinct_crash PROOF camera.
-// ROUND 3 (shot-design change — rounds 1-2 were camera-only fixes and both failed the eye-check):
-// the driver sits deep inside the closed, dark-glass sedan, so from ANY outside distance he is
-// unreadable (round 2 'beat': windshield read as an opaque grey slab, no driver at all) and a
-// close outside MCU lands the camera against the body panels (round 2 'face': abstract wash, no
-// face). Round 3 changes WHERE the camera lives, staging and camera together, cast/set unchanged:
-//  TAKE A 'beat' (frame 30) — INTERIOR OVER-SHOULDER, the target-fixation shot itself: the camera
-//    sits inside the cabin behind/above the driver's right shoulder (he is staged view:'back' for
-//    these frames in stage.ts), looking forward past him: steering wheel + his hands gripping it +
-//    the back/side of his head in the near foreground, and through the windshield the horse+cart
-//    dead ahead, close. The only glass between camera and horse is the windshield; between camera
-//    and driver there is no glass at all. The kit sedan has no window-down state, so an interior
-//    camera is the one honest way to put the driver in the foreground.
-//  TAKE B 'side' (frame 60) — DRIVER-SIDE EXTERIOR: camera outside the driver's side, close, at
-//    window height, framing the driver through the REAR side-window opening (the front window is
-//    cut by the B-pillar from this angle; the sight line crosses the side-glass plane inside the
-//    rear window hole). His shock face is big (head ~40 % of frame height, kit staging math) and
-//    the horse+cart sits ahead at frame-left in the same frame. This REPLACES round 2's 'face'
-//    take, which could not show the face at all (see timeline.ts).
-// 'horsehead' prop = the head's real position ~(1.15, 2.35, 12.2) (round-2 correction, kept).
+// ROUND 4 (Abid's chosen design — WIDE SHOT ONLY, no face close-up): rounds 1-3 proved the driver
+// cannot be read inside the closed sedan (round 2 'beat': windshield an opaque slab, driver
+// invisible; round 2 'face' / round 3 close-ups: camera inside the body panels, abstract wash).
+// So the face is dropped as a subject and the GAZE IS THE CAMERA: one wide take from an elevated
+// front three-quarter on the car's front-left, holding BOTH subjects — the sedan's readable front
+// (grille/chrome/fender, the thing round 2 got right) and the ENTIRE horse (the thing round 2
+// cropped at the right edge) — with the empty gap between bumper and horse in the same frame.
+// A steady push (1.08, arc 0, ease io) carries the eye from the wide start (frame 30: both
+// subjects + crossing context) in along the car's heading toward the horse, ending tighter on
+// the horse (frame 90) with the sedan's nose still in frame.
+// Framing subjects are two measured props (kit geometry, street.tsx):
+//  'horsefull' — the V5 horse's full world box in startle pose: centre [1.15, 1.45, 13.2],
+//    half [0.50, 1.45, 1.62] (ears y~2.90, muzzle z~11.58, tail z~14.70, hooves y=0).
+//  'carfront' — the sedan's front portion: centre [3.50, 0.92, 14.4], half [0.90, 0.92, 0.86]
+//    (bumper face world x~2.61 through mid-hood; the rear is allowed to leave the frame as
+//    the push tightens — the nose is the subject, not the whole car).
+// 'horsehead' is kept from rounds 2-3 (the head's real position) though no take frames on it now.
 import {K, type Take, type Kick, type Whip, type Flash, type Props} from '../../engine/camera/takes_api';
 import {SHOT_REAL as R} from './timeline';
 export const PROPS: Props = {
   horsehead: [[1.15, 2.35, 12.2], [0.35, 0.46, 0.52]],
+  horsefull: [[1.15, 1.45, 13.2], [0.5, 1.45, 1.62]],
+  carfront: [[3.5, 0.92, 14.4], [0.9, 0.92, 0.86]],
 };
 export const TAKES: Take[] = [
-  {name: 'beat', why: 'TAKE A interior over-shoulder: wheel + gripping hands + back of the driver head in the near foreground, horse+cart dead ahead through the windshield — you go where you look', keys: [K(R.beat, 'mechanic', 'CU', 52, 6, 50, {push: 1.0, ecu: true, sx: 0.25, sy: -0.3})]},
-  {name: 'side', why: 'TAKE B driver-side exterior: shock face big through the rear side window, horse+cart ahead at frame-left', keys: [K(R.side, 'mechanic', 'CU', 47, 16, 60, {push: 1.04, sx: 0.0, sy: -0.12})]},
+  {name: 'beat', why: 'ROUND 4 wide: elevated front 3/4 — sedan front readable + entire horse + the gap in one frame; steady push along the car heading toward the horse carries the gaze (no face close-up by design)', keys: [K(R.beat, ['prop:horsefull', 'prop:carfront'], 'WS', -132, 20, 48, {push: 1.08, arc: 0, ease: 'io', sx: 0.05})]},
 ];
 export const KICKS: Kick[] = [];
 export const WHIPS: Whip[] = [];
