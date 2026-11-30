@@ -26,7 +26,8 @@ const LIMB = '#3a2a2c';                 // stick limbs (reference: dark sticks +
 const LIMB_INK = 0.0105;                // limb/hand/foot outline (was 9 mm)
 
 export type Who = 'goldman' | 'woman' | 'man' | 'grandma' | 'youngman' | 'youngwoman' | 'shopper' | 'shopper2' | 'kid' | 'magee' | 'preacher' | 'rancher' | 'cop'
-  | 'nurse' | 'teacher' | 'banker' | 'oldman' | 'paperboy' | 'mechanic' | 'baker';   // + 7 added for the free kit (20 total)
+  | 'nurse' | 'teacher' | 'banker' | 'oldman' | 'paperboy' | 'mechanic' | 'baker'   // + 7 added for the free kit (20 total)
+  | 'smallman';   // + 1 added 2026-12-01 for 16_river_bet: the small quiet man (clone-nearest-LOOK rule, character.md)
 export type View = 'front' | 'side' | 'back';
 type HairStyle = 'part' | 'bob' | 'bun' | 'slick' | 'kid' | 'wave';
 type HatKind = 'fedora' | 'cloche' | 'cap' | 'boater';
@@ -59,6 +60,7 @@ export const LOOKS: Record<Who, Look> = {
   paperboy: {skin: '#f2d6bd', hair: '#2a1f1a', hairStyle: 'kid', hat: 'cap', hatCol: '#b2391f', outfit: 'kid', main: '#e8d8b8', second: '#5a5866', accent: '#b2391f', scale: 0.7, headK: 1.1, shoe: '#2a1d1a'},
   mechanic: {skin: '#e8c4a4', hair: '#3a2a22', hairStyle: 'part', hat: 'cap', hatCol: '#2a5f9a', outfit: 'overalls', main: '#d8d0c0', second: '#2a5f9a', accent: '#d0532f', bigArms: true, wide: 1.12, shoe: '#2a1d1a'},
   baker: {skin: '#f8e6d6', hair: '#c89a5a', hairStyle: 'wave', outfit: 'dress', main: '#d0607a', second: '#fbf3e0', accent: '#8a3a5a', apron: true, dots: '#fbf3e0', shoe: '#7a3b22'},
+  smallman: {skin: '#f2d6bd', hair: '#2a1f1a', hairStyle: 'part', outfit: 'vest', main: '#2f6f73', second: '#f4ead6', accent: '#d0532f', pants: '#5a4a3a', scale: 0.8, headK: 1.05, shoe: '#3a2620'},
 };
 
 // ---------- SHAPE language per character (see review_shape/SHAPE_GUIDE.md) ----------
@@ -87,6 +89,7 @@ export const SHAPES: Record<Who, Shape> = {   // FACES: all heads are balls now 
   paperboy:   {w: 1.02, h: 0.97, jaw: 0.02, sq: 2.0, sk: -0.03, lean: 0.0, tilt: 0.2},
   mechanic:   {w: 1.05, h: 0.97, jaw: 0.14, sq: 2.45, sk: 0.03, lean: 0.01, tilt: -0.12},
   baker:      {w: 1.02, h: 0.97, jaw: 0.06, sq: 2.05, sk: 0.03, lean: 0.016, tilt: 0.0},
+  smallman:   {w: 1.0, h: 0.98, jaw: 0.02, sq: 2.1, sk: 0.0, lean: 0.01, tilt: 0.0},      // small adult ball, plain
 };
 type Pt = [number, number];
 /** filled brush stroke along a quadratic curve p0-c-p1 with width w0 -> wm (middle) -> w1 (pointed or blunt ends) */
@@ -303,9 +306,7 @@ export function limbTex(kind: 'arm' | 'fore' | 'leg' | 'shin' | 'bigU' | 'bigF',
   }
   return t;
 }
-export type HandK = 'fist' | 'open' | 'point' | 'thumb'
-  | 'grip'    // UPGRADE U2: fingers visibly wrapped around a held object (curl arcs over the fist + thumb hook)
-  | 'pinch';  // UPGRADE U3: thumb + forefinger pinching a small part (a screw held between the fingers)
+export type HandK = 'fist' | 'open' | 'point' | 'thumb';
 export function handTex(kind: HandK, big = false, skin = '#f2d6bd'): InkFill {
   const r = big ? 0.048 : 0.03, col = big ? skin : LIMB;
   const ps: Prim[] = [];
@@ -313,16 +314,6 @@ export function handTex(kind: HandK, big = false, skin = '#f2d6bd'): InkFill {
   if (kind === 'open') ps.push({e: [0, 0.018, r * 1.05, r * 1.3, 0]}, {e: [r * 0.95, 0.0, r * 0.38, r * 0.62, -0.7]});
   if (kind === 'point') ps.push({c: [0, 0.006, r]}, {k: [0, 0.01, 0, r + 0.05, r * 0.5]});
   if (kind === 'thumb') ps.push({c: [0, 0.008, r * 1.05]}, {k: [0, 0, 0, r + 0.035, r * 0.75]});
-  if (kind === 'grip') {   // fist + three finger segments curling over the top and down the far side, thumb hooking under
-    ps.push({c: [0, 0.008, r]});
-    for (let i = 0; i < 3; i++) { const a = -0.5 + i * 0.5; ps.push({k: [Math.sin(a) * r * 0.55, 0.008 - Math.cos(a) * r * 0.75, Math.sin(a + 0.9) * r * 0.95, 0.008 - Math.cos(a + 0.9) * r * 0.55 + r * 0.55, r * 0.34]}); }
-    ps.push({k: [-r * 0.7, 0.008 + r * 0.5, r * 0.55, 0.008 + r * 0.95, r * 0.36]});   // thumb hook
-  }
-  if (kind === 'pinch') {   // palm nub + two tapered fingers converging on a pinch point below the hand
-    ps.push({c: [0, 0.0, r * 0.82]});
-    ps.push({k: [-r * 0.45, r * 0.3, -r * 0.06, r * 1.55, r * 0.34]});
-    ps.push({k: [r * 0.5, r * 0.25, r * 0.1, r * 1.5, r * 0.34]});
-  }
   return primTex(`hand:${kind}:${big}:${col}`, ps, col, big ? 0.011 : LIMB_INK, [-r * 1.6, -r * 1.4, r * 1.6, r * 1.6 + 0.06]);
 }
 /** shoe at the ankle; side view points to +x. SHAPE: a wedge - square heel, tapered toe that tips up (was an ellipse) */
