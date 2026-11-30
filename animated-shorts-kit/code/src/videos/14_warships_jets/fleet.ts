@@ -22,31 +22,33 @@ export const SHIP_HALF: V3 = [1.35, 2.3, 3.4];
 export const JET_HALF: V3 = [1.55, 0.85, 2.75];
 
 // 10 WARSHIPS — two staggered rows + a flagship centred behind (5 + 4 + 1):
-// front row z 3.0, back row z -4.0 (offset half a spacing, so every hull has clear water
-// around it and reads as its own count), flagship z -11.0 at x 0, sc 1.15, the only flag.
-// Rows are spread 7.0 apart in z (probe round 1: at 6.2 the back row projected almost
-// exactly behind the front row — centre dy 0.07 — and hid). The back row's x positions
-// are NOT a plain half-spacing stagger: probe round 2 showed a plain stagger is exactly
+// front row z 3.0, back row z -5.5 (offset half a spacing, so every hull has clear water
+// around it and reads as its own count), flagship (5.8, -16.0), sc 1.15, the only flag.
+// UPGRADE ROUND: the rows spread from 7.0 to 8.5 in z so the camera could drop from
+// el 18 to el 14 (lower, hulls read) without the rows stacking on screen. The back
+// row's x positions are NOT a plain half-spacing stagger: a plain stagger is exactly
 // cancelled by the camera azimuth (a deeper ship shifts sideways on screen by
-// tan(az) x depth), so the back row stacked onto the front row (centre dx 0.001-0.04).
-// The back row below carries the az-compensated stagger for az -12: each back ship sits
-// +3.6 in x from its front partner, which projects it into the GAP between front ships.
-// The flagship (5.1, -11.0) stands in the back row's own gap in the world and projects
-// to the front-centre gap on screen (round 2 had it at x 0, stacked dead behind a
-// back-row ship, dx 0.001).
+// tan(az) x depth), so the back row would stack onto the front row (centre dx ~0).
+// The back row below carries the az-compensated stagger for az -12 at the new depth:
+// each back ship sits +3.9 in x from its front partner (2.1 half-spacing + 8.5 x
+// tan(12 deg) ~ 1.8), which projects it into the GAP between front ships. The flagship
+// stands deeper still, in the back row's own projected gap, highest of the ships.
 export const SHIPS: ShipP[] = [
   {p: [-8.4, 0, 3.0], sc: 1}, {p: [-4.2, 0, 3.0], sc: 1}, {p: [0, 0, 3.0], sc: 1}, {p: [4.2, 0, 3.0], sc: 1}, {p: [8.4, 0, 3.0], sc: 1},
-  {p: [-4.8, 0, -4.0], sc: 1}, {p: [-0.6, 0, -4.0], sc: 1}, {p: [3.6, 0, -4.0], sc: 1}, {p: [7.8, 0, -4.0], sc: 1},
-  {p: [4.6, 0, -12.0], sc: 1.15, flag: true},
+  {p: [-4.5, 0, -5.5], sc: 1}, {p: [-0.3, 0, -5.5], sc: 1}, {p: [3.9, 0, -5.5], sc: 1}, {p: [8.1, 0, -5.5], sc: 1},
+  {p: [5.8, 0, -16.0], sc: 1.15, flag: true},
 ];
 
 // 10 FIGHTER JETS — two V formations of 5, apex forward (+z, diving toward the fleet),
-// each wingman stepped out 3.6 in x, back 3.2 in z and down 0.45 (probe round 1: a 3.1
-// step projected the outer pairs to wing-touching distance; the wider step + the drop
-// separate them). West V lower (y ~8.1-9.0), east V higher and further (y ~9.9-10.8).
+// each wingman stepped out 3.3 in x, back 2.9 in z and down 0.5. UPGRADE ROUND: the Vs
+// were tightened (3.6/3.2 step) and the east V lifted (+0.4) and pulled in, shrinking
+// the group's spread so the solver flies the camera closer and every craft renders
+// bigger; the lift keeps the east V's outer-left jet clear of the west V's right
+// wingman in projection (the cross-V pair is a vertical stack, dy ~0.105 NDC).
+// West V lower (y ~8.0-9.0), east V higher and further (y ~10.8-11.8).
 export const JETS: JetP[] = [
-  {p: [-4.4, 9.0, -9.0]}, {p: [-8.4, 8.55, -12.2]}, {p: [-0.4, 8.55, -12.2]}, {p: [-12.4, 7.65, -15.4]}, {p: [3.6, 7.65, -15.4]},
-  {p: [6.4, 10.8, -14.0]}, {p: [2.4, 10.35, -17.2]}, {p: [10.4, 10.35, -17.2]}, {p: [-1.6, 9.9, -20.4]}, {p: [15.4, 9.45, -21.0]},
+  {p: [-4.4, 9.0, -9.0]}, {p: [-7.7, 8.5, -11.9]}, {p: [-1.1, 8.5, -11.9]}, {p: [-11.0, 8.0, -14.8]}, {p: [2.2, 8.0, -14.8]},
+  {p: [6.6, 11.8, -14.5]}, {p: [3.3, 11.3, -17.4]}, {p: [9.9, 11.3, -17.4]}, {p: [0.0, 10.8, -20.3]}, {p: [13.2, 10.8, -20.3]},
 ];
 
 /** camera prop (centre, half-extents) for a ship — must match the set.tsx geometry box */
