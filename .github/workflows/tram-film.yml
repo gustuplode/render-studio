@@ -1,0 +1,91 @@
+name: Tram Real-3D Film (chunks)
+
+# Full film render for "How One Lever Stopped a Runaway Tram":
+# 1710 frames (57.0s @ 30fps) rendered as 6 parallel chunk jobs of
+# 285 frames each. The page (projects/tram-real3d/index.html?f=<n>)
+# poses every frame deterministically from the frame number alone,
+# so chunks are independent. Each chunk job encodes its PNGs to a
+# silent mp4 and uploads it as artifact tram-film-chunk-<n>; the
+# parent downloads all six and runs projects/tram-real3d/assemble.sh.
+# workflow_dispatch ONLY (no push trigger — a 6-job render must
+# never start by accident). Input chunk: 'all' (default) or 0..5
+# to re-render a single chunk.
+on:
+  workflow_dispatch:
+    inputs:
+      chunk:
+        description: 'Chunk to render: all, or a single chunk number 0-5'
+        required: true
+        default: 'all'
+
+permissions:
+  contents: read
+
+jobs:
+  prep:
+    runs-on: ubuntu-latest
+    outputs:
+      chunks: ${{ steps.set.outputs.chunks }}
+    steps:
+      - id: set
+        run: |
+          if [ "${{ inputs.chunk }}" = "all" ]; then
+            echo 'chunks=[0,1,2,3,4,5]' >> "$GITHUB_OUTPUT"
+          else
+            echo 'chunks=[${{ inputs.chunk }}]' >> "$GITHUB_OUTPUT"
+          fi
+
+  render-chunk:
+    needs: prep
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        chunk: ${{ fromJSON(needs.prep.outputs.chunks) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install headless Chromium shell (same binary family as the proof workflow)
+        run: |
+          npx -y @puppeteer/browsers install chrome-headless-shell@stable --path "$HOME/browsers"
+          find "$HOME/browsers" -name 'chrome-headless-shell' -type f
+
+      - name: Render chunk frames (1080x1920 PNGs)
+        working-directory: projects/tram-real3d
+        env:
+          CHUNK: ${{ matrix.chunk }}
+        run: |
+          export CHROME_PATH="$(find "$HOME/browsers" -name 'chrome-headless-shell' -type f | head -1)"
+          echo "CHROME_PATH=$CHROME_PATH"
+          ffmpeg -version | head -1
+          python3 -m http.server 8079 --bind 127.0.0.1 &
+          sleep 2
+          F0=$((CHUNK * 285))
+          F1=$((F0 + 285))
+          echo "chunk $CHUNK: frames $F0..$((F1 - 1))"
+          node film.mjs "$F0" "$F1" out/frames "http://127.0.0.1:8079/index.html?f=$F0"
+          ls out/frames | wc -l
+          test "$(ls out/frames | wc -l)" -eq 285
+
+      - name: Encode chunk mp4 (30fps, 1080x1920, no audio)
+        working-directory: projects/tram-real3d
+        env:
+          CHUNK: ${{ matrix.chunk }}
+        run: |
+          F0=$((CHUNK * 285))
+          ffmpeg -y -framerate 30 -start_number "$F0" -i out/frames/f%05d.png \
+            -c:v libx264 -pix_fmt yuv420p -crf 17 -preset fast \
+            -movflags +faststart "out/chunk-$CHUNK.mp4"
+          ffprobe -v error -show_entries format=duration -of csv=p=0 "out/chunk-$CHUNK.mp4"
+
+      - name: Upload chunk mp4
+        uses: actions/upload-artifact@v4
+        with:
+          name: tram-film-chunk-${{ matrix.chunk }}
+          path: projects/tram-real3d/out/chunk-${{ matrix.chunk }}.mp4
+          retention-days: 7
