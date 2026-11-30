@@ -50,6 +50,12 @@ jobs:
         with:
           node-version: 22
 
+      - name: Install ffmpeg (not present on the runner image — run #1 failed at encode with exit 127)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg
+          ffmpeg -version | head -1
+
       - name: Install headless Chromium shell (same binary family as the proof workflow)
         run: |
           npx -y @puppeteer/browsers install chrome-headless-shell@stable --path "$HOME/browsers"
