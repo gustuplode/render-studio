@@ -1,15 +1,17 @@
-// Burrow real-3D frames — 3D cartoon digger in a REAL-graphics rock world.
+// Burrow frames v2 — L1 character in the real-graphics rock world.
+// Abid's lock: the character stays EXACTLY his L1 flat round-head youngman
+// (2.5D card formula, l1.js); only the 3D world is a different, real style.
+// World upgrades vs the rejected low-poly round: 2k Poly Haven textures,
+// finer voxels (0.2–0.22 m) with smooth gradient normals, rubble and shards
+// built from noise-displaced smooth geometry in the SAME triplanar rock
+// material (no flat-shaded toy chunks), softer shadow, F2 colour rebalanced
+// (violet only at the cracks/crystals, rock stays rock).
 // Three deterministic stills selected by frame number:
-//   f 0-9   = Frame 1 HOOK    (exterior, pickaxe strike)
-//   f 10-19 = Frame 2 TUNNEL  (torch in hand, glowing cracks)
-//   f 20-29 = Frame 3 CAVERN  (breakthrough, crystal discovery)
-// Rock: our SDF (dig.js) meshed by surface nets, shaded with REAL Poly Haven CC0
-// textures (rock_face_03 / cliff_side) through a triplanar diffuse + whiteout
-// triplanar-normal shader — the technique studied from acher249/codevember-2026
-// "27-burrow" rock.ts (MIT), re-implemented here as WebGL GLSL.
+//   f 0-9 = Frame 1 HOOK · f 10-19 = Frame 2 TUNNEL · f 20-29 = Frame 3 CAVERN
 import * as THREE from 'three';
-import { meshRegion, TUNNEL, CAVERN, faceZ, groundY, topY, setBreakthrough, setWiden } from './dig.js';
-import { buildDigger, buildPickaxe, buildTorch } from './human.js';
+import { meshRegion, TUNNEL, CAVERN, faceZ, groundY, topY, setBreakthrough, setWiden, noise3 } from './dig.js';
+import { buildL1, buildPickaxeFlat } from './l1.js';
+import { buildTorch } from './human.js';
 
 const W = 1080, H = 1920;
 const canvas = document.getElementById('c');
@@ -26,7 +28,7 @@ function mulberry(seed) {
   let a = seed >>> 0;
   return () => { a |= 0; a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
-const rng = mulberry(20261130);
+const rng = mulberry(20261201);
 function glowTexture(inner, outer) {
   const cv = document.createElement('canvas'); cv.width = cv.height = 128;
   const ctx = cv.getContext('2d');
@@ -47,14 +49,13 @@ const flameTex = () => glowTexture('rgba(255,246,214,1)', 'rgba(255,138,42,0.55)
 const violetTex = () => glowTexture('rgba(214,178,255,1)', 'rgba(139,61,255,0.5)');
 
 // ------------------------------------------------------------ textures ----
+// 2k Poly Haven CC0 (rock_face_03 + cliff_side), shipped as .b64 text (the
+// render-repo snapshot route is UTF-8 only) and decoded to blob URLs.
 const manager = new THREE.LoadingManager();
-// Textures ship as .b64 text (the render-repo snapshot route is UTF-8 only):
-// fetch the base64, decode to a blob URL, and feed it to a Texture so the
-// LoadingManager still gates scene building on every texture arriving.
 function loadTex(path, srgb) {
   const t = new THREE.Texture();
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.anisotropy = 4;
+  t.anisotropy = 8;
   if (srgb) t.colorSpace = THREE.SRGBColorSpace;
   manager.itemStart(path);
   fetch(path + '.b64')
@@ -81,9 +82,9 @@ const TEX = {
 };
 
 // ------------------------------------------------- triplanar rock material ----
-// Biplanar/triplanar in the spirit of burrow's rock.ts: the two/three projections
-// the surface faces most, sharpened weights, whiteout-blended normals — real
-// texture detail at EVERY angle, no stretched sides on the tunnel walls.
+// Biplanar/triplanar in the spirit of burrow's rock.ts (MIT study): the
+// projections the surface faces most, sharpened weights, whiteout-blended
+// normals — real texture detail at EVERY angle, no stretched sides.
 function rockMaterial(opts = {}) {
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1.0, metalness: 0.0 });
   mat.onBeforeCompile = (sh) => {
@@ -92,7 +93,7 @@ function rockMaterial(opts = {}) {
     sh.uniforms.uRough = { value: TEX.rough };
     sh.uniforms.uDiff2 = { value: TEX.diff2 };
     sh.uniforms.uNor2 = { value: TEX.nor2 };
-    sh.uniforms.uScale = { value: opts.scale || 0.42 };
+    sh.uniforms.uScale = { value: opts.scale || 0.55 };
     sh.uniforms.uNorStrength = { value: opts.norStrength || 0.85 };
     sh.vertexShader = 'varying vec3 vWPos;\nvarying vec3 vWNorm;\n' + sh.vertexShader.replace(
       '#include <project_vertex>',
@@ -193,7 +194,7 @@ function buildRock(scene, region, voxel, mat) {
         if (out > 0) tmpC.lerp(C_GRASS, out * 0.5);
       }
       if (fresh > 0.01) tmpC.lerp(C_FRESH, Math.min(0.8, fresh * 0.9));
-      if (fresh > 0.03) { // sun dies quickly inside the dig
+      if (fresh > 0.03) {
         const fd = faceZ(x, y) - z;
         const dark = 1 - 0.42 * Math.min(1, Math.max(0, (fd - 0.4) / 3.2));
         tmpC.multiplyScalar(dark);
@@ -213,10 +214,45 @@ function buildRock(scene, region, voxel, mat) {
   return meshes;
 }
 
+// ------------------------------------------- rubble: real rock, not toys ----
+// Noise-displaced smooth spheres in the same triplanar material — irregular
+// chunks with smooth normals and real texture, never flat-shaded polyhedra.
+function chunkGeometry(seed) {
+  const geo = new THREE.SphereGeometry(1, 9, 7);
+  const pos = geo.getAttribute('position');
+  const v = new THREE.Vector3();
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i);
+    const d = 1 + 0.3 * noise3(v.x * 1.8 + seed, v.y * 1.8 + seed * 2.1, v.z * 1.8 - seed)
+      + 0.12 * noise3(v.x * 4.2 - seed, v.y * 4.2, v.z * 4.2 + seed);
+    v.multiplyScalar(d);
+    pos.setXYZ(i, v.x, v.y, v.z);
+  }
+  geo.computeVertexNormals();
+  const col = new Float32Array(pos.count * 3);
+  const c = new THREE.Color(0xa68a63);
+  for (let i = 0; i < pos.count; i++) {
+    const j = 0.88 + hashJitter(pos.getX(i) * 3 + seed, pos.getY(i), pos.getZ(i)) * 0.24;
+    col[i * 3] = c.r * j; col[i * 3 + 1] = c.g * j; col[i * 3 + 2] = c.b * j;
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  return geo;
+}
+const chunkGeos = [chunkGeometry(3.1), chunkGeometry(7.7), chunkGeometry(12.9)];
+function rockChunk(scene, mat, x, y, z, s, squash = 0.78) {
+  const m = new THREE.Mesh(chunkGeos[(rng() * 3) | 0], mat);
+  m.position.set(x, y, z);
+  m.scale.set(s * (0.85 + rng() * 0.4), s * squash * (0.8 + rng() * 0.4), s * (0.85 + rng() * 0.4));
+  m.rotation.set(rng() * 3, rng() * 3, rng() * 3);
+  m.castShadow = true; m.receiveShadow = true;
+  scene.add(m);
+  return m;
+}
+
 // ------------------------------------------------------------ crystals ----
 const crystalMats = () => ({
-  violet: new THREE.MeshPhysicalMaterial({ color: 0x5a2a9e, emissive: 0x8b3dff, emissiveIntensity: 1.35, roughness: 0.18, clearcoat: 0.6, flatShading: true }),
-  teal: new THREE.MeshPhysicalMaterial({ color: 0x0e6a5e, emissive: 0x14d8c8, emissiveIntensity: 1.15, roughness: 0.18, clearcoat: 0.6, flatShading: true }),
+  violet: new THREE.MeshPhysicalMaterial({ color: 0x5a2a9e, emissive: 0x8b3dff, emissiveIntensity: 1.1, roughness: 0.18, clearcoat: 0.6, flatShading: true }),
+  teal: new THREE.MeshPhysicalMaterial({ color: 0x0e6a5e, emissive: 0x14d8c8, emissiveIntensity: 0.95, roughness: 0.18, clearcoat: 0.6, flatShading: true }),
 });
 const crystalGeo = new THREE.OctahedronGeometry(1, 0);
 function crystal(scene, mat, x, y, z, w, len, tilt = 0, yaw = 0, tiltZ = 0) {
@@ -238,8 +274,7 @@ function crystalCluster(scene, mats, cx, cy, cz, n, spread, maxLen) {
   }
 }
 
-// glowing cracks: jagged additive tubes on a wall plane facing +Z at zBase,
-// points supplied in world space.
+// glowing cracks: jagged additive tubes on a wall.
 function crack(scene, pts, mat, radius = 0.035) {
   const curve = new THREE.CatmullRomCurve3(pts);
   const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 32, radius, 5), mat);
@@ -287,12 +322,13 @@ function buildScene1() {
   sun.shadow.camera.top = 24; sun.shadow.camera.bottom = -6;
   sun.shadow.camera.near = 2; sun.shadow.camera.far = 85;
   sun.shadow.bias = -0.0006;
+  sun.shadow.normalBias = 0.02;
   scene.add(sun);
   scene.add(new THREE.AmbientLight(0xffe8cc, 0.14));
 
   setBreakthrough(false); setWiden(false);
   const mat = rockMaterial({});
-  const rockMeshes = buildRock(scene, [-16.5, -1.5, -14.5, 16.5, 17.5, 9.0], 0.3, mat);
+  buildRock(scene, [-16.5, -1.5, -14.5, 16.5, 17.5, 9.0], 0.22, mat);
 
   // grass plane + dirt apron
   {
@@ -312,60 +348,44 @@ function buildScene1() {
     plane.position.set(0, -0.06, 32);
     plane.receiveShadow = true;
     scene.add(plane);
-    const dirt = new THREE.Mesh(new THREE.CircleGeometry(3.6, 24), new THREE.MeshStandardMaterial({ color: 0x8a6b42, roughness: 1 }));
-    dirt.rotation.x = -Math.PI / 2;
-    dirt.position.set(TUNNEL.x, groundY(TUNNEL.x, 2.6) + 0.04, 2.6);
-    dirt.receiveShadow = true;
-    scene.add(dirt);
   }
-  // rubble at the mouth
-  {
-    const geo = new THREE.DodecahedronGeometry(1, 0);
-    const rubbleMat = new THREE.MeshStandardMaterial({ color: 0xa8895f, roughness: 0.95, flatShading: true });
-    const inst = new THREE.InstancedMesh(geo, rubbleMat, 52);
-    const Mx = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), S = new THREE.Vector3(), P = new THREE.Vector3();
-    for (let i = 0; i < 52; i++) {
-      const a = rng() * Math.PI * 2, rr = Math.pow(rng(), 0.6) * 1.4;
-      const x = TUNNEL.x + Math.cos(a) * rr;
-      const z = 1.9 + Math.abs(Math.sin(a)) * rr * 0.8 + rng() * 0.5;
-      const s = 0.07 + rng() * 0.2;
-      const pileH = Math.max(0, 0.34 * (1 - rr / 1.5));
-      P.set(x, Math.max(0.02, groundY(x, z)) + s * 0.5 + pileH * rng(), z);
-      E.set(rng() * 3, rng() * 3, rng() * 3); Q.setFromEuler(E);
-      S.set(s * (0.8 + rng() * 0.6), s * (0.7 + rng() * 0.5), s * (0.8 + rng() * 0.6));
-      Mx.compose(P, Q, S);
-      inst.setMatrixAt(i, Mx);
-    }
-    inst.castShadow = true; inst.receiveShadow = true;
-    scene.add(inst);
+  // rubble at the mouth — textured rock chunks now
+  for (let i = 0; i < 40; i++) {
+    const a = rng() * Math.PI * 2, rr = Math.pow(rng(), 0.6) * 1.5;
+    const x = TUNNEL.x + Math.cos(a) * rr;
+    const z = 1.9 + Math.abs(Math.sin(a)) * rr * 0.8 + rng() * 0.5;
+    const s = 0.09 + rng() * 0.22;
+    const pileH = Math.max(0, 0.34 * (1 - rr / 1.6));
+    rockChunk(scene, mat, x, Math.max(0.03, groundY(x, z)) + s * 0.4 + pileH * rng(), z, s);
   }
-  // violet crack in the cliff face beside the mouth (the hook from round 1)
+  // violet crack in the cliff face beside the mouth
+  const crackX = TUNNEL.x + 3.55;
   {
     const faceMat = new THREE.MeshBasicMaterial({ color: 0x5a1fb0, transparent: true, opacity: 0.85, depthWrite: false });
     const zF = (x, y) => faceZ(x, y) + 0.08;
-    crack(scene, jagged(TUNNEL.x + 3.75, 3.7, zF(TUNNEL.x + 3.75, 3.7), TUNNEL.x + 4.05, 1.5, zF(TUNNEL.x + 4.05, 1.5), 6), faceMat, 0.022);
+    crack(scene, jagged(crackX, 3.7, zF(crackX, 3.7), crackX + 0.3, 1.5, zF(crackX + 0.3, 1.5), 6), faceMat, 0.022);
     const s = glowSprite(violetTex(), 0xa86bff, 1.7, 0.42);
-    s.position.set(TUNNEL.x + 3.9, 2.6, faceZ(TUNNEL.x + 3.9, 2.6) + 0.4);
+    s.position.set(crackX + 0.15, 2.6, faceZ(crackX + 0.15, 2.6) + 0.4);
     scene.add(s);
     const mats = crystalMats();
     const tip = new THREE.Mesh(crystalGeo, mats.violet);
-    tip.position.set(TUNNEL.x + 3.9, 2.55, faceZ(TUNNEL.x + 3.9, 2.55) + 0.05);
+    tip.position.set(crackX + 0.15, 2.55, faceZ(crackX + 0.15, 2.55) + 0.05);
     tip.scale.set(0.09, 0.34, 0.09);
     tip.rotation.x = Math.PI / 2 - 0.18;
     scene.add(tip);
   }
-  // plateau pines
+  // plateau pines (smooth cones, distant silhouettes)
   {
     const trunkM = new THREE.MeshStandardMaterial({ color: 0x5a4026, roughness: 1 });
-    const leafM = new THREE.MeshStandardMaterial({ color: 0x2e6b2a, roughness: 1, flatShading: true });
+    const leafM = new THREE.MeshStandardMaterial({ color: 0x2e6b2a, roughness: 1 });
     for (let i = 0; i < 7; i++) {
       const x = -13 + i * 4.4 + rng() * 2;
       const z = -4 - rng() * 3;
       const pine = new THREE.Group();
-      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.13, 1.1, 6), trunkM);
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.13, 1.1, 8), trunkM);
       trunk.position.y = 0.55; pine.add(trunk);
       for (let k = 0; k < 3; k++) {
-        const cone = new THREE.Mesh(new THREE.ConeGeometry(1.15 - k * 0.3, 1.5, 8), leafM);
+        const cone = new THREE.Mesh(new THREE.ConeGeometry(1.15 - k * 0.3, 1.5, 12), leafM);
         cone.position.y = 1.3 + k * 0.85; pine.add(cone);
       }
       const sc = 0.9 + rng() * 0.7;
@@ -376,113 +396,52 @@ function buildScene1() {
     }
   }
 
-  // ---- HERO: mid-swing in profile three-quarter, both hands on the pickaxe.
-  const hero = buildDigger();
-  hero.setFace('grin');
-  hero.torsoG.rotation.x = 0.22; // lean into the strike (local +Z forward)
-  // Contact pose: both hands forward-up the handle, pick head past them, its
-  // forward tip on the rock (the group is shifted afterwards so the tip
-  // exactly meets the face — see below).
-  const butt = new THREE.Vector3(0.30, 1.36, 0.72);
-  const top = new THREE.Vector3(-0.10, 1.94, 0.48);
-  const dir = top.clone().sub(butt);
-  const handR = butt.clone().addScaledVector(dir, 0.25);
-  const handL = butt.clone().addScaledVector(dir, 0.55);
-  hero.solve(hero.armR, handR, new THREE.Vector3(0.9, -0.6, -0.5));
-  hero.solve(hero.armL, handL, new THREE.Vector3(-0.9, -0.6, -0.5));
-  // Place the pickaxe on the same line.
-  const pick = buildPickaxe();
-  const dirN = dir.clone().normalize();
-  pick.position.copy(butt).addScaledVector(dirN, -0.14);
-  const xAxis = new THREE.Vector3().crossVectors(dirN, new THREE.Vector3(0, 0, 1)).normalize();
-  const zAxis = new THREE.Vector3().crossVectors(xAxis, dirN).normalize();
-  const basis = new THREE.Matrix4().makeBasis(xAxis, dirN, zAxis);
-  pick.quaternion.setFromRotationMatrix(basis);
-  pick.rotateY(Math.PI / 2); // arc plane into the swing plane
+  // ---- HERO: the L1 youngman, mid-swing, both hands on the pickaxe.
+  const hero = buildL1('determined', { x: -0.4, y: 0 });
+  const B = new THREE.Vector3(0.46, 0.82, 0.10);            // handle butt (local)
+  const D = new THREE.Vector3(-0.78, 0.55, 0).normalize();  // handle direction
+  hero.setArm('R', B.x + D.x * 0.5, B.y + D.y * 0.5);
+  hero.setArm('L', B.x + D.x * 0.92, B.y + D.y * 0.92);
+  const pick = buildPickaxeFlat();
+  pick.position.copy(B);
+  pick.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), D.clone());
+  pick.rotateY(0.55); // swing the arc plane off his face — near spike clears the cheek
   hero.group.add(pick);
-  // Dark grip wraps around the handle at each fist — the grip junction reads
-  // even where a sleeve blends into the torso.
-  for (const h of [handR, handL]) {
-    const wrap = new THREE.Mesh(new THREE.TorusGeometry(0.062, 0.024, 8, 14),
-      new THREE.MeshStandardMaterial({ color: 0x3a2415, roughness: 0.85 }));
-    wrap.position.copy(h);
-    wrap.quaternion.setFromRotationMatrix(basis);
-    hero.group.add(wrap);
-  }
-  hero.group.scale.setScalar(1.22);
-  const fz = faceZ(0.2, 1.7);
-  hero.group.position.set(0.2, 0.02, fz + 1.35);
-  hero.group.rotation.y = Math.PI / 2 - 0.55; // three-quarter front, striking +X
+  hero.group.rotation.y = -0.35;
+  hero.group.position.set(0.9, 0.02, faceZ(0.9, 1.8) + 1.5);
   scene.add(hero.group);
-
-  // Place the group so the pick's forward tip lands exactly on the most
-  // protruding block at tip height (so no ledge can occlude his body).
+  // Seat the pick's far tip on the rock face, then pull the group out until
+  // his HEAD also clears the face (a ledge hid him in v1 — never again).
   hero.group.updateMatrixWorld(true);
   const tipMeshes = [pick.children[3], pick.children[4]];
-  const tip0s = tipMeshes.map((c) => new THREE.Vector3().setFromMatrixPosition(c.matrixWorld));
-  const fwd = tip0s[0].z < tip0s[1].z ? 0 : 1;
-  const tip0 = tip0s[fwd].clone().sub(hero.group.position); // offset from group origin
-  // Scan strike points against the REAL mesh (raycast): keep the one where
-  // his whole body clears the actual rock surface.
-  const ray = new THREE.Raycaster();
-  const rayDir = new THREE.Vector3(0, 0, -1);
-  const realFaceZ = (x, y) => {
-    ray.set(new THREE.Vector3(x, y, 12), rayDir);
-    const hit = ray.intersectObjects(rockMeshes, false)[0];
-    return hit ? hit.point.z : -2;
-  };
-  const tipY = tip0.y + 0.02;
-  // Precompute the real face surface on a grid, then scan strike points for
-  // one where no rock bulge crosses his body's front profile (occlusion).
-  const GX = [], GY = [];
-  for (let gx = -1.2; gx <= 2.2; gx += 0.1) GX.push(+gx.toFixed(2));
-  for (let gy = 0.2; gy <= 3.6; gy += 0.2) GY.push(+gy.toFixed(2));
-  const grid = GX.map((gx) => GY.map((gy) => realFaceZ(gx, gy)));
-  const gridZ = (x, y) => {
-    const i = Math.max(0, Math.min(GX.length - 1, Math.round((x - GX[0]) / 0.1)));
-    const j = Math.max(0, Math.min(GY.length - 1, Math.round((y - GY[0]) / 0.2)));
-    return grid[i][j];
-  };
-  const frontAt = (yy) => (yy < 0.9 ? 0.16 : yy < 2.2 ? 0.30 : 0.24); // body front offset by height
-  let bestX = 0.9, bestZ = gridZ(0.9, tipY), bestClear = -Infinity;
-  for (let sx = 0.3; sx <= 1.7; sx += 0.07) {
-    const fzAt = gridZ(sx, tipY);
-    const hz = fzAt + 0.03 - tip0.z; // group z if tip strikes at sx
-    const hx = sx - tip0.x;
-    let clear = Infinity;
-    for (let yy = 0.3; yy <= 3.05; yy += 0.3) {
-      for (const xo of [-0.28, 0, 0.28]) {
-        clear = Math.min(clear, hz + frontAt(yy) - gridZ(hx + xo, yy));
-      }
-    }
-    if (clear > bestClear) { bestClear = clear; bestX = sx; bestZ = fzAt; }
+  const tipW0 = tipMeshes.map((c) => new THREE.Vector3().setFromMatrixPosition(c.matrixWorld));
+  const fwdTip = tipW0[0].x < tipW0[1].x ? tipMeshes[0] : tipMeshes[1];
+  const tip0 = new THREE.Vector3().setFromMatrixPosition(fwdTip.matrixWorld);
+  hero.group.position.z += faceZ(tip0.x, tip0.y) + 0.04 - tip0.z;
+  for (let i = 0; i < 14; i++) {
+    hero.group.updateMatrixWorld(true);
+    const headW = hero.group.localToWorld(new THREE.Vector3(0, 2.06, 0));
+    if (headW.z - faceZ(headW.x, headW.y) >= 0.45) break;
+    hero.group.position.z += 0.08;
   }
-  console.log('strike scan', bestX.toFixed(2), bestZ.toFixed(2), 'clear', bestClear.toFixed(2),
-    'tip0', tip0.x.toFixed(2), tip0.y.toFixed(2), tip0.z.toFixed(2), 'heroX', (bestX - tip0.x).toFixed(2));
-  const S = new THREE.Vector3(bestX, tipY, bestZ + 0.03);
-  if (bestClear < 0.05) S.z += 0.05 - bestClear; // pull him out of the worst bulge; dust masks the tip gap
-  hero.group.position.x = S.x - tip0.x;
-  hero.group.position.z = S.z - tip0.z;
   hero.group.updateMatrixWorld(true);
-  const tipWorld = new THREE.Vector3().setFromMatrixPosition(tipMeshes[fwd].matrixWorld);
+  const tipW = new THREE.Vector3().setFromMatrixPosition(fwdTip.matrixWorld);
   {
+    // dust + chips AT the face point by the tip, so the strike reads as contact
+    const strike = new THREE.Vector3(tipW.x, tipW.y, faceZ(tipW.x, tipW.y) + 0.14);
     const dust = glowSprite(flameTex(), 0xd8c39a, 0.95, 0.5);
-    dust.position.copy(tipWorld);
+    dust.position.copy(strike);
     scene.add(dust);
-    const chipM = new THREE.MeshStandardMaterial({ color: 0xcbb28a, roughness: 0.95, flatShading: true });
     for (let i = 0; i < 8; i++) {
-      const chip = new THREE.Mesh(new THREE.DodecahedronGeometry(0.04 + rng() * 0.045, 0), chipM);
-      chip.position.copy(tipWorld).add(new THREE.Vector3((rng() - 0.5) * 0.4, (rng() - 0.5) * 0.42, (rng() - 0.5) * 0.2));
-      chip.rotation.set(rng() * 3, rng() * 3, rng() * 3);
-      chip.castShadow = true;
-      scene.add(chip);
+      const s = 0.035 + rng() * 0.05;
+      rockChunk(scene, mat,
+        strike.x + (rng() - 0.5) * 0.42, strike.y + (rng() - 0.5) * 0.44, strike.z + (rng() - 0.5) * 0.2, s, 0.9);
     }
   }
-
   {
     const hp = hero.group.position;
-    camera.position.set(hp.x + 3.6, hp.y + 1.65, hp.z + 6.2);
-    camera.lookAt(hp.x - 0.9, hp.y + 2.2, hp.z - 2.0);
+    camera.position.set(hp.x + 1.7, hp.y + 2.4, hp.z + 5.2);
+    camera.lookAt(hp.x + 0.1, hp.y + 1.8, hp.z - 1.2);
   }
   return { scene, camera };
 }
@@ -497,36 +456,24 @@ function buildScene2() {
   const mouthFill = new THREE.DirectionalLight(0x4a5a75, 0.35);
   mouthFill.position.set(1, 3, 6);
   scene.add(mouthFill);
-  // warm bounce near the camera side, as if the torch lit the chamber
-  const bounce = new THREE.PointLight(0xff9a50, 5, 7, 2);
+  const bounce = new THREE.PointLight(0xff9a50, 2, 7, 2);
   bounce.position.set(0.3, 2.1, -4.4);
   scene.add(bounce);
 
   setBreakthrough(false); setWiden(true);
-  const mat = rockMaterial({ scale: 0.5 });
-  buildRock(scene, [-9.5, -1.5, -11.0, 6.5, 8.0, 3.5], 0.26, mat);
+  const mat = rockMaterial({ scale: 0.62 });
+  buildRock(scene, [-9.5, -1.5, -11.0, 6.5, 8.0, 3.5], 0.2, mat);
   setWiden(false);
 
-  // ---- HERO in profile in the widened chamber, torch raised toward the end
-  // wall (frame-right). Torch rides his camera-side hand (armL: local -X maps
-  // to world +X once he turns to face -Z).
-  const hero = buildDigger();
-  hero.setFace('open');
-  const torchTarget = new THREE.Vector3(-0.5, 1.5, 0.4);
-  hero.solve(hero.armL, torchTarget, new THREE.Vector3(-0.5, -0.8, -0.4));
-  hero.solve(hero.armR, new THREE.Vector3(0.52, 0.98, 0.18), new THREE.Vector3(0.7, -0.5, -0.3));
-  hero.head.rotation.y = -0.38; // three-quarter profile toward camera
-  // Torch IN the hand: origin at the fist, stick along the forearm's line.
-  hero.group.updateMatrixWorld(true);
-  const handPos = new THREE.Vector3().setFromMatrixPosition(hero.armL.hand.matrixWorld);
-  const elbowPos = new THREE.Vector3().setFromMatrixPosition(hero.armL.elbow.matrixWorld);
-  const foreDir = handPos.clone().sub(elbowPos).normalize();
+  // ---- HERO: L1 youngman fully in frame, 3/4 to camera, torch raised in his
+  // right hand toward the glowing end wall, pupils on the cracks.
+  const hero = buildL1('surprised', { x: 0.55, y: 0.1 });
+  hero.setArm('R', 0.62, 1.98);
+  hero.setArm('L', -0.66, 1.0);
   const torch = buildTorch();
-  const torchDir = foreDir.clone().add(new THREE.Vector3(0, 0.85, 0)).normalize();
-  torch.group.position.copy(handPos).addScaledVector(torchDir, -0.04);
-  torch.group.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), torchDir);
+  torch.group.position.set(0.62, 1.9, 0.1);
+  torch.group.rotation.z = -0.32;
   hero.group.add(torch.group);
-  // flame + light ride the torch
   const core = glowSprite(flameTex(), 0xffffff, 0.55, 0.9);
   core.position.set(0, 1.06, 0);
   torch.group.add(core);
@@ -537,55 +484,44 @@ function buildScene2() {
     new THREE.MeshBasicMaterial({ color: 0xffc46b }));
   flameBody.position.set(0, 1.02, 0);
   torch.group.add(flameBody);
-  const tLight = new THREE.PointLight(0xff8f3d, 20, 9.5, 2);
+  const tLight = new THREE.PointLight(0xff8f3d, 10.5, 9.5, 2);
   tLight.position.set(0, 1.1, 0);
   tLight.castShadow = true;
   tLight.shadow.mapSize.set(1024, 1024);
+  tLight.shadow.bias = -0.004;
   torch.group.add(tLight);
-
-  hero.group.scale.setScalar(1.12);
-  hero.group.position.set(-1.8, 0.28, -5.15);
-  hero.group.rotation.y = Math.PI; // profile, facing the end wall (-Z)
+  hero.group.scale.setScalar(0.8);
+  hero.group.position.set(-1.2, 0.28, -4.95);
+  hero.group.rotation.y = 0.44;
   scene.add(hero.group);
 
-  // ---- the thin end wall: violet cracks + crystal tips + light bleed.
+  // ---- the thin end wall: violet cracks + crystal tips + a little bleed.
+  // Rebalanced: the violet lives HERE, not washed over the whole chamber.
+  // (Crack cluster shifted -0.5 in x so it projects inside the narrow frame.)
   const endZ = -7.62;
-  const crackMat = new THREE.MeshBasicMaterial({ color: 0x8b3dff, blending: THREE.AdditiveBlending, transparent: true, opacity: 0.85, depthWrite: false });
-  crack(scene, jagged(TUNNEL.x - 0.55, 2.8, endZ, TUNNEL.x + 0.45, 1.35, endZ, 6), crackMat, 0.022);
-  crack(scene, jagged(TUNNEL.x - 0.35, 1.15, endZ, TUNNEL.x + 0.6, 2.5, endZ, 6), crackMat, 0.022);
-  crack(scene, jagged(TUNNEL.x + 0.05, 2.95, endZ, TUNNEL.x + 0.2, 1.6, endZ, 5), crackMat, 0.02);
-  const haze = glowSprite(violetTex(), 0x9a5cff, 3.6, 0.16);
-  haze.position.set(TUNNEL.x, 1.95, endZ + 0.35);
+  const crackMat = new THREE.MeshBasicMaterial({ color: 0x8b3dff, blending: THREE.AdditiveBlending, transparent: true, opacity: 0.65, depthWrite: false });
+  crack(scene, jagged(TUNNEL.x - 1.05, 2.8, endZ, TUNNEL.x - 0.05, 1.35, endZ, 6), crackMat, 0.022);
+  crack(scene, jagged(TUNNEL.x - 0.85, 1.15, endZ, TUNNEL.x + 0.1, 2.5, endZ, 6), crackMat, 0.022);
+  crack(scene, jagged(TUNNEL.x - 0.45, 2.95, endZ, TUNNEL.x - 0.3, 1.6, endZ, 5), crackMat, 0.02);
+  const haze = glowSprite(violetTex(), 0x9a5cff, 3.2, 0.05);
+  haze.position.set(TUNNEL.x - 0.5, 1.95, endZ + 0.35);
   scene.add(haze);
   const mats = crystalMats();
-  // crystal tips worrying through the widest crack
-  const tip1 = crystal(scene, mats.violet, TUNNEL.x - 0.4, 2.3, endZ + 0.1, 0.15, 0.62, Math.PI / 2 - 0.3, 0.4);
+  const tip1 = crystal(scene, mats.violet, TUNNEL.x - 0.9, 2.3, endZ + 0.1, 0.15, 0.62, Math.PI / 2 - 0.3, 0.4);
   tip1.rotation.x = Math.PI / 2 - 0.3;
-  crystal(scene, mats.violet, TUNNEL.x + 0.38, 1.5, endZ + 0.08, 0.12, 0.5, 0, 1.2, 0.3);
-  crystal(scene, mats.teal, TUNNEL.x + 0.02, 2.62, endZ + 0.06, 0.1, 0.44, 0, 2.1, -0.25);
-  const cavGlow = new THREE.PointLight(0x9a5cff, 12, 7.5, 2);
-  cavGlow.position.set(TUNNEL.x, 2.0, endZ + 0.55);
+  crystal(scene, mats.violet, TUNNEL.x - 0.12, 1.5, endZ + 0.08, 0.12, 0.5, 0, 1.2, 0.3);
+  crystal(scene, mats.teal, TUNNEL.x - 0.48, 2.62, endZ + 0.06, 0.1, 0.44, 0, 2.1, -0.25);
+  const cavGlow = new THREE.PointLight(0x9a5cff, 5, 7, 2);
+  cavGlow.position.set(TUNNEL.x - 0.5, 2.0, endZ + 0.55);
   scene.add(cavGlow);
-  // fallen rocks on the tunnel floor
-  {
-    const geo = new THREE.DodecahedronGeometry(1, 0);
-    const rubbleMat = new THREE.MeshStandardMaterial({ color: 0x7d6248, roughness: 0.95, flatShading: true });
-    const inst = new THREE.InstancedMesh(geo, rubbleMat, 16);
-    const Mx = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), S = new THREE.Vector3(), P = new THREE.Vector3();
-    for (let i = 0; i < 16; i++) {
-      const s = 0.06 + rng() * 0.16;
-      P.set(TUNNEL.x + (rng() - 0.5) * 2.6, 0.32 + s * 0.4, -1 - rng() * 5.6);
-      E.set(rng() * 3, rng() * 3, rng() * 3); Q.setFromEuler(E);
-      S.set(s, s * 0.8, s);
-      Mx.compose(P, Q, S);
-      inst.setMatrixAt(i, Mx);
-    }
-    inst.castShadow = true; inst.receiveShadow = true;
-    scene.add(inst);
+  // fallen rocks on the tunnel floor — textured chunks
+  for (let i = 0; i < 16; i++) {
+    const s = 0.07 + rng() * 0.17;
+    rockChunk(scene, mat, TUNNEL.x + (rng() - 0.5) * 2.6, 0.32 + s * 0.35, -1 - rng() * 5.6, s);
   }
 
-  camera.position.set(1.45, 2.05, -3.05);
-  camera.lookAt(-1.85, 1.9, -6.35);
+  camera.position.set(1.55, 2.0, -2.7);
+  camera.lookAt(-1.35, 1.75, -5.6);
   return { scene, camera };
 }
 
@@ -597,84 +533,64 @@ function buildScene3() {
 
   scene.add(new THREE.AmbientLight(0x2a1a3e, 0.45));
   setBreakthrough(true); setWiden(false);
-  const mat = rockMaterial({ scale: 0.5 });
-  buildRock(scene, [-9.5, -1.5, -15.5, 6.5, 8.5, -3.0], 0.28, mat);
+  const mat = rockMaterial({ scale: 0.62 });
+  buildRock(scene, [-9.5, -1.5, -15.5, 6.5, 8.5, -3.0], 0.22, mat);
   setBreakthrough(false);
 
   const mats = crystalMats();
-  // crystal clusters: floor banks left + right, one hero shard, ceiling shards
   crystalCluster(scene, mats, -3.9, CAVERN.floor, -11.6, 9, 1.1, 1.9);
   crystalCluster(scene, mats, 0.9, CAVERN.floor, -12.0, 8, 1.0, 1.6);
   crystalCluster(scene, mats, -3.2, CAVERN.floor, -9.2, 5, 0.6, 1.1);
   crystalCluster(scene, mats, 0.4, CAVERN.floor, -9.6, 5, 0.6, 1.0);
   crystal(scene, mats.violet, -3.55, CAVERN.floor + 0.85, -10.6, 0.34, 2.6, 0.12, 0.5, 0.1);
   crystal(scene, mats.teal, 1.15, CAVERN.floor + 0.6, -10.9, 0.26, 1.9, -0.1, 1.4, -0.12);
-  for (let i = 0; i < 5; i++) { // hanging shards
+  for (let i = 0; i < 5; i++) {
     const c = crystal(scene, rng() > 0.4 ? mats.violet : mats.teal,
       CAVERN.c[0] + (rng() - 0.5) * 3.6, CAVERN.c[1] + 2.1, CAVERN.c[2] + (rng() - 0.5) * 2.6,
       0.12 + rng() * 0.12, 0.7 + rng() * 0.8, Math.PI, rng() * 3, 0);
     c.rotation.x = Math.PI + (rng() - 0.5) * 0.4;
   }
-  // cavern lights
-  const vLight = new THREE.PointLight(0x9a5cff, 26, 13, 2);
+  const vLight = new THREE.PointLight(0x9a5cff, 19, 13, 2);
   vLight.position.set(CAVERN.c[0] - 0.6, CAVERN.c[1] + 0.4, CAVERN.c[2]);
   scene.add(vLight);
-  const tLight = new THREE.PointLight(0x18c8b8, 22, 10, 2);
+  const tLight = new THREE.PointLight(0x18c8b8, 16, 10, 2);
   tLight.position.set(1.2, 1.9, -10.6);
   scene.add(tLight);
   const rim = new THREE.PointLight(0xffa050, 13, 7, 2);
   rim.position.set(TUNNEL.x, 2.4, -7.2);
   scene.add(rim);
-  // warm daylight spill through the opening, onto the hero's front
-  const key = new THREE.PointLight(0xffd9a8, 23, 9, 2);
-  key.position.set(-0.5, 2.7, -6.4);
+  const key = new THREE.PointLight(0xffd9a8, 15, 9, 2);
+  key.position.set(-0.7, 2.6, -6.8);
   scene.add(key);
-  // glow haze among the crystals
-  const haze = glowSprite(violetTex(), 0x9a5cff, 5.5, 0.2);
+  const haze = glowSprite(violetTex(), 0x9a5cff, 5.5, 0.14);
   haze.position.set(CAVERN.c[0], CAVERN.c[1], CAVERN.c[2]);
   scene.add(haze);
 
-  // jagged shards ringing the breakthrough opening + rubble fan at its foot
+  // jagged textured shards ringing the breakthrough opening + rubble fan
   {
-    const shardMat = new THREE.MeshStandardMaterial({ color: 0x3d2c1e, roughness: 0.95, flatShading: true });
     for (let i = 0; i < 11; i++) {
       const a = (i / 11) * Math.PI * 2 + rng() * 0.3;
-      if (Math.sin(a) > 0.55) continue; // top arc is the rock itself, no shards
-      const s = 0.16 + rng() * 0.17;
-      const shard = new THREE.Mesh(new THREE.DodecahedronGeometry(s, 0), shardMat);
-      shard.position.set(TUNNEL.x + Math.cos(a) * 1.66, 2.0 + Math.sin(a) * 1.54, -8.35 + (rng() - 0.5) * 0.2);
-      shard.rotation.set(rng() * 3, rng() * 3, rng() * 3);
-      shard.castShadow = true; shard.receiveShadow = true;
-      scene.add(shard);
+      if (Math.sin(a) > 0.55) continue;
+      const s = 0.17 + rng() * 0.18;
+      rockChunk(scene, mat, TUNNEL.x + Math.cos(a) * 1.66, 2.0 + Math.sin(a) * 1.54, -8.35 + (rng() - 0.5) * 0.2, s, 0.9);
     }
-    const geo = new THREE.DodecahedronGeometry(1, 0);
-    const inst = new THREE.InstancedMesh(geo, shardMat, 26);
-    const Mx = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), S = new THREE.Vector3(), P = new THREE.Vector3();
     for (let i = 0; i < 26; i++) {
-      const s = 0.07 + rng() * 0.22;
-      P.set(TUNNEL.x + (rng() - 0.5) * 2.4, CAVERN.floor + s * 0.35, -8.6 - rng() * 1.1);
-      E.set(rng() * 3, rng() * 3, rng() * 3); Q.setFromEuler(E);
-      S.set(s, s * 0.8, s);
-      Mx.compose(P, Q, S);
-      inst.setMatrixAt(i, Mx);
+      const s = 0.08 + rng() * 0.22;
+      rockChunk(scene, mat, TUNNEL.x + (rng() - 0.5) * 2.4, CAVERN.floor + s * 0.3, -8.6 - rng() * 1.1, s);
     }
-    inst.castShadow = true; inst.receiveShadow = true;
-    scene.add(inst);
   }
 
-  // ---- HERO at the opening, amazed.
-  const hero = buildDigger();
-  hero.setFace('open');
-  hero.solve(hero.armR, new THREE.Vector3(0.74, 1.02, 0.12), new THREE.Vector3(1.0, -0.7, -0.5));
-  hero.solve(hero.armL, new THREE.Vector3(-0.74, 1.02, 0.12), new THREE.Vector3(-1.0, -0.7, -0.5));
-  hero.head.rotation.x = -0.1;
-  hero.group.scale.setScalar(1.12);
-  hero.group.position.set(-1.5, CAVERN.floor - 0.03, -8.75);
-  hero.group.rotation.y = 0.28;
+  // ---- HERO: the L1 youngman at the opening, amazed, arms out.
+  const hero = buildL1('surprised', { x: 0, y: -0.35 });
+  hero.setArm('R', 0.92, 1.18);
+  hero.setArm('L', -0.92, 1.18);
+  hero.group.scale.setScalar(0.92);
+  hero.group.position.set(-1.5, CAVERN.floor - 0.02, -8.8);
+  hero.group.rotation.y = 0.22;
   scene.add(hero.group);
 
-  camera.position.set(-0.35, 2.35, -5.1);
-  camera.lookAt(-1.6, 1.9, -9.6);
+  camera.position.set(-0.3, 2.25, -4.55);
+  camera.lookAt(-1.5, 1.8, -9.4);
   return { scene, camera };
 }
 
@@ -692,7 +608,7 @@ manager.onLoad = () => {
     };
     window.renderFrame(0);
     window.ready = true;
-    console.log('real3d ready');
+    console.log('l1-realworld ready');
   } catch (e) {
     window.err = String(e && e.stack || e);
     console.log('ERR', window.err);
