@@ -21,7 +21,10 @@ export function stage(f: number): Stage {
   const car = heroCar();
   K.push(car, ...parked());
   const things: Things = {horse: {p: HORSE, ry: Math.PI / 2, pose: 'startle', cart: true}};
-  P.push({who: 'mechanic', p: seatOf(car, 1), inCar: true, act: 'push', expr: 'shock', emo: 1, gaze: [HORSE[0], 1.75, HORSE[2]]});
+  // ROUND 3: during 'beat' the camera sits inside the cabin behind the driver, so he is staged
+  // with view 'back' (back of head + shoulders over the wheel — the over-shoulder read). In 'side'
+  // he keeps the default camera-facing view so the shock face reads through the side window.
+  P.push({who: 'mechanic', p: seatOf(car, 1), inCar: true, act: 'push', expr: 'shock', emo: 1, gaze: [HORSE[0], 1.75, HORSE[2]], view: shotAt(f).name === 'beat' ? 'back' : undefined});
   P.push({who: 'woman', p: [-1.6, 0, 7.55], act: 'idle', expr: 'surprised', gaze: [HORSE[0], 1.5, HORSE[2]]});
   autoGaze(P, []);
   return {people: P, carts: [], extra: [], cars: K, meters: [], things, clock: 9 + f / 30 / 120, nStoryCars: K.length};
