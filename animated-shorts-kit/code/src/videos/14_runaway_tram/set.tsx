@@ -14,8 +14,9 @@
 // target disc on its own post + a connecting rod running north to the switch rails.
 import React from 'react';
 import * as THREE from 'three';
+import {useThree} from '@react-three/fiber';
 import type {Tod} from '../../engine/look/look';
-import {lookToon, lookPaint, lookGlass, lookChrome, lookMetal} from '../../engine/look/look';
+import {lookGlass, lookChrome} from '../../engine/look/look';
 import {useMats, Set, type Mats} from '../../engine/kits/grocery/store';
 import {Town, StreetClock} from '../../engine/kits/downtown/town';
 import type {Stage} from './stage';
@@ -33,16 +34,45 @@ const Tb: React.FC<{a: V3; b: V3; r?: number; m: THREE.Material}> = ({a, b, r = 
   const d = new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]), len = d.length(), q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize());
   return <mesh geometry={cyl} material={m} position={[(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2]} quaternion={q} scale={[r, len, r]} castShadow />;
 };
-// story-local materials, kit palette (colour.md): story red, cream band, teal accent, ink
-const tramRed = lookPaint({color: '#c8432a'});
-const tramCream = lookToon({color: '#f4ead6'});
-const tramTeal = lookPaint({color: '#2f6f73'});
-const glassM = lookGlass({});
+// ---------- MATERIAL SWITCH (Abid order 2026-11-30): the WORLD goes real-feel PBR ----------
+// Characters are NOT touched (they render outside SetBefore, engine stock). Everything in
+// this file is entry-local: story pieces get explicit PBR recipes below, and the kit-built
+// world (grocery Set + downtown Town, whose materials are engine toon) is converted by the
+// PbrWorld wrapper at the bottom — a render-time material swap on this entry's meshes only,
+// no engine files changed, other entries render exactly as before.
+// Deterministic seeded canvas textures (sharp speckle/grain, never a flat colour field).
+const rng32 = (seed: number) => { let a = seed >>> 0; return () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; };
+const noiseTex = (seed: number, base = 255, amp = 26, blotch = 10) => {
+  const s = 256, cv = document.createElement('canvas'); cv.width = cv.height = s;
+  const g = cv.getContext('2d')!, rnd = rng32(seed);
+  g.fillStyle = `rgb(${base},${base},${base})`; g.fillRect(0, 0, s, s);
+  for (let i = 0; i < 260; i++) { const v = base + (rnd() - 0.5) * blotch * 2; g.fillStyle = `rgba(${v},${v},${v},0.16)`; g.beginPath(); g.ellipse(rnd() * s, rnd() * s, 12 + rnd() * 42, 8 + rnd() * 26, rnd() * 3.2, 0, 6.3); g.fill(); }
+  for (let i = 0; i < 9000; i++) { const v = Math.max(0, Math.min(255, base + (rnd() - 0.5) * amp * 2)); g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(rnd() * s, rnd() * s, 1.6, 1.6); }
+  const t = new THREE.CanvasTexture(cv); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
+};
+const woodTex = (seed: number, dark = '#7a5230', light = '#a87c4c') => {
+  const cv = document.createElement('canvas'); cv.width = 256; cv.height = 64;
+  const g = cv.getContext('2d')!, rnd = rng32(seed);
+  g.fillStyle = dark; g.fillRect(0, 0, 256, 64);
+  for (let y = 0; y < 64; y += 2) { const v = 0.75 + rnd() * 0.5; g.fillStyle = `rgba(0,0,0,${Math.max(0, 1 - v) * 0.35})`; g.fillRect(0, y, 256, 1); }
+  g.strokeStyle = light; for (let i = 0; i < 22; i++) { g.globalAlpha = 0.12 + rnd() * 0.2; g.lineWidth = 0.8 + rnd() * 1.6; g.beginPath(); const y = rnd() * 64; g.moveTo(0, y); for (let x = 0; x <= 256; x += 32) g.lineTo(x, y + Math.sin(x * 0.05 + i) * 2.2); g.stroke(); }
+  g.globalAlpha = 1; const t = new THREE.CanvasTexture(cv); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
+};
+// story-local materials, kit palette (colour.md) — PBR recipes (real-feel ladder):
+// tram paint = MeshPhysicalMaterial clearcoat (the kit audit's best-looking surface class)
+const tramRed = new THREE.MeshPhysicalMaterial({color: '#c8432a', roughness: 0.35, metalness: 0.2, clearcoat: 1, clearcoatRoughness: 0.08, envMapIntensity: 0.9});
+const tramTeal = new THREE.MeshPhysicalMaterial({color: '#2f6f73', roughness: 0.38, metalness: 0.2, clearcoat: 0.7, clearcoatRoughness: 0.12, envMapIntensity: 0.8});
+const tramCream = new THREE.MeshStandardMaterial({color: '#f4ead6', map: noiseTex(41, 250, 10, 5), roughness: 0.62, metalness: 0.0, roughnessMap: noiseTex(42, 210, 40, 14), envMapIntensity: 0.5});
+const glassM = lookGlass({}); glassM.roughness = 0.05; glassM.envMapIntensity = 1.25;   // kit physical glass, tightened (no transmission — render-safe)
 const chromeM = lookChrome({});
-const steelM = lookMetal({color: '#8a8f99'});
-const brassM = lookMetal({color: '#f2b234'});
+const steelM = new THREE.MeshStandardMaterial({color: '#8a8f99', metalness: 1.0, roughness: 0.35, envMapIntensity: 1.1});   // rails: full metal
+const brassM = new THREE.MeshStandardMaterial({color: '#f2b234', metalness: 1.0, roughness: 0.3, envMapIntensity: 1.0});
 const lampGlow = new THREE.MeshBasicMaterial({color: '#ffd9a0'});
-const inkM = lookToon({color: '#241726'});
+const inkM = new THREE.MeshStandardMaterial({color: '#241726', roughness: 0.55, metalness: 0.35, envMapIntensity: 0.6});
+// lever stand hero prop: cast iron (roughness variation) + wood-grain T-handle
+const ironStd = new THREE.MeshStandardMaterial({color: '#33303a', metalness: 0.9, roughness: 0.45, roughnessMap: noiseTex(7, 190, 70, 22), bumpMap: noiseTex(8, 128, 60, 18), bumpScale: 0.3, envMapIntensity: 0.9});
+const woodStd = new THREE.MeshStandardMaterial({map: woodTex(3), roughness: 0.72, metalness: 0.0, bumpMap: woodTex(4), bumpScale: 0.2, envMapIntensity: 0.45});
+const redStd = new THREE.MeshPhysicalMaterial({color: '#c8432a', roughness: 0.4, metalness: 0.1, clearcoat: 0.6, clearcoatRoughness: 0.15, envMapIntensity: 0.7});
 
 // ---------- the tram (local frame: nose +z, floor y 0.69, roof y ~2.9) ----------
 const Tram: React.FC<{d: Mats; st: Stage}> = ({d, st}) => (
@@ -86,23 +116,23 @@ const Tram: React.FC<{d: Mats; st: Stage}> = ({d, st}) => (
 );
 
 // ---------- the track-switch lever stand (the hero prop of the topic) ----------
-const LeverStand: React.FC<{d: Mats}> = ({d}) => (
+const LeverStand: React.FC<{d: Mats}> = () => (
   <group>
     {/* base + pedestal + pivot housing */}
-    <M m={d.iron} p={[0.06, 0.04, 10.48]} s={[0.55, 0.08, 0.55]} />
-    <M m={d.iron} p={[0.06, 0.33, 10.48]} s={[0.20, 0.52, 0.20]} />
-    <M m={d.iron} g={cyl} p={[0.06, 0.62, 10.48]} s={[0.11, 0.30, 0.11]} r={[0, 0, Math.PI / 2]} />
+    <M m={ironStd} p={[0.06, 0.04, 10.48]} s={[0.55, 0.08, 0.55]} />
+    <M m={ironStd} p={[0.06, 0.33, 10.48]} s={[0.20, 0.52, 0.20]} />
+    <M m={ironStd} g={cyl} p={[0.06, 0.62, 10.48]} s={[0.11, 0.30, 0.11]} r={[0, 0, Math.PI / 2]} />
     {/* the lever arm, leaning south toward the hero, T-handle crossbar on top */}
-    <Tb a={[0.06, 0.62, 10.48]} b={[0.06, 1.04, 10.28]} r={0.035} m={d.iron} />
-    <M m={d.woodD} g={cyl} p={[0.06, 1.04, 10.28]} s={[0.032, 0.52, 0.032]} r={[0, 0, Math.PI / 2]} />
+    <Tb a={[0.06, 0.62, 10.48]} b={[0.06, 1.04, 10.28]} r={0.035} m={ironStd} />
+    <M m={woodStd} g={cyl} p={[0.06, 1.04, 10.28]} s={[0.032, 0.52, 0.032]} r={[0, 0, Math.PI / 2]} />
     {/* counterweight ball on the arm's short end */}
-    <M m={d.iron} g={sph} p={[0.06, 0.40, 10.66]} s={[0.095, 0.095, 0.095]} />
+    <M m={ironStd} g={sph} p={[0.06, 0.40, 10.66]} s={[0.095, 0.095, 0.095]} />
     {/* switch target: post + red disc (points set to DIVERGE) facing the street */}
-    <M m={d.iron} g={cyl} p={[-0.95, 0.75, 10.55]} s={[0.035, 1.5, 0.035]} />
-    <M m={d.red} g={cyl} p={[-0.95, 1.52, 10.55]} s={[0.17, 0.04, 0.17]} r={[Math.PI / 2, 0, 0]} />
+    <M m={ironStd} g={cyl} p={[-0.95, 0.75, 10.55]} s={[0.035, 1.5, 0.035]} />
+    <M m={redStd} g={cyl} p={[-0.95, 1.52, 10.55]} s={[0.17, 0.04, 0.17]} r={[Math.PI / 2, 0, 0]} />
     <M m={tramCream} g={circ} p={[-0.95, 1.52, 10.525]} s={[0.08, 0.08, 1]} sh={false} rc={false} />
     {/* connecting rod running north from the stand to the switch rails */}
-    <Tb a={[0.06, 0.06, 10.72]} b={[0.55, 0.05, 13.55]} r={0.02} m={d.iron} />
+    <Tb a={[0.06, 0.06, 10.72]} b={[0.55, 0.05, 13.55]} r={0.02} m={ironStd} />
   </group>
 );
 
@@ -132,8 +162,66 @@ const Hill: React.FC<{d: Mats}> = ({d}) => (
   </group>
 );
 
+// ---------- PBR grade for THIS entry: ACES filmic + soft shadows + stronger env ----------
+// Entry-local: this component mounts only inside 14_runaway_tram's SetBefore, and a render
+// job only ever renders one entry — so the renderer settings below cannot leak into other
+// entries. The scene environment itself is the engine's own RoomEnvironment PMREM
+// (render/Video.tsx Env, the kit-sanctioned path); we only raise its intensity here.
+const PbrRig: React.FC = () => {
+  const {gl, scene} = useThree();
+  React.useMemo(() => {
+    gl.toneMapping = THREE.ACESFilmicToneMapping;
+    gl.toneMappingExposure = 1.1;
+    gl.shadowMap.type = THREE.PCFSoftShadowMap;
+    gl.shadowMap.needsUpdate = true;
+    (scene as any).environmentIntensity = 0.55;
+  }, [gl, scene]);
+  return null;
+};
+
+// ---------- toon -> PBR swap for the kit-built world (Set + Town + story d.* mats) ----------
+// Every MeshToonMaterial in this entry's world subtree is replaced, at mount, by a
+// MeshStandardMaterial carrying the SAME canvas map and colour (so all drawn detail —
+// brick courses, asphalt speckle, wood planks, signs — survives), with the map reused as
+// roughness/bump variation. Flat-colour toon gets a seeded speckle texture instead of a
+// flat field; near-black low-saturation colours (the kit's iron) become real metal.
+// MeshBasicMaterial (sky, lamp glows, decals) and already-PBR materials are left alone.
+const pbrCache = new Map<THREE.Material, THREE.Material>();
+const toPbr = (m: THREE.Material): THREE.Material => {
+  if (!(m instanceof THREE.MeshToonMaterial)) return m;
+  const hit = pbrCache.get(m); if (hit) return hit;
+  const t = m as THREE.MeshToonMaterial;
+  const col = t.color ? new THREE.Color(t.color) : new THREE.Color('#ffffff');
+  const lum = 0.2126 * col.r + 0.7152 * col.g + 0.0722 * col.b;
+  const mx = Math.max(col.r, col.g, col.b), mn = Math.min(col.r, col.g, col.b), sat = mx > 0 ? (mx - mn) / mx : 0;
+  const isIron = lum < 0.22 && sat < 0.35;
+  const seed = 100 + Math.floor(lum * 977 + sat * 389);
+  const std = new THREE.MeshStandardMaterial({
+    color: col, map: t.map ?? noiseTex(seed, 250, 16, 8),
+    roughnessMap: t.map ?? noiseTex(seed + 1, 205, 55, 20), bumpMap: t.map ?? noiseTex(seed + 2, 128, 70, 22), bumpScale: t.map ? 0.35 : 0.25,
+    roughness: isIron ? 0.48 : 0.88, metalness: isIron ? 0.85 : 0.0, envMapIntensity: isIron ? 0.95 : 0.55,
+    vertexColors: (t as any).vertexColors ?? false, side: t.side, transparent: t.transparent, alphaTest: t.alphaTest,
+    wireframe: (t as any).wireframe ?? false, emissive: t.emissive ? new THREE.Color(t.emissive) : new THREE.Color('#000000'),
+  });
+  pbrCache.set(m, std); return std;
+};
+const PbrWorld: React.FC<{children: React.ReactNode}> = ({children}) => {
+  const ref = React.useRef<THREE.Group>(null);
+  React.useLayoutEffect(() => {
+    ref.current?.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!(mesh as any).isMesh || !mesh.material) return;
+      mesh.material = Array.isArray(mesh.material) ? mesh.material.map(toPbr) : toPbr(mesh.material);
+    });
+  }, []);
+  return <group ref={ref}>{children}</group>;
+};
+
 export const SetBefore: React.FC<P> = ({d, f, st, cam, tod}) => (<>
-  <Set m={d} f={f} /><Town tod={tod} /><StreetClock hours={st.clock} />
-  <Hill d={d} /><Rails d={d} /><Tram d={d} st={st} /><LeverStand d={d} />
+  <PbrRig />
+  <PbrWorld>
+    <Set m={d} f={f} /><Town tod={tod} /><StreetClock hours={st.clock} />
+    <Hill d={d} /><Rails d={d} /><Tram d={d} st={st} /><LeverStand d={d} />
+  </PbrWorld>
 </>);
 export const SetAfter: React.FC<P> = () => null;
