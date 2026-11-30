@@ -1,19 +1,22 @@
 // 14_warships_jets PROOF camera — ONE take 'beat', framed on ALL 20 craft as prop subjects,
 // so the solver fits the whole face-off into the frame and the checker CROP-tests every
-// subject's centre. FIX ROUND (camera/formation only — the upgrade round's materials are
-// untouched): the upgrade round's FS fit at el 14 solved to focus ~52 m and shrank the
-// fleet into a thin middle band. The fix flies the camera ~1.8x closer (focus 29.2 at
-// f30): CU group rect (wider than FS, so the fit target is bigger on screen), az -7
-// (the azimuth fleet.ts's back-row stagger is computed for, and near-head-on so the
-// ships' length stops leaking into screen-x), el 22 (the fleet's z-depth tips into
-// the vertical, stretching the subject band to ~57% of frame height and separating
-// the rows), fov 65 (close-camera perspective: the near front row looms), sy -0.2
-// (band placed low: fleet fills the lower frame, jets upper-middle), and a whisper
-// push (1.005, ease io) — not more: at this range the far-east ship's bow corner
-// crosses the frame edge at f90 under any real push (probe-verified).
-// Camera numbers are PROBE-VERIFIED against the real solver (see PROOF_NOTES.md, Fix
-// round): all 20 subjects' full boxes inside the frame at frames 30 + 90, with
-// per-subject pixel sizes recorded there.
+// subject's centre. REALISM ROUND (supersedes the fix round's south camera): the V3
+// stills failed the eye-check because the camera sat BEHIND+ABOVE the fleet — sterns,
+// funnel caps and flat deck tops to camera, every detailed face (bow, hull side with
+// its number, fore turret, bridge) turned away, ships sitting ON the water like toys.
+// The realism camera is the FRONT THREE-QUARTER HERO angle: az 148 (north-east of the
+// fleet, so the visible faces are the bow fronts + the SUNLIT east hull sides — the
+// kit sun flies from +x/+z), el 9 (near water level; the solver's centring offset
+// lands the camera ~2.3 m over the sea, looking slightly up at the fleet), fov 70,
+// ECU group rect (the widest fit — at this azimuth the fleet's length no longer
+// leaks into screen-x, so ECU fits ~27 m focus instead of the fix round's 29 m at
+// CU), sy +0.18 (subject band placed high: sea + reflections fill the lower frame),
+// sx +0.015, arc 0 (no drift — the solver's default arc would swing the azimuth off
+// the designed screen slots), and a whisper push 1.01 (any more pushes the outer
+// ships' corners out at f90 — probe-verified). The formation in fleet.ts is designed
+// in this camera's screen space; the two are a matched pair, do not retune one
+// without the other. Probe-verified against the real solver (PROOF_NOTES.md,
+// Realism round): all 20 centres in frame at f30 + f90, lead ships 347-364 px tall.
 import {K, type Take, type Kick, type Whip, type Flash, type Props} from '../../engine/camera/takes_api';
 import {SHOT_REAL as R} from './timeline';
 import {SHIPS, JETS, shipProp, jetProp} from './fleet';
@@ -23,7 +26,7 @@ export const PROPS: Props = Object.fromEntries([
 ]);
 const SUBJ: string[] = [...SHIPS.map((_, i) => 'prop:ship' + i), ...JETS.map((_, i) => 'prop:jet' + i)];
 export const TAKES: Take[] = [
-  {name: 'beat', why: 'the 10 v 10 face-off: 10 warships in two staggered rows + flagship on the sea below, 10 jets in two V formations above, all 20 framed as subjects and countable; slow push toward the fleet carries the tension (no cut, no close-up — the count is the shot)', keys: [K(R.beat, SUBJ, 'CU', -7, 22, 65, {push: 1.005, arc: 0, ease: 'io', sx: -0.01, sy: -0.2})]},
+  {name: 'beat', why: 'the 10 v 10 face-off from the front three-quarter hero angle: the fleet sails TOWARD camera (bows, numbered hull sides, raised fore turrets and bridges readable on the front rows), flagship framed through the lead row centre gap, 10 jets diving in two V rows above; all 20 framed as subjects and countable; a whisper push carries the tension (no cut, no close-up — the count is the shot)', keys: [K(R.beat, SUBJ, 'ECU', 148, 9, 70, {push: 1.01, arc: 0, ease: 'io', sx: 0.015, sy: 0.18})]},
 ];
 export const KICKS: Kick[] = [];
 export const WHIPS: Whip[] = [];

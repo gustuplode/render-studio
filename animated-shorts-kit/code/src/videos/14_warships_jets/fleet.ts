@@ -21,43 +21,37 @@ export const SHIP_HALF: V3 = [1.35, 2.3, 3.4];
 // prop half [1.55, 0.85, 2.75] — matches the set.tsx geometry box.
 export const JET_HALF: V3 = [1.55, 0.85, 2.75];
 
-// 10 WARSHIPS — two staggered rows + a flagship centred behind (5 + 4 + 1):
-// back row z -5.5, flagship (3.4, -14.5), sc 1.15, the only flag. FIX ROUND: the front
-// row became a tight shallow ARC (x -5.9..3.9, step ~3.3, z falling 3.0 -> -1.4 toward
-// the east end, the far-east ship sc 1.04 to hold its size) — at the close camera the
-// fix round flies (focus ~29 m), a straight 5-across row at the old 4.2 step throws
-// its outer bow corners out of frame (the near corner sits 3.4 m closer to camera
-// than the fit points and bursts ~15% past them); the arc + tighter step is what
-// keeps all 10 hulls fully in frame AND dominant. The back row's x positions are NOT
-// a plain half-spacing stagger: a plain stagger is exactly cancelled by the camera
-// azimuth (a deeper ship shifts sideways on screen by tan(az) x depth), so the back
-// row would stack onto the front row (centre dx ~0). The back row below carries the
-// az-compensated stagger for az -7 at depth 8.5: each back ship sits +2.7 in x from
-// its front partner (1.65 half-spacing + 8.5 x tan(7 deg) ~ 1.0), which projects it
-// into the GAP between front ships. The flagship stands deeper still, in the back
-// row's own projected gap, highest of the ships.
+// 10 WARSHIPS — REALISM ROUND (final design, probe-verified against the real solver):
+// the formation is designed in SCREEN space for the front three-quarter HERO camera
+// (az 148, el 9 — camera north-EAST of the fleet at ~2.3 m over the water, fleet
+// sailing TOWARD it, bows + sunlit east sides + fore turrets to camera). Each ship
+// was placed by its screen slot s (= position . basis-right) and view-depth level w
+// (= position . basis-forward): x = -0.809 s - 0.567 w, z = -0.567 s + 0.809 w.
+// Designing in world x/z instead is the trap every earlier round hit: at any azimuth
+// off head-on, depth leaks into screen-x, rows stack, and at el ~9 there is almost
+// no vertical separation to rescue them — the count has to be carried by screen-x
+// slots alone (adjacent centres >= ~55 px apart at f30/f90, every mast top clear of
+// the nearer ships' silhouettes — see PROOF_NOTES.md, Realism round).
+//   LEAD row (w -14, sc 1.18): s 6.6 / 4.4 / -4.4 / -7.0 — wide CENTRE GAP.
+//   BACK row (w -8, sc 1.05):  s 6.3 / 1.9 / -1.9 / -7.6 — in the lead row's gaps.
+//   ESCORT (w -4, sc 1.05):    s -4.6, deep west-centre.
+//   FLAGSHIP (w -2, sc 1.3, the only flag): s -0.55 — deepest and tallest, framed
+//   dead-centre THROUGH the lead row's gap, its mast the fleet's highest point.
 export const SHIPS: ShipP[] = [
-  {p: [-5.9, 0, 0.6], sc: 1}, {p: [-3.3, 0, 2.6], sc: 1}, {p: [0, 0, 3.0], sc: 1}, {p: [2.6, 0, 1.6], sc: 1}, {p: [3.9, 0, -1.4], sc: 1.04},
-  {p: [-3.9, 0, -5.5], sc: 1}, {p: [-0.6, 0, -5.5], sc: 1}, {p: [2.7, 0, -5.5], sc: 1}, {p: [5.9, 0, -5.5], sc: 1},
-  {p: [3.4, 0, -14.5], sc: 1.15, flag: true},
+  {p: [2.6, 0, -15.07], sc: 1.18}, {p: [4.38, 0, -13.82], sc: 1.18}, {p: [11.5, 0, -8.83], sc: 1.18}, {p: [13.6, 0, -7.36], sc: 1.18},
+  {p: [-0.56, 0, -10.04], sc: 1.05}, {p: [3.0, 0, -7.55], sc: 1.05}, {p: [6.07, 0, -5.39], sc: 1.05}, {p: [10.68, 0, -2.16], sc: 1.05},
+  {p: [5.99, 0, -0.63], sc: 1.05},
+  {p: [1.58, 0, -1.31], sc: 1.3, flag: true},
 ];
 
-// 10 FIGHTER JETS — two V formations of 5, apex forward (+z, diving toward the fleet),
-// each wingman stepped out in x, back in z and down. FIX ROUND: the Vs came DOWN, CLOSER
-// and IN — apexes at x -3.6/+3.6, step 3.1 in x / 3.0 in z / 0.55 down (the west V's
-// outer-left step is 2.2 in x, the corner limit), west apex y 7.4 z -6.8, east apex
-// y 9.3 z -9.5 (upgrade round: apexes -4.4/+6.6, y 9.0/11.8, z -9.0/-14.5, outer jets
-// out to x +-13.2, z -20.3). The old spread (x +-14.75 with prop boxes, z to -20.3,
-// y to 12.65) was what held the group-fit camera at ~52 m and shrank the whole
-// face-off into a thin middle band; the tightened group (x span ~22 with boxes,
-// z -6.8..-15.5, y 6.3..10.15 with boxes) plus the CU group rect lets the solver fly
-// at ~29 m, so the jets render as readable jets (148-232 px wide) in the upper-middle
-// sky instead of horizon specks. The east V stays higher (+1.9) and further (-2.7)
-// than the west, so cross-V neighbours separate vertically in projection (the
-// accepted stack pattern from the earlier rounds).
+// 10 FIGHTER JETS — two V formations of 5, apex forward (+z, diving toward the fleet
+// and the camera), placed in the same (s, w) screen space so they hang in two clean
+// rows in the sky above the fleet (probe: west V at NDC y ~0.45, east V ~0.61, min
+// centre separation 111 px). West V apex (s -1.5, w -10, y 6.9); east V apex
+// (s 2.5, w -13, y 8.8), higher and deeper so the two Vs never merge in projection.
 export const JETS: JetP[] = [
-  {p: [-3.6, 7.4, -6.8]}, {p: [-6.7, 6.85, -9.8]}, {p: [-0.5, 6.85, -9.8]}, {p: [-8.9, 6.3, -12.8]}, {p: [2.6, 6.3, -12.8]},
-  {p: [3.6, 9.3, -9.5]}, {p: [0.5, 8.75, -12.5]}, {p: [6.7, 8.75, -12.5]}, {p: [-2.6, 8.2, -15.5]}, {p: [9.8, 8.2, -15.5]},
+  {p: [6.88, 6.9, -7.24]}, {p: [10.85, 6.4, -8.08]}, {p: [6.32, 6.4, -11.25]}, {p: [13.84, 5.9, -8.39]}, {p: [5.76, 5.9, -15.27]},
+  {p: [5.35, 8.8, -11.93]}, {p: [9.07, 8.3, -12.94]}, {p: [4.78, 8.3, -15.95]}, {p: [13.04, 7.8, -13.78]}, {p: [4.06, 7.8, -17.67]},
 ];
 
 /** camera prop (centre, half-extents) for a ship — must match the set.tsx geometry box */

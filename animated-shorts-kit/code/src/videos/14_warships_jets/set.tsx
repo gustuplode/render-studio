@@ -10,10 +10,19 @@
 // intakes, fin stripes, wing roundels, a contact-shadow blob so each hull sits IN the water,
 // layered bow foam and a churned wake. Flat toon fills survive only where the object is
 // itself flat (flag, deck texture base).
+// REALISM ROUND (the toy-killer pass — angle is in takes.ts/fleet.ts; here: water contact,
+// light, air): every ship gets a REFLECTION — a dark mirrored hull smear streaked by ripple
+// cuts, lying on the water toward the camera, so the hull reads as displacing water instead
+// of sitting on it; BOW SPRAY fans burst at both bow shoulders and the waterline foam is
+// widened; the wake's V arms are rebuilt as three layered strokes (glow / mid / core) so
+// they stop reading as flat ribbons; the hull gradient is steepened (lit sheer at the top,
+// deep shade + grime at the waterline) to agree with the kit sun rig; the sky gains a soft
+// haze band at the VISIBLE horizon line; every jet trails a thin fading CONTRAIL ribbon.
 // Ship local frame (bow -z, origin at the waterline centre) — MUST stay inside the prop box
 // in fleet.ts (half [1.35, 2.3, 3.4] x sc, centre y 1.85 x sc):
 //   hull z -3.2..3.2, beam 2.3, barrels to z -2.98 / +3.31, mast top y 4.15, draft -0.51.
-//   (the wake, bow foam and contact shadow are water dressing, outside the box by design)
+//   (the wake, bow foam, reflection, spray and contact shadow are water dressing,
+//   outside the box by design; the jet contrail is the same idea in the air)
 // Jet local frame (nose -z; the group is turned PI so the nose flies +z, toward the fleet):
 //   z -2.7..2.17, span x +-1.53, fin top y 0.8 — inside fleet.ts JET_HALF [1.55, 0.85, 2.75].
 import React from 'react';
@@ -45,8 +54,12 @@ const mkCanvas = (w: number, h: number) => { const c = document.createElement('c
 /** steel hull plating: tonal panels, plate seams with rivets, grime streaks (wraps every hull face) */
 const hullTex = () => {
   const c = mkCanvas(512, 256), g = c.getContext('2d')!;
-  const gr = g.createLinearGradient(0, 0, 0, 256); gr.addColorStop(0, '#576b82'); gr.addColorStop(0.75, '#46586e'); gr.addColorStop(1, '#3c4d63');
+  // REALISM: steeper value gradient aligned to the kit sun — a lit sheer near the deck edge
+  // (canvas top = the top of the hull side) falling to a deep shade at the waterline
+  const gr = g.createLinearGradient(0, 0, 0, 256); gr.addColorStop(0, '#637891'); gr.addColorStop(0.55, '#4a5e76'); gr.addColorStop(0.8, '#3a4c62'); gr.addColorStop(1, '#31435c');
   g.fillStyle = gr; g.fillRect(0, 0, 512, 256);
+  g.fillStyle = 'rgba(216,230,246,0.20)'; g.fillRect(0, 4, 512, 15);          // sunlit sheer band
+  g.fillStyle = 'rgba(10,18,30,0.26)'; g.fillRect(0, 224, 512, 32);          // waterline grime band (just above the boot-top)
   for (let i = 0; i < 16; i++) { g.fillStyle = hash(i + 11) > 0.5 ? 'rgba(255,255,255,0.05)' : 'rgba(10,18,30,0.06)';
     g.fillRect(hash(i + 21) * 460, hash(i + 31) * 200, 60 + hash(i + 41) * 130, 34 + hash(i + 51) * 60); }
   g.fillStyle = 'rgba(20,28,40,0.55)';
@@ -152,6 +165,60 @@ const foamStreakTex = () => {
   g.fillStyle = gv; g.fillRect(0, 0, 128, 64);
   return mkTex(c);
 };
+/** hull REFLECTION smear (REALISM): a dark mirrored-silhouette trapezoid on the water —
+ *  strongest at the SHIP end of the plane (canvas bottom = +z end, at the bow), fading
+ *  toward the camera end, and cut by horizontal ripple gaps so it shimmers like water
+ *  instead of reading as a flat shadow. A faint warm band hints the red stripe's mirror. */
+const reflTex = () => {
+  const c = mkCanvas(128, 256), g = c.getContext('2d')!;
+  const gr = g.createLinearGradient(0, 0, 0, 256);
+  gr.addColorStop(0, 'rgba(15,29,46,0)'); gr.addColorStop(0.3, 'rgba(15,29,46,0.16)');
+  gr.addColorStop(0.65, 'rgba(13,27,43,0.40)'); gr.addColorStop(0.88, 'rgba(11,24,39,0.55)'); gr.addColorStop(1, 'rgba(11,24,39,0.52)');
+  g.fillStyle = gr;
+  g.beginPath(); g.moveTo(40, 6); g.lineTo(88, 6); g.lineTo(102, 256); g.lineTo(26, 256); g.closePath(); g.fill();
+  g.fillStyle = 'rgba(10,22,36,0.30)'; g.fillRect(56, 120, 16, 136);              // mast/tower streak in the mirror
+  g.fillStyle = 'rgba(168,68,58,0.10)'; g.fillRect(30, 226, 68, 16);              // the red waterline stripe, mirrored faintly
+  g.globalCompositeOperation = 'destination-out';                                  // ripple cuts
+  for (let i = 0; i < 52; i++) { const y = hash(i + 211) * 250, w = 20 + hash(i + 221) * 108;
+    g.fillStyle = `rgba(0,0,0,${0.25 + hash(i + 231) * 0.5})`;
+    g.fillRect(hash(i + 241) * (128 - w), y, w, 1.5 + hash(i + 251) * 3); }
+  return mkTex(c);
+};
+/** bow SPRAY fan (REALISM): droplet streaks bursting up and out from a root point at the
+ *  canvas bottom-centre, density highest at the root, alpha feathered at the rim */
+const sprayTex = () => {
+  const c = mkCanvas(128, 128), g = c.getContext('2d')!;
+  for (let i = 0; i < 90; i++) { const a = -Math.PI / 2 + (hash(i + 13) - 0.5) * 1.9, L = 26 + hash(i + 23) * 88;
+    const x = 64 + Math.cos(a) * L, y = 122 + Math.sin(a) * L;
+    g.fillStyle = `rgba(240,248,255,${0.25 + hash(i + 33) * 0.6})`;
+    g.beginPath(); g.ellipse(x, y, 1.2 + hash(i + 43) * 2.6, 0.8 + hash(i + 53) * 1.6, a, 0, 7); g.fill(); }
+  for (let i = 0; i < 26; i++) { const a = -Math.PI / 2 + (hash(i + 63) - 0.5) * 1.5, L = 12 + hash(i + 73) * 40;
+    const x = 64 + Math.cos(a) * L, y = 122 + Math.sin(a) * L;
+    g.fillStyle = `rgba(250,252,255,${0.5 + hash(i + 83) * 0.5})`;
+    g.beginPath(); g.ellipse(x, y, 2 + hash(i + 93) * 3.4, 1.2 + hash(i + 103) * 2, a, 0, 7); g.fill(); }
+  g.globalCompositeOperation = 'destination-in';
+  const gr = g.createRadialGradient(64, 122, 6, 64, 122, 122);
+  gr.addColorStop(0, 'rgba(0,0,0,1)'); gr.addColorStop(0.65, 'rgba(0,0,0,0.75)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+  return mkTex(c);
+};
+/** jet CONTRAIL (REALISM): a soft white ribbon — densest at the TAIL end of the plane
+ *  (canvas top = the plane's -z end = at the tail, same mapping as the wake), widening
+ *  slightly and fading to nothing at the far end; side-feathered so it never reads as
+ *  a solid sheet */
+const trailTex = () => {
+  const c = mkCanvas(64, 256), g = c.getContext('2d')!;
+  const gr = g.createLinearGradient(0, 0, 0, 256);
+  gr.addColorStop(0, 'rgba(250,252,255,0.55)'); gr.addColorStop(0.15, 'rgba(250,252,255,0.48)');
+  gr.addColorStop(0.45, 'rgba(250,252,255,0.26)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = gr;
+  g.beginPath(); g.moveTo(29, 0); g.lineTo(35, 0); g.lineTo(45, 256); g.lineTo(19, 256); g.closePath(); g.fill();
+  g.globalCompositeOperation = 'destination-in';
+  const gs = g.createLinearGradient(0, 0, 64, 0);
+  gs.addColorStop(0, 'rgba(0,0,0,0)'); gs.addColorStop(0.3, 'rgba(0,0,0,1)'); gs.addColorStop(0.7, 'rgba(0,0,0,1)'); gs.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = gs; g.fillRect(0, 0, 64, 256);
+  return mkTex(c);
+};
 const seaTex = () => {
   const c = mkCanvas(512, 512), g = c.getContext('2d')!;
   g.fillStyle = '#1e4f85'; g.fillRect(0, 0, 512, 512);                       // kit blue pushed DEEP (was #2a5f9a)
@@ -184,14 +251,18 @@ const wakeTex = () => {
   g.clearRect(0, 0, 128, 256);
   // brightest at the TOP of the canvas (= v 1 = the stern edge of the wake plane), fading back
   const gr = g.createLinearGradient(0, 0, 0, 256);
-  gr.addColorStop(0, 'rgba(242,249,255,0.97)'); gr.addColorStop(0.35, 'rgba(222,239,252,0.55)'); gr.addColorStop(1, 'rgba(222,239,252,0)');
+  gr.addColorStop(0, 'rgba(242,249,255,0.85)'); gr.addColorStop(0.35, 'rgba(222,239,252,0.42)'); gr.addColorStop(1, 'rgba(222,239,252,0)');
   g.fillStyle = gr;
   g.beginPath(); g.moveTo(44, 0); g.lineTo(84, 0); g.lineTo(126, 256); g.lineTo(2, 256); g.closePath(); g.fill();   // V spreading astern
   for (let i = 0; i < 60; i++) { const y = hash(i + 31) * 110, sp = 10 + (y / 256) * 40, x = 64 + (hash(i + 47) - 0.5) * sp * 1.5;   // churn at the stern
     g.fillStyle = `rgba(255,255,255,${0.5 + hash(i + 55) * 0.5})`; g.beginPath(); g.ellipse(x, y, 2 + hash(i + 57) * 4.5, 1.2 + hash(i + 59) * 2, 0, 0, 7); g.fill(); }
-  g.strokeStyle = 'rgba(255,255,255,0.9)'; g.lineCap = 'round';              // the two V arms, near-solid
-  g.lineWidth = 3.4; g.beginPath(); g.moveTo(46, 2); g.lineTo(124, 252); g.stroke();
-  g.beginPath(); g.moveTo(82, 2); g.lineTo(4, 252); g.stroke();
+  // REALISM: the two V arms as THREE layered strokes each (soft glow / mid / bright core) —
+  // a single hard stroke is what made the V3 wakes read as flat white ribbons
+  g.lineCap = 'round';
+  for (const [x0, x1] of [[46, 124], [82, 4]] as const) {
+    g.strokeStyle = 'rgba(255,255,255,0.22)'; g.lineWidth = 8; g.beginPath(); g.moveTo(x0, 2); g.lineTo(x1, 252); g.stroke();
+    g.strokeStyle = 'rgba(255,255,255,0.45)'; g.lineWidth = 4.5; g.beginPath(); g.moveTo(x0, 2); g.lineTo(x1, 252); g.stroke();
+    g.strokeStyle = 'rgba(255,255,255,0.85)'; g.lineWidth = 2.2; g.beginPath(); g.moveTo(x0, 2); g.lineTo(x1, 252); g.stroke(); }
   g.strokeStyle = 'rgba(255,255,255,0.8)';
   for (let i = 0; i < 30; i++) { const y = hash(i + 131) * 240, sp = 8 + (y / 256) * 46, x = 64 + (hash(i + 147) - 0.5) * sp * 1.4;
     g.lineWidth = 1.5 + hash(i + 161) * 2; g.beginPath(); g.moveTo(x - 5 - hash(i + 171) * 6, y); g.lineTo(x + 5 + hash(i + 183) * 6, y); g.stroke(); }
@@ -209,6 +280,13 @@ const skyTex = () => {
     g.fillStyle = 'rgba(255,255,255,0.98)';                                  // lit tops
     for (let k = 1; k < 5; k++) { g.beginPath(); g.ellipse(x + k * 34 * s - 6 * s, y - Math.sin(k / 5 * Math.PI) * 18 * s - 9 * s, 30 * s, 17 * s, 0, 0, 7); g.fill(); } }
   g.fillStyle = 'rgba(232,239,244,0.5)'; g.fillRect(0, 462, 2048, 50);        // horizon haze band
+  // REALISM: the band above sits at canvas v 0-0.1 = world y -22..-8 on the cylinder, i.e.
+  // BELOW the visible horizon (hidden behind the sea disc). The visible horizon line —
+  // where the sea disc's rim meets the sky for this camera — falls at canvas y ~425, so
+  // the soft haze band the eye actually sees is feathered in here, peak ~425.
+  const hz = g.createLinearGradient(0, 385, 0, 475);
+  hz.addColorStop(0, 'rgba(226,238,250,0)'); hz.addColorStop(0.45, 'rgba(226,238,250,0.52)'); hz.addColorStop(1, 'rgba(226,238,250,0)');
+  g.fillStyle = hz; g.fillRect(0, 385, 2048, 90);
   const t = mkTex(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(2, 1);
   return t;
 };
@@ -239,9 +317,15 @@ const burnerM = new THREE.MeshBasicMaterial({color: '#f2992a'});                
 const burnerCoreM = new THREE.MeshBasicMaterial({color: '#ffd23a'});                                       // burner core, kit amber
 const seaM = noDoc ? lookToon({color: '#1e4f85'}) as THREE.Material : lookToon({map: seaTex()});
 const wakeM = noDoc ? new THREE.MeshBasicMaterial({color: '#eef6fc'}) as THREE.Material
-  : new THREE.MeshBasicMaterial({map: wakeTex(), transparent: true, depthWrite: false, opacity: 0.95});
+  : new THREE.MeshBasicMaterial({map: wakeTex(), transparent: true, depthWrite: false, opacity: 0.88});
 const foamStreakM = noDoc ? new THREE.MeshBasicMaterial({color: '#eef6fc'}) as THREE.Material
   : new THREE.MeshBasicMaterial({map: foamStreakTex(), transparent: true, depthWrite: false, opacity: 0.95});
+const reflM = noDoc ? new THREE.MeshBasicMaterial({color: '#10233a', transparent: true, opacity: 0.35}) as THREE.Material
+  : new THREE.MeshBasicMaterial({map: reflTex(), transparent: true, depthWrite: false, opacity: 0.92});
+const sprayM = noDoc ? new THREE.MeshBasicMaterial({color: '#eef6fc'}) as THREE.Material
+  : new THREE.MeshBasicMaterial({map: sprayTex(), transparent: true, depthWrite: false, side: THREE.DoubleSide, opacity: 0.95});
+const trailM = noDoc ? new THREE.MeshBasicMaterial({color: '#f4f8fc'}) as THREE.Material
+  : new THREE.MeshBasicMaterial({map: trailTex(), transparent: true, depthWrite: false, side: THREE.DoubleSide, opacity: 0.85});
 const blobM = noDoc ? new THREE.MeshBasicMaterial({color: '#0a1626', transparent: true, opacity: 0.3}) as THREE.Material
   : new THREE.MeshBasicMaterial({map: blobTex(), transparent: true, depthWrite: false});
 const roundelM = noDoc ? lookToon({color: '#1d3a5f'}) as THREE.Material
@@ -257,6 +341,9 @@ const Ship: React.FC<{s: ShipP; num: number}> = ({s, num}) => (
   <group position={s.p} scale={s.sc}>
     {/* contact shadow first (renderOrder 1): the hull sits IN the water, not on it */}
     <mesh geometry={plane} material={blobM} position={[0, 0.02, 0.3]} scale={[3.4, 8.6, 1]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={1} />
+    {/* REFLECTION (REALISM, renderOrder 1): the mirrored hull smear reaching from the bow
+        toward the camera — the single biggest toy-killer; without it the hull floats */}
+    <mesh geometry={plane} material={reflM} position={[0, 0.015, -5.2]} scale={[3.2, 7.5, 1]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={1} />
     {/* hull: stern block + 4-gon cone bow (diamond section = V-hull), clearcoat plating texture */}
     <M m={hullM} p={[0, 0.02, 1.0]} s={[2.3, 1.05, 4.4]} />
     <M m={hullM} g={bowCone} p={[0, 0.02, -2.0]} s={[1.15, 1, 0.52]} r={[-Math.PI / 2, 0, 0]} />
@@ -315,9 +402,13 @@ const Ship: React.FC<{s: ShipP; num: number}> = ({s, num}) => (
     </>)}
     {/* wake (churned foam V astern) + bow foam: streak sheet at the stem, angled sheets at the shoulders */}
     <mesh geometry={plane} material={wakeM} position={[0, 0.03, 6.3]} scale={[2.6, 6.8, 1]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={2} />
-    <mesh geometry={plane} material={foamStreakM} position={[0, 0.028, -3.02]} scale={[1.9, 0.7, 1]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={2} />
-    <mesh geometry={plane} material={foamStreakM} position={[0.66, 0.026, -2.95]} scale={[1.4, 0.5, 1]} rotation={[-Math.PI / 2, 0, -0.55]} renderOrder={2} />
-    <mesh geometry={plane} material={foamStreakM} position={[-0.66, 0.026, -2.95]} scale={[1.4, 0.5, 1]} rotation={[-Math.PI / 2, 0, 0.55]} renderOrder={2} />
+    <mesh geometry={plane} material={foamStreakM} position={[0, 0.028, -3.02]} scale={[2.3, 0.85, 1]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={2} />
+    <mesh geometry={plane} material={foamStreakM} position={[0.66, 0.026, -2.95]} scale={[1.7, 0.6, 1]} rotation={[-Math.PI / 2, 0, -0.55]} renderOrder={2} />
+    <mesh geometry={plane} material={foamStreakM} position={[-0.66, 0.026, -2.95]} scale={[1.7, 0.6, 1]} rotation={[-Math.PI / 2, 0, 0.55]} renderOrder={2} />
+    {/* BOW SPRAY (REALISM, renderOrder 3): droplet fans bursting up-out at both bow
+        shoulders where the hull cuts the water, splayed outward and tipped back */}
+    <mesh geometry={plane} material={sprayM} position={[0.98, 0.52, -2.85]} scale={[1.7, 1.15, 1]} rotation={[-0.12, 0.55, -0.38]} renderOrder={3} />
+    <mesh geometry={plane} material={sprayM} position={[-0.98, 0.52, -2.85]} scale={[1.7, 1.15, 1]} rotation={[-0.12, -0.55, 0.38]} renderOrder={3} />
   </group>
 );
 
@@ -346,6 +437,10 @@ const Jet: React.FC<{j: JetP}> = ({j}) => (
     <M m={nozzleM} g={cyl} p={[0, 0, 2.05]} s={[0.2, 0.25, 0.2]} r={[Math.PI / 2, 0, 0]} sh={false} />
     <M m={burnerM} g={circ} p={[0, 0, 2.19]} s={[0.19, 0.19, 0.19]} sh={false} rc={false} />
     <M m={burnerCoreM} g={circ} p={[0, 0, 2.2]} s={[0.1, 0.1, 0.1]} sh={false} rc={false} />
+    {/* CONTRAIL (REALISM): a thin flat ribbon trailing from the tail (local +z = behind
+        the jet in flight), densest at the tail, fading out ~5 m back — water dressing
+        in the air, outside the prop box by design like the ships' wakes */}
+    <mesh geometry={plane} material={trailM} position={[0, 0.02, 4.8]} scale={[0.85, 5.2, 1]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={1} />
   </group>
 );
 
