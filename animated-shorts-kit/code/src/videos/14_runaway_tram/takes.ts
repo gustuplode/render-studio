@@ -19,8 +19,8 @@
 //
 // TAKE 2 'grip' — arms CU on the hero + the lever prop, az -118 / el 7 / fov 42,
 // push 1.12: the SAME south-west axis pushed in — both hands wrapped on the wooden
-// T-handle (fingers wrapped, thumb locked — the rig's pull grip at the exact grip
-// point), his determined face above the hands, and the tram (nose at x 1.65 by f90)
+// T-handle (the rig's `hold` IK from stage.ts pins both fists onto the bar), his
+// determined face above the hands, and the tram (nose at x 1.65 by f90)
 // looming large behind him, out of focus in the render. A small KICK lands on the
 // cut into the grip (the lever throw).
 import {K, type Take, type Kick, type Whip, type Flash, type Props} from '../../engine/camera/takes_api';
