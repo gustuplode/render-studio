@@ -1,8 +1,1 @@
-{
-  "chunks": 12,
-  "fps": 30,
-  "project": "vs-soldiers",
-  "run": "1",
-  "title": "10 US Soldiers vs 10 Indian Soldiers — Cinematic Demo",
-  "total_frames": 1441
-}
+{"chunks":1,"fps":30,"project":"burrow-proof","run":"1","title":"Burrow Proof Frame","total_frames":1}
