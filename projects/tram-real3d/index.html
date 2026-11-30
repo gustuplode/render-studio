@@ -24,13 +24,16 @@ import * as THREE from 'three';
    +Z: ground height h(z) = -SLOPE*z. The tram rides a slope group
    pitched by THETA so its wheels sit on the rails by construction.
    1080x1920. Two shots: ?shot=a (hook) / ?shot=b (grip close).
-   Framing was verified numerically before dispatch (projection
-   check with this project's own vendor three, warships method):
-   Shot A — tram box 53% of frame width (x 429..1005), y 592..1284;
-   hero head (85,957), hands (191..226, ~1080); crowd woman
-   (173,932), kid (651,1164), old man (874,964).
-   Shot B — hero head (309,898), hands (464..499, ~1063); tram box
-   61% wide looming behind-right (x 674..1331, y 429..1304).
+   COMPOSITION REWORK (after the first render FAILED the parent
+   eye-check): the v1 cameras sat BEHIND the crowd — all backs, the
+   hero invisible, saturation 0.365/0.370 under the 0.45 gate.
+   The cameras now sit DOWN-SLOPE of the hero on his side of the
+   street, looking up-slope past him; the hero moved down-slope to
+   the crossing's edge (z 9.7), the tram closer (front at z 7.7),
+   and the crowd stands up-slope-west of the hero, turned front-side
+   to the cameras, scaled back. Palette deepened throughout.
+   No framing is claimed here — the parent eye-check on the new
+   PNGs decides (projection checks misled three builds already).
    ================================================================ */
 const W = 1080, H = 1920;
 const shot = new URLSearchParams(location.search).get('shot') || 'a';
@@ -152,7 +155,7 @@ slopeG.rotation.x = THETA;
 scene.add(slopeG);
 
 const asphaltTex = canvasTex(512, 512, (g, w, hgt) => {
-  g.fillStyle = '#66605a'; g.fillRect(0, 0, w, hgt);
+  g.fillStyle = '#5f5952'; g.fillRect(0, 0, w, hgt);
   for (let i = 0; i < 9000; i++) { const v = 84 + rnd() * 44; g.fillStyle = `rgba(${v},${v - 4},${v - 10},0.35)`; g.fillRect(rnd() * w, rnd() * hgt, 2.4, 2.4); }
   for (let i = 0; i < 7; i++) { // patches
     const x = rnd() * w * 0.85, y = rnd() * hgt * 0.85, pw = 40 + rnd() * 80, ph = 30 + rnd() * 70;
@@ -175,7 +178,7 @@ const road = new THREE.Mesh(new THREE.PlaneGeometry(11.6, 150), asphaltMat);
 road.rotation.x = -Math.PI / 2; road.position.set(0, 0, -22); road.receiveShadow = true; slopeG.add(road);
 
 const concTex = canvasTex(256, 256, (g, w, hgt) => {
-  g.fillStyle = '#9a958c'; g.fillRect(0, 0, w, hgt);
+  g.fillStyle = '#948d80'; g.fillRect(0, 0, w, hgt);
   for (let i = 0; i < 3800; i++) { const v = 130 + rnd() * 50; g.fillStyle = `rgba(${v},${v - 3},${v - 8},0.3)`; g.fillRect(rnd() * w, rnd() * hgt, 2, 2); }
   g.strokeStyle = 'rgba(70,66,60,0.6)'; g.lineWidth = 3; g.strokeRect(0, 0, w, hgt);
 }, {srgb: true, repeat: [1, 30]});
@@ -265,8 +268,8 @@ function facadeTex(kind, base, litRatio) {
   }, {srgb: true});
 }
 const shopGlassMat = new THREE.MeshPhysicalMaterial({color: 0x36444e, metalness: 0, roughness: 0.06, clearcoat: 1, clearcoatRoughness: 0.05, envMapIntensity: 1.9});
-const corniceMat = new THREE.MeshStandardMaterial({color: 0xd9d0bf, roughness: 0.8, envMapIntensity: 0.4});
-const awningMats = [0xc23b4e, 0x2f6f73, 0xd9822b].map(c => new THREE.MeshStandardMaterial({color: c, roughness: 0.85, envMapIntensity: 0.4, side: THREE.DoubleSide}));
+const corniceMat = new THREE.MeshStandardMaterial({color: 0xc7b299, roughness: 0.8, envMapIntensity: 0.4});
+const awningMats = [0xa31640, 0x1f5f66, 0xc96a1e].map(c => new THREE.MeshStandardMaterial({color: c, roughness: 0.85, envMapIntensity: 0.4, side: THREE.DoubleSide}));
 let awningIdx = 0;
 function building(x, z, w, d, hgt, kind, base, shop) {
   const g = new THREE.Group();
@@ -296,18 +299,18 @@ function building(x, z, w, d, hgt, kind, base, shop) {
   scene.add(g);
   return g;
 }
-building(-10.8, -52, 9, 11, 17, 'brick', '#8a4f36', false);
-building(-11.2, -36, 10, 12, 21, 'stone', '#9c8f7c', false);
-building(-10.6, -19, 9, 10, 13, 'brick', '#96552f', true);
-building(-10.9, -3, 9.5, 11, 18, 'brick', '#7e4a34', true);
-building(-11.0, 13, 10, 11, 14, 'stone', '#a3937d', false);
-building(10.8, -46, 9, 11, 19, 'brick', '#8f5138', false);
-building(11.1, -29, 10, 12, 12.5, 'stone', '#97876f', true);
-building(10.7, -12, 9, 10, 22, 'brick', '#85492f', false);
-building(10.9, 4, 9.5, 11, 15, 'brick', '#9a5a38', true);
-building(11.0, 20, 10, 11, 13, 'stone', '#a08e74', false);
-building(-9.5, -72, 11, 12, 26, 'brick', '#7c4630', false);
-building(9.8, -70, 11, 12, 24, 'stone', '#8f8071', false);
+building(-10.8, -52, 9, 11, 17, 'brick', '#7e3f27', false);
+building(-11.2, -36, 10, 12, 21, 'stone', '#a67c52', false);
+building(-10.6, -19, 9, 10, 13, 'brick', '#8a4526', true);
+building(-10.9, -3, 9.5, 11, 18, 'brick', '#743c26', true);
+building(-11.0, 13, 10, 11, 14, 'stone', '#9c744e', false);
+building(10.8, -46, 9, 11, 19, 'brick', '#82452a', false);
+building(11.1, -29, 10, 12, 12.5, 'stone', '#a87f55', true);
+building(10.7, -12, 9, 10, 22, 'brick', '#7c3e24', false);
+building(10.9, 4, 9.5, 11, 15, 'brick', '#8f4c2a', true);
+building(11.0, 20, 10, 11, 13, 'stone', '#9e7850', false);
+building(-9.5, -72, 11, 12, 26, 'brick', '#703a24', false);
+building(9.8, -70, 11, 12, 24, 'stone', '#96754f', false);
 
 /* lamp posts (world space, vertical) + crates */
 const ironMat = new THREE.MeshStandardMaterial({color: 0x23272b, metalness: 0.85, roughness: 0.46, envMapIntensity: 0.9});
@@ -332,7 +335,7 @@ cyl(0.32, 0.32, 0.85, new THREE.MeshStandardMaterial({color: 0x51606a, metalness
    ================================================================ */
 const tramPaintTex = canvasTex(1024, 512, (g, w, hgt) => {
   const grad = g.createLinearGradient(0, 0, 0, hgt);
-  grad.addColorStop(0, '#a8232a'); grad.addColorStop(0.6, '#9c1f26'); grad.addColorStop(1, '#7e1a20');
+  grad.addColorStop(0, '#9c1a22'); grad.addColorStop(0.6, '#8f171f'); grad.addColorStop(1, '#701218');
   g.fillStyle = grad; g.fillRect(0, 0, w, hgt);
   for (let px = 0; px < w; px += 86) for (let py = 0; py < hgt; py += 128) { // per-panel tone
     const v = (rnd() - 0.5) * 0.07;
@@ -362,7 +365,7 @@ const tramRoughTex = canvasTex(512, 256, (g, w, hgt) => {
 const tramPaintMat = new THREE.MeshPhysicalMaterial({map: tramPaintTex, roughnessMap: tramRoughTex, bumpMap: tramPaintTex, bumpScale: 0.8,
   metalness: 0.18, roughness: 1.0, clearcoat: 1, clearcoatRoughness: 0.14, envMapIntensity: 1.05});
 const creamTex = canvasTex(512, 128, (g, w, hgt) => {
-  g.fillStyle = '#e9dfc8'; g.fillRect(0, 0, w, hgt);
+  g.fillStyle = '#e2d0a8'; g.fillRect(0, 0, w, hgt);
   for (let x = 20; x < w; x += 44) { // grime streaks under each pane
     const gr = g.createLinearGradient(0, hgt * 0.45, 0, hgt);
     gr.addColorStop(0, 'rgba(90,74,52,0.30)'); gr.addColorStop(1, 'rgba(90,74,52,0)');
@@ -421,7 +424,7 @@ function buildTram() {
   return g;
 }
 const tram = buildTram();
-tram.position.set(0.2, 0.155, -1);   // rail-top height inside the slope group
+tram.position.set(0.2, 0.155, 2.2);   // rail-top height inside the slope group; nose (front z 7.7) ~2 m up-slope of the hero — looming
 slopeG.add(tram);
 
 /* ================================================================
@@ -466,7 +469,7 @@ function makeHead(r, skin, opts = {}) {
 const heroG = new THREE.Group();
 {
   const overallMat = new THREE.MeshStandardMaterial({color: 0x2456a8, roughness: 0.72, envMapIntensity: 0.5});
-  const shirtMat = new THREE.MeshStandardMaterial({color: 0xe6dbc2, roughness: 0.8, envMapIntensity: 0.4});
+  const shirtMat = new THREE.MeshStandardMaterial({color: 0xdcc9a3, roughness: 0.8, envMapIntensity: 0.4});
   const bootMat = new THREE.MeshStandardMaterial({color: 0x4a3220, roughness: 0.7, envMapIntensity: 0.4});
   // braced legs: front foot planted toward the stand, back foot dug in
   const hipL = V3(0, 0.98, 0.11), hipR = V3(0, 0.98, -0.11);
@@ -534,10 +537,10 @@ const heroG = new THREE.Group();
     limb(V3(hand.x + 0.045, hand.y - 0.03, hand.z - sgn * 0.055), V3(hand.x - 0.01, hand.y - 0.062, hand.z - sgn * 0.012), 0.019, skinMat, heroG); // thumb under the bar
   }
 }
-heroG.position.set(-1.55, h(7.5), 7.5);
+heroG.position.set(-1.55, h(9.7), 9.7); // down-slope at the crossing's up-slope edge, beside the west rail
 scene.add(heroG);
 
-/* ---------- CROWD: frozen mid-step on the crossing, heads to the tram ---------- */
+/* ---------- CROWD: frozen at the street's west edge up-slope of the hero, turned front-side to the down-slope cameras ---------- */
 function figure(opts) {
   const g = new THREE.Group();
   const s = opts.scale || 1;
@@ -585,31 +588,31 @@ function figure(opts) {
   scene.add(g);
   return g;
 }
-const dressMat = new THREE.MeshStandardMaterial({color: 0xc23b4e, roughness: 0.75, envMapIntensity: 0.45});
+const dressMat = new THREE.MeshStandardMaterial({color: 0xa31640, roughness: 0.75, envMapIntensity: 0.45});
 const hairMat = new THREE.MeshStandardMaterial({color: 0x4a2c17, roughness: 0.8, envMapIntensity: 0.35});
-figure({ // woman: hands flying to her face, mid-step onto the crossing
-  pos: V3(0.75, h(11.2), 11.2), rotY: Math.PI + 0.25, scale: 0.97, dress: dressMat, top: dressMat, hair: hairMat,
-  face: {mouthO: true}, headYaw: -0.2, headPitch: -0.12,
+figure({ // woman: hands flying to her face, frozen at the street's west edge up-slope of the hero, front-side to the cameras
+  pos: V3(-2.45, h(7.3), 7.3), rotY: 0.62, scale: 0.93, dress: dressMat, top: dressMat, hair: hairMat,
+  face: {mouthO: true}, headYaw: -0.1, headPitch: -0.12,
   arms: [
     [V3(0.2, 1.3, 0), V3(0.3, 1.1, 0.28), V3(0.16, 1.42, 0.15)],
     [V3(-0.2, 1.3, 0), V3(-0.3, 1.1, 0.28), V3(-0.16, 1.42, 0.15)],
   ],
 });
-figure({ // old man: stooped, cane, cap, beard, one arm thrown up
-  pos: V3(1.95, h(11.5), 11.5), rotY: Math.PI - 0.3, scale: 1.0, stoop: 0.17,
-  top: new THREE.MeshStandardMaterial({color: 0x5d5148, roughness: 0.85, envMapIntensity: 0.35}),
-  bottom: new THREE.MeshStandardMaterial({color: 0x3d3833, roughness: 0.85, envMapIntensity: 0.35}),
-  skin: skinMat2, cap: 0x6b5a44, beard: true, face: {mouthO: true}, headYaw: 0.25, headPitch: -0.1,
+figure({ // old man: stooped, cane, cap, beard, one arm thrown up — beside the woman, front-side to the cameras
+  pos: V3(-2.05, h(7.95), 7.95), rotY: 0.78, scale: 0.95, stoop: 0.17,
+  top: new THREE.MeshStandardMaterial({color: 0x6b4a33, roughness: 0.85, envMapIntensity: 0.35}),
+  bottom: new THREE.MeshStandardMaterial({color: 0x4a3628, roughness: 0.85, envMapIntensity: 0.35}),
+  skin: skinMat2, cap: 0x6b5a44, beard: true, face: {mouthO: true}, headYaw: 0.15, headPitch: -0.1,
   arms: [
     [V3(0.2, 1.28, 0), V3(0.3, 1.02, 0.26), V3(0.36, 0.76, 0.3)],
     [V3(-0.2, 1.28, 0), V3(-0.26, 1.52, 0.3), V3(-0.22, 1.76, 0.34)],
   ],
   cane: [V3(0.36, 0.76, 0.3), V3(0.44, 0.02, 0.42)],
 });
-figure({ // kid: small, both arms up, frozen mid-step
-  pos: V3(1.35, h(10.2), 10.2), rotY: Math.PI + 0.1, scale: 0.6,
-  top: new THREE.MeshStandardMaterial({color: 0xf2b134, roughness: 0.75, envMapIntensity: 0.45}),
-  bottom: new THREE.MeshStandardMaterial({color: 0x2f6f73, roughness: 0.8, envMapIntensity: 0.4}),
+figure({ // kid: small, both arms up, frozen mid-step — far side of the group, front-side to the cameras
+  pos: V3(-2.95, h(6.7), 6.7), rotY: 0.5, scale: 0.56,
+  top: new THREE.MeshStandardMaterial({color: 0xe89b1c, roughness: 0.75, envMapIntensity: 0.45}),
+  bottom: new THREE.MeshStandardMaterial({color: 0x1f5f66, roughness: 0.8, envMapIntensity: 0.4}),
   face: {mouthO: true}, headPitch: -0.15,
   arms: [
     [V3(0.13, 0.82, 0), V3(0.22, 1.0, 0.18), V3(0.18, 1.2, 0.22)],
@@ -617,13 +620,20 @@ figure({ // kid: small, both arms up, frozen mid-step
   ],
 });
 
-/* ---------------- cameras (projection-verified, see header) ---------------- */
-if (shot === 'b') { // grip close: same axis pushed in — hero large, hands centre, tram looming behind-right
-  camera.position.set(0.8, h(12.5) + 1.45, 12.5);
-  camera.lookAt(-1.8, h(5) + 1.5, 4.5);
-} else {           // shot a (hook): low street level, tram diving in big, hero foreground-left, crowd centre
-  camera.position.set(2.2, h(14) + 1.35, 14);
-  camera.lookAt(-2.4, 2.1, -2);
+/* ---------------- cameras (reworked after the v1 eye-check failure — see header) ----------------
+   Both cameras now sit DOWN-SLOPE of the hero, on his side of the
+   street, looking up-slope past him: hero foreground-left and big,
+   face 3/4 (he faces +X, cameras sit south-east of him), hands on
+   the T-handle centre-left, tram front three-quarter bursting the
+   right edge, crowd mid-frame up-slope-west, faces to camera. */
+if (shot === 'b') { // grip close: hero head+torso left, both hands on the handle centre-left, tram looming behind-right
+  camera.fov = 64; camera.updateProjectionMatrix();
+  camera.position.set(-0.05, h(12.7) + 1.35, 12.7);
+  camera.lookAt(-1.84, 1.04, 4.94);
+} else {           // shot a (hook): low (1.3 m) at the crossing, hero big foreground-left, tram diving in centre-right
+  camera.fov = 65; camera.updateProjectionMatrix();
+  camera.position.set(0.3, h(12.6) + 1.3, 12.6);
+  camera.lookAt(-2.77, 1.45, 3.16);
 }
 
 /* ---------------- render + self-check (saturation gate, logged for the workflow) ---------------- */
