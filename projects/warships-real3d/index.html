@@ -167,44 +167,87 @@ sea.receiveShadow = true;
 scene.add(sea);
 
 /* ---------------- WARSHIP ---------------- */
+/* DETAIL PASS: hull plate grid now shaded per-plate (no flat uniform grey),
+   double rivet rows, heavier rust weep + waterline grime. */
 const hullTex = canvasTex(1024, 256, (g, w, h) => {
   const grad = g.createLinearGradient(0, 0, 0, h);
   grad.addColorStop(0, '#79838e'); grad.addColorStop(0.55, '#66707b'); grad.addColorStop(1, '#59636e');
   g.fillStyle = grad; g.fillRect(0, 0, w, h);
-  // plate seams
-  g.strokeStyle = 'rgba(30,36,42,0.35)'; g.lineWidth = 1.4;
-  for (let x = 0; x < w; x += 64) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke(); }
+  // per-plate tonal variation (plates 64 x 44)
+  for (let px = 0; px < w; px += 64) for (let py = 0; py < h; py += 44) {
+    const v = (rnd() - 0.5) * 0.13;
+    g.fillStyle = v > 0 ? `rgba(255,255,255,${v})` : `rgba(10,14,18,${-v})`;
+    g.fillRect(px, py, 64, 44);
+  }
+  // plate seams (dark line + faint highlight under horizontal seams)
+  g.strokeStyle = 'rgba(24,30,36,0.55)'; g.lineWidth = 2;
+  for (let x = 0; x <= w; x += 64) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke(); }
   for (let y = 22; y < h; y += 44) { g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); }
-  // rivet rows
-  g.fillStyle = 'rgba(35,42,48,0.5)';
-  for (let x = 8; x < w; x += 16) for (const y of [24, 110, 200]) { g.beginPath(); g.arc(x, y, 1.6, 0, 7); g.fill(); }
-  // rust weep streaks
-  for (let i = 0; i < 42; i++) {
-    const x = rnd() * w, y0 = 20 + rnd() * 60, len = 26 + rnd() * 90;
+  g.strokeStyle = 'rgba(210,220,228,0.16)'; g.lineWidth = 1;
+  for (let y = 24; y < h; y += 44) { g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); }
+  // rivet rows (denser: along every seam row + mid rows)
+  g.fillStyle = 'rgba(32,39,45,0.55)';
+  for (let x = 8; x < w; x += 16) for (const y of [24, 66, 110, 154, 198, 232]) { g.beginPath(); g.arc(x, y, 1.7, 0, 7); g.fill(); }
+  for (let y = 10; y < h; y += 12) for (const x of [58, 122, 250, 506, 762]) { g.beginPath(); g.arc(x, y, 1.5, 0, 7); g.fill(); }
+  // rust weep streaks under fittings/seams
+  for (let i = 0; i < 64; i++) {
+    const x = rnd() * w, y0 = 16 + rnd() * 70, len = 30 + rnd() * 110;
     const gr = g.createLinearGradient(0, y0, 0, y0 + len);
-    gr.addColorStop(0, 'rgba(122,72,40,0.34)'); gr.addColorStop(1, 'rgba(122,72,40,0)');
-    g.fillStyle = gr; g.fillRect(x, y0, 2 + rnd() * 4, len);
+    gr.addColorStop(0, 'rgba(122,72,40,0.40)'); gr.addColorStop(1, 'rgba(122,72,40,0)');
+    g.fillStyle = gr; g.fillRect(x, y0, 2 + rnd() * 4.5, len);
   }
   // boot-top (dark) + red waterline bands — v≈0.25 port / v≈0.75 stbd waterline crossings
   for (const [a, b] of [[0.185, 0.235], [0.765, 0.815]]) { g.fillStyle = '#20262b'; g.fillRect(0, a * h, w, (b - a) * h); }
   for (const [a, b] of [[0.235, 0.285], [0.715, 0.765]]) { g.fillStyle = '#8e2f24'; g.fillRect(0, a * h, w, (b - a) * h); }
-  for (const [a, b] of [[0.285, 1.0], [0.0, 0.185]]) { g.fillStyle = 'rgba(70,40,30,0.30)'; g.fillRect(0, a * h, w, (b - a) * h); } // below-water grime
+  for (const [a, b] of [[0.285, 1.0], [0.0, 0.185]]) { g.fillStyle = 'rgba(62,36,26,0.38)'; g.fillRect(0, a * h, w, (b - a) * h); } // below-water grime
+  // waterline scum line
+  for (const y of [0.228 * h, 0.758 * h]) { g.fillStyle = 'rgba(46,66,44,0.5)'; g.fillRect(0, y, w, 3); }
 }, {srgb: true});
+/* roughness field follows the SAME plate grid: panels catch light differently,
+   seams/rust rougher, polished strake smoother. */
 const hullRough = canvasTex(512, 128, (g, w, h) => {
   g.fillStyle = '#7d7d7d'; g.fillRect(0, 0, w, h);
+  for (let px = 0; px < w; px += 32) for (let py = 0; py < h; py += 22) {
+    const v = 96 + (rnd() * 70) | 0;
+    g.fillStyle = `rgba(${v},${v},${v},0.55)`; g.fillRect(px, py, 32, 22);
+  }
+  g.strokeStyle = 'rgba(225,225,225,0.5)'; g.lineWidth = 1.4;
+  for (let x = 0; x <= w; x += 32) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke(); }
+  for (let y = 11; y < h; y += 22) { g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); }
   for (let i = 0; i < 2600; i++) { g.fillStyle = `rgba(${90 + rnd() * 90 | 0},${90 + rnd() * 90 | 0},${90 + rnd() * 90 | 0},0.25)`; g.fillRect(rnd() * w, rnd() * h, 3 + rnd() * 9, 2 + rnd() * 5); }
-  for (let i = 0; i < 26; i++) { g.fillStyle = 'rgba(215,215,215,0.30)'; g.fillRect(rnd() * w, rnd() * h * 0.4, 2.5, 20 + rnd() * 60); } // rust = rougher
+  for (let i = 0; i < 40; i++) { g.fillStyle = 'rgba(228,228,228,0.4)'; g.fillRect(rnd() * w, rnd() * h * 0.45, 2.5, 18 + rnd() * 55); } // rust = rougher
 });
+/* superstructure window band: framed panes, some lit */
+const winTex = canvasTex(512, 64, (g, w, h) => {
+  g.fillStyle = '#161f29'; g.fillRect(0, 0, w, h);
+  for (let x = 0; x < w; x += 32) {
+    const r = rnd();
+    g.fillStyle = r > 0.82 ? '#ffd9a0' : r > 0.3 ? '#9dbfd6' : '#33475a';
+    g.fillRect(x + 5, 13, 22, 38);
+    g.fillStyle = 'rgba(255,255,255,0.20)'; g.fillRect(x + 5, 13, 22, 9);
+  }
+  g.fillStyle = '#cfd6da'; g.fillRect(0, 0, w, 5); g.fillRect(0, h - 5, w, 5);
+  for (let x = 0; x <= w; x += 32) g.fillRect(x, 0, 3, h);
+}, {srgb: true, repeat: [2, 1]});
+/* stern ensign (generic naval jack, canvas-drawn) */
+const flagTex = canvasTex(128, 96, (g, w, h) => {
+  g.fillStyle = '#1d3f7e'; g.fillRect(0, 0, w, h);
+  g.fillStyle = '#e8ecf0'; g.fillRect(w / 2 - 13, 0, 26, h); g.fillRect(0, h / 2 - 13, w, 26);
+  g.fillStyle = '#b3312a'; g.fillRect(w / 2 - 7, 0, 14, h); g.fillRect(0, h / 2 - 7, w, 14);
+}, {srgb: true});
 const MAT = {
   hull: new THREE.MeshStandardMaterial({map: hullTex, roughnessMap: hullRough, color: 0xffffff, metalness: 0.55, roughness: 1.0, envMapIntensity: 1.0}),
   deck: new THREE.MeshStandardMaterial({color: 0x4d565f, metalness: 0.4, roughness: 0.72, envMapIntensity: 0.7}),
   sup: new THREE.MeshStandardMaterial({color: 0x767f89, metalness: 0.45, roughness: 0.52, envMapIntensity: 0.9}),
   supDark: new THREE.MeshStandardMaterial({color: 0x59626b, metalness: 0.5, roughness: 0.55, envMapIntensity: 0.8}),
   glass: new THREE.MeshPhysicalMaterial({color: 0x101e2c, metalness: 0, roughness: 0.06, clearcoat: 1, clearcoatRoughness: 0.08, envMapIntensity: 2.2}),
+  win: new THREE.MeshStandardMaterial({map: winTex, metalness: 0.35, roughness: 0.35, envMapIntensity: 1.1}),
   gun: new THREE.MeshStandardMaterial({color: 0x394046, metalness: 0.85, roughness: 0.38, envMapIntensity: 1.0}),
   black: new THREE.MeshStandardMaterial({color: 0x1d2124, metalness: 0.6, roughness: 0.5}),
   orange: new THREE.MeshStandardMaterial({color: 0xc8541e, metalness: 0.1, roughness: 0.55, envMapIntensity: 0.7}),
   white: new THREE.MeshStandardMaterial({color: 0xd8dde1, metalness: 0.2, roughness: 0.5}),
+  crate: new THREE.MeshStandardMaterial({color: 0x7a4a2e, metalness: 0.05, roughness: 0.85, envMapIntensity: 0.5}),
+  flag: new THREE.MeshStandardMaterial({map: flagTex, side: THREE.DoubleSide, metalness: 0, roughness: 0.9, envMapIntensity: 0.4}),
 };
 
 // hull loft: stations stern->bow, ring port-deck -> keel -> stbd-deck (deck closed separately)
@@ -249,6 +292,24 @@ function deckGeometry() {
 }
 const box = (w, h, d, m, x, y, z, parent) => { const q = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); q.position.set(x, y, z); q.castShadow = true; q.receiveShadow = true; parent.add(q); return q; };
 const cyl = (rt, rb, h, m, x, y, z, parent, seg = 18) => { const q = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, seg), m); q.position.set(x, y, z); q.castShadow = true; q.receiveShadow = true; parent.add(q); return q; };
+/* thin tube between two points (anchor chain, stays) */
+const tube = (a, b, r, m, parent) => {
+  const d = new THREE.Vector3().subVectors(b, a), len = d.length();
+  const q = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 8), m);
+  q.position.copy(a).addScaledVector(d, 0.5);
+  q.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize());
+  q.castShadow = true; parent.add(q); return q;
+};
+/* railing: top + mid rails around a deck rectangle (baseY = deck surface) */
+function railing(parent, cx, cz, w, d, baseY) {
+  for (const ry of [baseY + 1.05, baseY + 0.55]) {
+    box(w, 0.07, 0.07, MAT.gun, cx, ry, cz - d / 2, parent);
+    box(w, 0.07, 0.07, MAT.gun, cx, ry, cz + d / 2, parent);
+    box(0.07, 0.07, d, MAT.gun, cx - w / 2, ry, cz, parent);
+    box(0.07, 0.07, d, MAT.gun, cx + w / 2, ry, cz, parent);
+  }
+  for (const px of [-w / 2, 0, w / 2]) for (const pz of [-d / 2, d / 2]) box(0.06, 1.05, 0.06, MAT.gun, cx + px, baseY + 0.52, cz + pz, parent);
+}
 
 function turret(parent, x, z, flip) {
   const g = new THREE.Group(); g.position.set(x, 8.1, z); if (flip) g.rotation.y = Math.PI;
@@ -257,7 +318,15 @@ function turret(parent, x, z, flip) {
   for (const bx of [-0.95, 0.95]) {
     const b = cyl(0.26, 0.32, 10.5, MAT.gun, bx, 2.6, 5.2, g, 10);
     b.rotation.x = -Math.PI / 2 + 0.42; // barrels raised toward the jets
+    // muzzle rings near the forward tip (barrel axis dir (0,-0.408,0.913) from centre)
+    for (const [t, rr] of [[4.55, 0.38], [3.85, 0.35]]) {
+      const mr = cyl(rr, rr, 0.95, MAT.gun, bx, 2.6 - 0.408 * t, 5.2 + 0.913 * t, g, 10);
+      mr.rotation.x = -Math.PI / 2 + 0.42;
+    }
   }
+  box(2.6, 1.4, 1.1, MAT.supDark, 0, 4.2, 0.3, g);            // mantlet over the barrel bases
+  const rf = cyl(0.22, 0.22, 3.4, MAT.gun, 0, 3.05, -0.3, g, 10); rf.rotation.z = Math.PI / 2; // rangefinder bar
+  for (const sx of [-1, 1]) { const cap = new THREE.Mesh(new THREE.SphereGeometry(0.32, 10, 8), MAT.gun); cap.position.set(sx * 1.7, 3.05, -0.3); cap.castShadow = true; g.add(cap); }
   parent.add(g);
 }
 function buildWarship(num) {
@@ -270,30 +339,97 @@ function buildWarship(num) {
   box(9.5, 3.2, 12, MAT.sup, 0, 15.0, -6, g);
   box(10.2, 1.5, 12.6, MAT.glass, 0, 15.5, -6, g);           // bridge glass band
   box(7, 2.4, 8, MAT.supDark, 0, 17.8, -6, g);
+  // window rows on the two lower superstructure levels (framed panes, some lit)
+  box(13.25, 0.95, 30.25, MAT.win, 0, 9.7, -4, g);
+  box(11.25, 0.95, 20.25, MAT.win, 0, 12.7, -5, g);
   // fore + aft decks structures
   box(10, 1.6, 14, MAT.supDark, 0, 7.9, 26, g);
   box(10, 1.6, 12, MAT.supDark, 0, 7.9, -34, g);
   // funnel + cap
   const fun = cyl(2.5, 3.1, 7.5, MAT.sup, 0, 15.5, -20, g); fun.scale.z = 1.5;
   cyl(2.55, 2.55, 1.1, MAT.black, 0, 19.2, -20, g).scale.z = 1.5;
-  // masts + radar
+  // masts + radar + extra yardarms
   cyl(0.32, 0.5, 17, MAT.gun, 0, 24, 2, g, 10);
   box(6.5, 0.35, 0.35, MAT.gun, 0, 29, 2, g);
+  box(5.0, 0.3, 0.3, MAT.gun, 0, 26.5, 2, g);
+  box(4.0, 0.28, 0.28, MAT.gun, 0, 23.5, 2, g);
   box(5.2, 0.5, 1.1, MAT.white, 0, 32.6, 2, g);               // radar bar
   cyl(0.22, 0.36, 11, MAT.gun, 0, 20, -38, g, 10);
   box(3.6, 0.4, 0.9, MAT.white, 0, 24.6, -38, g);
+  box(2.8, 0.26, 0.26, MAT.gun, 0, 22.2, -38, g);
+  // antenna wires: main mast -> bow, main -> aft mast, aft mast -> stern
+  {
+    const pts = [
+      0, 32.9, 2, 0, 10.6, 59.5,
+      0, 32.9, 2, 0, 25.2, -38,
+      0, 25.2, -38, 0, 9.2, -59.5,
+      0, 29.2, 2, 3.1, 8.6, 34,
+    ];
+    const wg = new THREE.BufferGeometry();
+    wg.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+    g.add(new THREE.LineSegments(wg, new THREE.LineBasicMaterial({color: 0x1a1d20, transparent: true, opacity: 0.55})));
+  }
   // turrets fore/aft, barrels up at the jets
   turret(g, 0, 40, false); turret(g, 0, -47, true);
-  // lifeboats
+  // railings: fore + aft structure tops, bridge deck, main deck roof edge
+  railing(g, 0, 26, 10.4, 14.4, 8.7);
+  railing(g, 0, -34, 10.4, 12.4, 8.7);
+  railing(g, 0, -6, 9.9, 12.9, 16.6);
+  railing(g, 0, -4, 13.4, 30.4, 10.6);
+  // deck hatches
+  box(3.2, 0.5, 4.2, MAT.supDark, -2.5, 8.75, 48, g);
+  box(3.0, 0.5, 3.8, MAT.supDark, 2.8, 8.45, 44, g);
+  box(3.4, 0.5, 4.4, MAT.supDark, 0, 7.45, -52, g);
+  // mushroom vents on the aft structure
+  for (const sx of [-1, 1]) {
+    cyl(0.26, 0.26, 1.6, MAT.sup, sx * 3.4, 9.5, -30, g, 10);
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.58, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), MAT.sup);
+    cap.position.set(sx * 3.4, 10.3, -30); cap.castShadow = true; g.add(cap);
+  }
+  // lifeboats + davit posts/crossbars
   for (const sx of [-1, 1]) for (const lz of [-12, -1]) {
     const boat = new THREE.Mesh(new THREE.CapsuleGeometry(1.05, 4.4, 4, 10), MAT.orange);
     boat.rotation.x = Math.PI / 2; boat.position.set(sx * 7.3, 11.6, lz); boat.castShadow = true; g.add(boat);
+    box(0.16, 1.7, 0.16, MAT.gun, sx * 7.3, 12.35, lz - 2.7, g);
+    box(0.16, 1.7, 0.16, MAT.gun, sx * 7.3, 12.35, lz + 2.7, g);
+    box(0.14, 0.14, 5.6, MAT.gun, sx * 7.3, 13.15, lz, g);
   }
-  // hull number near bow (both sides)
-  const numTex = canvasTex(128, 128, (gr) => { gr.clearRect(0, 0, 128, 128); gr.fillStyle = 'rgba(235,240,244,0.92)'; gr.font = 'bold 84px Arial'; gr.textAlign = 'center'; gr.fillText(num, 64, 92); }, {srgb: true});
+  // bow gear: windlass, hawse pipes, stowed spare anchor + chain runs
+  box(2.6, 1.0, 1.8, MAT.supDark, 0, 9.3, 50, g);
+  const wl = cyl(0.5, 0.5, 2.2, MAT.gun, 0, 9.9, 50, g, 12); wl.rotation.z = Math.PI / 2;
   for (const sx of [-1, 1]) {
-    const plate = new THREE.Mesh(new THREE.PlaneGeometry(5.4, 5.4), new THREE.MeshStandardMaterial({map: numTex, transparent: true, roughness: 0.5, metalness: 0.3, polygonOffset: true, polygonOffsetFactor: -1}));
-    plate.position.set(sx * 6.35, 4.4, 44); plate.rotation.y = sx * (Math.PI / 2 - 0.42); g.add(plate);
+    const hw = cyl(0.32, 0.32, 0.7, MAT.black, sx * 1.5, 9.6, 54.5, g, 12); hw.rotation.x = 0.5;
+    tube(new THREE.Vector3(sx * 1.2, 9.9, 51), new THREE.Vector3(sx * 1.5, 9.8, 54.3), 0.09, MAT.black, g);
+  }
+  {
+    const shank = box(0.24, 0.24, 3.0, MAT.gun, 2.6, 8.95, 52, g); shank.rotation.y = 0.3;
+    for (const fs of [-1, 1]) { const fl = box(1.0, 0.24, 0.3, MAT.gun, 2.6 + fs * 0.4, 8.95, 50.8, g); fl.rotation.y = fs * 0.6; }
+  }
+  // mooring bollards (pairs + cap bar) along the deck edges
+  for (const [bx, bz, by] of [[7.6, 20, 7.6], [-7.6, 20, 7.6], [8.2, -8, 7.35], [-8.2, -8, 7.35], [7.6, -44, 7.5], [-7.6, -44, 7.5]]) {
+    cyl(0.17, 0.17, 0.75, MAT.black, bx, by, bz - 0.35, g, 10);
+    cyl(0.17, 0.17, 0.75, MAT.black, bx, by, bz + 0.35, g, 10);
+    box(0.5, 0.12, 1.1, MAT.black, bx, by + 0.42, bz, g);
+  }
+  // deck crates on the aft structure
+  box(2.2, 2.2, 2.2, MAT.crate, -2.6, 9.8, -36, g);
+  box(1.6, 1.6, 1.6, MAT.supDark, 0.7, 9.5, -37.5, g);
+  box(1.8, 1.8, 1.8, MAT.deck, 2.9, 9.6, -33, g);
+  // stern ensign on a staff, streaming aft (wavy plane)
+  cyl(0.07, 0.09, 4.6, MAT.gun, 0, 9.6, -59.3, g, 8);
+  {
+    const fg = new THREE.PlaneGeometry(3.4, 2.1, 6, 2);
+    const fp = fg.attributes.position;
+    for (let i = 0; i < fp.count; i++) { const x = fp.getX(i); fp.setZ(i, Math.sin((x + 1.7) / 3.4 * Math.PI) * 0.16); }
+    fg.translate(1.7, 0, 0); fg.computeVertexNormals();
+    const flag = new THREE.Mesh(fg, MAT.flag);
+    flag.position.set(0, 10.9, -59.3); flag.rotation.y = Math.PI / 2 + 0.2; flag.castShadow = true; g.add(flag);
+  }
+  // hull number BIG near bow (both sides)
+  const numTex = canvasTex(128, 128, (gr) => { gr.clearRect(0, 0, 128, 128); gr.fillStyle = 'rgba(235,240,244,0.94)'; gr.font = 'bold 92px Arial'; gr.textAlign = 'center'; gr.fillText(num, 64, 96); }, {srgb: true});
+  for (const sx of [-1, 1]) {
+    const plate = new THREE.Mesh(new THREE.PlaneGeometry(8.6, 8.6), new THREE.MeshStandardMaterial({map: numTex, transparent: true, roughness: 0.5, metalness: 0.3, polygonOffset: true, polygonOffsetFactor: -1}));
+    plate.position.set(sx * 7.05, 4.6, 43); plate.rotation.y = sx * (Math.PI / 2 - 0.42); g.add(plate);
   }
   // bow foam + wake (children of the ship group: they inherit heading/scale)
   const foamTex = canvasTex(256, 256, (gr) => {
@@ -318,19 +454,58 @@ function buildWarship(num) {
 }
 
 /* ---------------- FIGHTER JET ---------------- */
+/* DETAIL PASS: stronger panel grid + rivets, framed canopy, markings, missiles, nozzle petals. */
 const jetTex = canvasTex(512, 512, (g, w, h) => {
   const grad = g.createLinearGradient(0, 0, 0, h);
   grad.addColorStop(0, '#a7b0b8'); grad.addColorStop(1, '#8d979f');
   g.fillStyle = grad; g.fillRect(0, 0, w, h);
-  g.strokeStyle = 'rgba(40,48,54,0.4)'; g.lineWidth = 1.6;
-  for (let x = 0; x < w; x += 42) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke(); }
-  for (let y = 0; y < h; y += 64) { g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); }
+  // tonal panel patches
+  for (let px = 0; px < w; px += 42) for (let py = 0; py < h; py += 64) {
+    const v = (rnd() - 0.5) * 0.10;
+    g.fillStyle = v > 0 ? `rgba(255,255,255,${v})` : `rgba(12,16,20,${-v})`;
+    g.fillRect(px, py, 42, 64);
+  }
+  g.strokeStyle = 'rgba(34,42,48,0.62)'; g.lineWidth = 2.2;
+  for (let x = 0; x <= w; x += 42) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke(); }
+  for (let y = 0; y <= h; y += 64) { g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); }
+  // rivet dots along the panel lines
+  g.fillStyle = 'rgba(38,46,52,0.55)';
+  for (let x = 0; x <= w; x += 42) for (let y = 6; y < h; y += 13) { g.beginPath(); g.arc(x + 3, y, 1.3, 0, 7); g.fill(); }
+  for (let y = 0; y <= h; y += 64) for (let x = 6; x < w; x += 13) { g.beginPath(); g.arc(x, y + 3, 1.3, 0, 7); g.fill(); }
   for (let i = 0; i < 300; i++) { g.fillStyle = 'rgba(45,52,58,0.35)'; g.fillRect(rnd() * w, rnd() * h, 2, 2); }
+  g.fillStyle = 'rgba(52,60,66,0.55)'; g.fillRect(0, h * 0.44, w, 7); // spine stripe
   g.fillStyle = 'rgba(70,80,88,0.5)'; g.fillRect(0, h * 0.86, w, h * 0.14); // tail band
 }, {srgb: true});
 const jetMat = new THREE.MeshStandardMaterial({map: jetTex, metalness: 0.75, roughness: 0.34, envMapIntensity: 1.15, side: THREE.DoubleSide});
 const jetDark = new THREE.MeshStandardMaterial({color: 0x3a4249, metalness: 0.8, roughness: 0.4});
-function buildJet() {
+const jetBlack = new THREE.MeshStandardMaterial({color: 0x14181c, metalness: 0.4, roughness: 0.6});
+const missileMat = new THREE.MeshStandardMaterial({color: 0xc9ced2, metalness: 0.3, roughness: 0.4, envMapIntensity: 0.9});
+/* canopy: tinted glass with painted frame lines (light map x dark frames) */
+const canopyTex = canvasTex(256, 128, (g, w, h) => {
+  g.fillStyle = '#d7dee2'; g.fillRect(0, 0, w, h);
+  const gr = g.createLinearGradient(0, 0, 0, h);
+  gr.addColorStop(0, 'rgba(255,255,255,0.35)'); gr.addColorStop(1, 'rgba(120,140,155,0.25)');
+  g.fillStyle = gr; g.fillRect(0, 0, w, h);
+  g.fillStyle = '#22282c';
+  g.fillRect(0, h / 2 - 5, w, 10);                    // longitudinal frame
+  g.fillRect(w * 0.24, 0, 9, h); g.fillRect(w * 0.68, 0, 9, h); // cross frames
+  g.fillRect(0, 0, w, 7); g.fillRect(0, h - 7, w, 7); // sill lines
+}, {srgb: true});
+const canopyMat = new THREE.MeshPhysicalMaterial({map: canopyTex, color: 0x8fa9ba, metalness: 0, roughness: 0.05, clearcoat: 1, clearcoatRoughness: 0.06, envMapIntensity: 2.4});
+/* burner nozzle petal stripes */
+const petalTex = canvasTex(128, 64, (g, w, h) => {
+  for (let x = 0; x < w; x += 10) { g.fillStyle = (x / 10) % 2 ? '#2b3034' : '#454c52'; g.fillRect(x, 0, 10, h); }
+  g.fillStyle = 'rgba(12,12,12,0.6)'; g.fillRect(0, 0, w, 6); g.fillRect(0, h - 6, w, 6);
+}, {srgb: true});
+const petalMat = new THREE.MeshStandardMaterial({map: petalTex, metalness: 0.85, roughness: 0.42, side: THREE.DoubleSide, envMapIntensity: 1.0});
+/* roundel insignia (generic concentric) */
+const roundelTex = canvasTex(128, 128, (g) => {
+  g.clearRect(0, 0, 128, 128);
+  const disc = (r, col) => { g.fillStyle = col; g.beginPath(); g.arc(64, 64, r, 0, 7); g.fill(); };
+  disc(58, '#274b8f'); disc(40, '#e8ecf0'); disc(22, '#c03a30');
+}, {srgb: true});
+const roundelMat = new THREE.MeshStandardMaterial({map: roundelTex, transparent: true, roughness: 0.45, metalness: 0.3, polygonOffset: true, polygonOffsetFactor: -1});
+function buildJet(code) {
   const g = new THREE.Group();
   // lathe fuselage, tail at y=0 -> nose at y=17, then rotate so nose = +Z
   const prof = [[0.78, 0], [0.95, 1.5], [1.05, 4], [1.2, 7], [1.26, 9.5], [1.18, 12], [1.0, 14.2], [0.62, 15.8], [0.16, 16.8], [0.01, 17.4]]
@@ -346,6 +521,20 @@ function buildJet() {
     const wgeo = wingGeo.clone(); if (sx < 0) wgeo.scale(-1, 1, 1);
     const wm = new THREE.Mesh(wgeo, jetMat); wm.position.set(sx * 0.7, -0.25, 7.6); wm.castShadow = true; g.add(wm);
     const stab = new THREE.Mesh(wgeo, jetMat); stab.scale.setScalar(0.52); stab.position.set(sx * 0.55, 0.1, 1.6); g.add(stab);
+    // roundel on the wing top
+    const rd = new THREE.Mesh(new THREE.PlaneGeometry(2.3, 2.3), roundelMat);
+    rd.rotation.x = -Math.PI / 2; rd.position.set(sx * 3.5, -0.05, 10.2); g.add(rd);
+    // roundel on the fuselage side
+    const rf = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 1.7), roundelMat);
+    rf.rotation.y = sx * Math.PI / 2; rf.position.set(sx * 1.14, 0.1, 5.0); g.add(rf);
+    // missiles on rails under the wing
+    for (const [mx, mz] of [[3.3, 10.0], [4.9, 10.8]]) {
+      box(0.12, 0.12, 2.9, jetDark, sx * mx, -0.40, mz, g);
+      const mb = cyl(0.15, 0.15, 2.7, missileMat, sx * mx, -0.66, mz, g, 10); mb.rotation.x = Math.PI / 2;
+      const tip = cyl(0.001, 0.15, 0.6, missileMat, sx * mx, -0.66, mz + 1.65, g, 10); tip.rotation.x = Math.PI / 2;
+      box(0.55, 0.05, 0.45, jetDark, sx * mx, -0.66, mz - 1.05, g);
+      box(0.05, 0.55, 0.45, jetDark, sx * mx, -0.66, mz - 1.05, g);
+    }
   }
   // vertical fin
   const finShape = new THREE.Shape();
@@ -353,21 +542,32 @@ function buildJet() {
   const finGeo = new THREE.ExtrudeGeometry(finShape, {depth: 0.14, bevelEnabled: false});
   finGeo.rotateY(Math.PI / 2); // shape plane -> YZ (vertical fin along the fuselage)
   const fin = new THREE.Mesh(finGeo, jetMat); fin.position.set(-0.07, 0.7, 3.4); fin.castShadow = true; g.add(fin);
-  // canopy glass
-  const can = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), MAT.glass);
+  // tail code on both fin sides
+  const codeTex = canvasTex(128, 128, (gr) => { gr.clearRect(0, 0, 128, 128); gr.fillStyle = 'rgba(232,238,242,0.95)'; gr.font = 'bold 68px Arial'; gr.textAlign = 'center'; gr.fillText(code, 64, 88); }, {srgb: true});
+  for (const sx of [-1, 1]) {
+    const cd = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 1.7), new THREE.MeshStandardMaterial({map: codeTex, transparent: true, roughness: 0.45, metalness: 0.3, polygonOffset: true, polygonOffsetFactor: -1}));
+    cd.rotation.y = sx * Math.PI / 2; cd.position.set(sx * 0.10, 2.3, 5.0); g.add(cd);
+  }
+  // canopy glass (framed)
+  const can = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), canopyMat);
   can.scale.set(0.82, 0.55, 1.9); can.position.set(0, 0.95, 11.6); g.add(can);
-  // intakes
-  for (const sx of [-1, 1]) box(1.0, 0.9, 4.6, jetDark, sx * 1.15, -0.55, 6.4, g);
-  // burner: emissive disc + glow sprite
-  const burn = new THREE.Mesh(new THREE.CircleGeometry(0.62, 18), new THREE.MeshBasicMaterial({color: 0xffa63e}));
-  burn.position.set(0, 0, -0.06); burn.rotation.y = Math.PI; g.add(burn);
+  // intakes + dark lips
+  for (const sx of [-1, 1]) {
+    box(1.0, 0.9, 4.6, jetDark, sx * 1.15, -0.55, 6.4, g);
+    box(1.18, 1.06, 0.55, jetBlack, sx * 1.15, -0.55, 8.62, g);
+  }
+  // burner nozzle with petal texture, emissive disc inside + glow sprite
+  const noz = new THREE.Mesh(new THREE.CylinderGeometry(0.72, 0.55, 1.15, 14, 1, true), petalMat);
+  noz.geometry.rotateX(Math.PI / 2); noz.position.set(0, 0, -0.45); g.add(noz);
+  const burn = new THREE.Mesh(new THREE.CircleGeometry(0.5, 18), new THREE.MeshBasicMaterial({color: 0xffa63e}));
+  burn.position.set(0, 0, -0.98); burn.rotation.y = Math.PI; g.add(burn);
   const glowTex = canvasTex(128, 128, (gr) => { const rg = gr.createRadialGradient(64, 64, 2, 64, 64, 62); rg.addColorStop(0, 'rgba(255,170,60,0.85)'); rg.addColorStop(0.4, 'rgba(255,120,30,0.35)'); rg.addColorStop(1, 'rgba(255,100,20,0)'); gr.fillStyle = rg; gr.fillRect(0, 0, 128, 128); });
   const glow = new THREE.Sprite(new THREE.SpriteMaterial({map: glowTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending}));
-  glow.scale.set(4.2, 4.2, 1); glow.position.set(0, 0, -0.7); g.add(glow);
-  // contrail ribbon: fades + widens astern, slight sink
+  glow.scale.set(4.2, 4.2, 1); glow.position.set(0, 0, -1.5); g.add(glow);
+  // contrail ribbon: thinner + subtler this round, fades + widens astern, slight sink
   const seg = 9, cpos = [], cuv = [], cidx = [];
   for (let i = 0; i <= seg; i++) {
-    const t = i / seg, back = t * 105, wide = 0.5 + t * 6.5, sink = -t * t * 7;
+    const t = i / seg, back = t * 72, wide = 0.4 + t * 4.2, sink = -t * t * 5;
     cpos.push(-wide, sink, -back, wide, sink, -back); cuv.push(0, t, 1, t);
     if (i < seg) { const a = i * 2; cidx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
   }
@@ -379,7 +579,7 @@ function buildJet() {
     const img = gr.createImageData(w, h);
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
       const u = x / w, v = y / h, edge = Math.sin(u * Math.PI);
-      const a = Math.pow(edge, 1.6) * Math.pow(1 - v, 1.5) * 0.5;
+      const a = Math.pow(edge, 1.6) * Math.pow(1 - v, 1.5) * 0.30;
       const i = (y * w + x) * 4; img.data[i] = img.data[i + 1] = img.data[i + 2] = 255; img.data[i + 3] = a * 255;
     }
     gr.putImageData(img, 0, 0);
@@ -390,11 +590,14 @@ function buildJet() {
 }
 
 /* ---------------- FLEET + JETS: hero composition, depth layering ---------------- */
+/* COMPOSITION FIX (this round): hero FULLY in frame at 66% width (shot A,
+   projection-verified), fleet depth compressed (z +32..-190), jets brought
+   down + close (near-V wingspans 120-145 px in shot A). */
 const SHIP_PLAN = [ // [x, z, yawDeg, scale, number] — hero first, rest layered in depth, NOT a row
-  [-30, 40, -18, 1.12, '07'], [55, -25, -8, 1.02, '03'], [-95, -10, 6, 1.0, '11'],
-  [110, -70, 10, 0.98, '05'], [-150, -80, -4, 0.95, '09'], [-45, -110, 8, 1.0, '02'],
-  [30, -140, -10, 0.97, '08'], [100, -165, 4, 0.94, '04'], [-100, -185, -6, 0.92, '10'],
-  [-5, -215, 2, 1.05, '01'],
+  [5, 32, -30, 1.12, '07'], [55, -35, -12, 1.03, '03'], [-80, -35, 5, 1.0, '11'],
+  [60, -80, 10, 0.98, '05'], [-45, -85, -8, 1.0, '09'], [15, -120, 8, 1.02, '02'],
+  [-78, -128, -4, 0.95, '08'], [62, -160, -12, 0.97, '04'], [-62, -160, 4, 0.95, '10'],
+  [-25, -190, 0, 1.05, '01'],
 ];
 const heroShip = buildWarship(SHIP_PLAN[0][4]);
 for (let i = 0; i < SHIP_PLAN.length; i++) {
@@ -407,28 +610,29 @@ for (let i = 0; i < SHIP_PLAN.length; i++) {
   scene.add(ship);
 }
 const JET_DIVE = new THREE.Vector3(0.10, -0.34, 1).normalize();
+let jetIdx = 0;
 function placeJet(x, y, z, s) {
-  const j = buildJet();
+  const j = buildJet(String(++jetIdx).padStart(2, '0'));
   j.position.set(x, y, z);
   j.lookAt(x + JET_DIVE.x * 100, y + JET_DIVE.y * 100, z + JET_DIVE.z * 100);
   j.scale.setScalar(s);
   scene.add(j);
 }
-// near V (apex low-centre, arms rising outward-back) + far V (higher, offset)
-placeJet(0, 205, -195, 1.05);
-placeJet(-40, 224, -232, 1.0); placeJet(40, 226, -236, 1.0);
-placeJet(-80, 243, -269, 0.97); placeJet(80, 247, -275, 0.97);
-placeJet(-30, 282, -330, 1.1);
-placeJet(-72, 301, -367, 1.05); placeJet(12, 303, -371, 1.05);
-placeJet(-114, 320, -404, 1.0); placeJet(54, 324, -410, 1.0);
+// near V (apex low + CLOSE, arms rising outward-back) + far V (higher, offset)
+placeJet(0, 82, 130, 1.15);
+placeJet(-28, 99, 108, 1.15); placeJet(42, 102, 100, 1.1);
+placeJet(-40, 105, 110, 1.2); placeJet(54, 114, 90, 1.08);
+placeJet(-15, 150, -30, 1.15);
+placeJet(-70, 168, -68, 1.1); placeJet(40, 170, -72, 1.1);
+placeJet(-100, 186, -106, 1.05); placeJet(74, 190, -114, 1.05);
 
 /* ---------------- camera: LOW near the water, hero bow three-quarter ---------------- */
-if (shot === 'b') { // alternate: very low off the hero's port bow
-  camera.position.set(-108, 3.4, 128);
-  camera.lookAt(-6, 30, -70);
-} else {           // shot a (hero): hero fills foreground, fleet layered behind, jets overhead
-  camera.position.set(38, 6, 188);
-  camera.lookAt(-12, 32, -70);
+if (shot === 'b') { // alternate: wide from ahead of the hero's port bow — whole count reads
+  camera.position.set(-150, 6, 330);
+  camera.lookAt(10, 42, -20);
+} else {           // shot a (hero): hero fills foreground at 66% width, fleet layered behind, jets overhead-close
+  camera.position.set(70, 8, 295);
+  camera.lookAt(-20, 30, -45);
 }
 
 /* ---------------- render + self-check (saturation gate, logged for the workflow) ---------------- */
