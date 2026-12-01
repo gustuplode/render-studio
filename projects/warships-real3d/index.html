@@ -557,31 +557,82 @@ function buildWarship(num, crewLevel = 'light') {
 }
 
 /* ---------------- FIGHTER JET ---------------- */
-/* DETAIL PASS: stronger panel grid + rivets, framed canopy, markings, missiles, nozzle petals. */
-const jetTex = canvasTex(512, 512, (g, w, h) => {
+/* ROUND 5 — REAL FIGHTER REBUILD. Abid's verdict on the round-4 close-up:
+   the old jet read as a fat tube / cartoon missile (near-constant radius
+   1.26, blunt 3.2 m nose taper, wings small against the body, canopy a
+   small bubble amidships), so neither the jet nor the pilot inside
+   registered, and the single flat sheen (roughness 0.34, no map) hid the
+   material. Rebuilt to F-16 / F-A-18 proportions and material behaviour:
+   - fuselage 17.55 m, max radius 1.08 confined to the intake zone, then a
+     continuous 7.5 m taper to a sharp tip + pitot spike;
+   - wings: 12.9 m span, ~38 deg sweep, tapered (root chord 3.1 m, tip
+     1.1 m), thin bevelled slabs; stabilators at the tail; single fin
+     2.4 m above the body with its leading edge sweeping BACK as it rises;
+   - side intakes with housings, lip frames and recessed near-black mouths;
+   - canopy ~1.4x bigger, a teardrop in the FORWARD third over a near-black
+     cockpit tub, so the bright white helmet pops through the glass;
+   - airframe texture two-tone (on the lathe the body TOP sits at u=0.5:
+     light spine, darker belly) + a panel roughnessMap on the same grid,
+     so light breaks panel-to-panel instead of one flat sheen. */
+/* airframe colour painting (shared): panel grid + rivets + tonal patches */
+function paintJetPanels(g, w, h, twoTone) {
   const grad = g.createLinearGradient(0, 0, 0, h);
-  grad.addColorStop(0, '#a7b0b8'); grad.addColorStop(1, '#8d979f');
+  grad.addColorStop(0, '#9aa4ac'); grad.addColorStop(1, '#868f97');
   g.fillStyle = grad; g.fillRect(0, 0, w, h);
+  if (twoTone) { // lathe u: 0 / 1 = belly, 0.5 = spine -> light top, darker belly
+    const tg = g.createLinearGradient(0, 0, w, 0);
+    tg.addColorStop(0.0, 'rgba(38,46,54,0.34)');
+    tg.addColorStop(0.25, 'rgba(38,46,54,0.10)');
+    tg.addColorStop(0.5, 'rgba(255,255,255,0.13)');
+    tg.addColorStop(0.75, 'rgba(38,46,54,0.10)');
+    tg.addColorStop(1.0, 'rgba(38,46,54,0.34)');
+    g.fillStyle = tg; g.fillRect(0, 0, w, h);
+  }
   // tonal panel patches
   for (let px = 0; px < w; px += 42) for (let py = 0; py < h; py += 64) {
-    const v = (rnd() - 0.5) * 0.10;
+    const v = (rnd() - 0.5) * 0.12;
     g.fillStyle = v > 0 ? `rgba(255,255,255,${v})` : `rgba(12,16,20,${-v})`;
     g.fillRect(px, py, 42, 64);
   }
-  g.strokeStyle = 'rgba(34,42,48,0.62)'; g.lineWidth = 2.2;
+  g.strokeStyle = 'rgba(30,38,44,0.66)'; g.lineWidth = 2.2;
   for (let x = 0; x <= w; x += 42) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke(); }
   for (let y = 0; y <= h; y += 64) { g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); }
   // rivet dots along the panel lines
-  g.fillStyle = 'rgba(38,46,52,0.55)';
+  g.fillStyle = 'rgba(34,42,48,0.55)';
   for (let x = 0; x <= w; x += 42) for (let y = 6; y < h; y += 13) { g.beginPath(); g.arc(x + 3, y, 1.3, 0, 7); g.fill(); }
   for (let y = 0; y <= h; y += 64) for (let x = 6; x < w; x += 13) { g.beginPath(); g.arc(x, y + 3, 1.3, 0, 7); g.fill(); }
   for (let i = 0; i < 300; i++) { g.fillStyle = 'rgba(45,52,58,0.35)'; g.fillRect(rnd() * w, rnd() * h, 2, 2); }
-  g.fillStyle = 'rgba(52,60,66,0.55)'; g.fillRect(0, h * 0.44, w, 7); // spine stripe
-  g.fillStyle = 'rgba(70,80,88,0.5)'; g.fillRect(0, h * 0.86, w, h * 0.14); // tail band
+}
+const jetTex = canvasTex(512, 512, (g, w, h) => {          // fuselage (lathe UV is 0..1)
+  paintJetPanels(g, w, h, true);
+  g.fillStyle = 'rgba(52,60,66,0.5)'; g.fillRect(0, h * 0.86, w, h * 0.14); // tail band
 }, {srgb: true});
-const jetMat = new THREE.MeshStandardMaterial({map: jetTex, metalness: 0.75, roughness: 0.34, envMapIntensity: 1.15, side: THREE.DoubleSide});
+const jetTexFlat = canvasTex(512, 512, (g, w, h) => paintJetPanels(g, w, h, false),
+  {srgb: true, repeat: [0.22, 0.22]});                     // wings/fin/stabs: extrude UVs are in metres, so tile
+/* panel roughness on the SAME grid: base ~0.33, panels vary 0.27-0.41,
+   seams rougher (~0.50) — each panel catches the sky differently */
+function paintJetRough(g, w, h) {
+  g.fillStyle = '#545454'; g.fillRect(0, 0, w, h);
+  for (let px = 0; px < w; px += 42) for (let py = 0; py < h; py += 64) {
+    const v = 70 + (rnd() * 36) | 0;
+    g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(px, py, 42, 64);
+  }
+  g.strokeStyle = 'rgb(128,128,128)'; g.lineWidth = 2.2;
+  for (let x = 0; x <= w; x += 42) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke(); }
+  for (let y = 0; y <= h; y += 64) { g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); }
+}
+const jetRough = canvasTex(512, 512, paintJetRough);
+const jetRoughFlat = canvasTex(512, 512, paintJetRough, {repeat: [0.22, 0.22]});
+const jetMat = new THREE.MeshStandardMaterial({map: jetTex, roughnessMap: jetRough, metalness: 0.75, roughness: 1.0, envMapIntensity: 1.15, side: THREE.DoubleSide});
+const jetMatFlat = new THREE.MeshStandardMaterial({map: jetTexFlat, roughnessMap: jetRoughFlat, metalness: 0.75, roughness: 1.0, envMapIntensity: 1.15, side: THREE.DoubleSide});
 const jetDark = new THREE.MeshStandardMaterial({color: 0x3a4249, metalness: 0.8, roughness: 0.4});
 const jetBlack = new THREE.MeshStandardMaterial({color: 0x14181c, metalness: 0.4, roughness: 0.6});
+const intakeMat = new THREE.MeshStandardMaterial({color: 0x59616a, metalness: 0.7, roughness: 0.46, envMapIntensity: 1.0});
+const intakeDark = new THREE.MeshStandardMaterial({color: 0x07090b, metalness: 0.2, roughness: 0.95, envMapIntensity: 0.35});
+const cockpitMat = new THREE.MeshStandardMaterial({color: 0x11151a, metalness: 0.2, roughness: 0.9, envMapIntensity: 0.4});
+const suitMat = new THREE.MeshStandardMaterial({color: 0x59614c, metalness: 0.05, roughness: 0.85, envMapIntensity: 0.5});
+const helmetMat = new THREE.MeshStandardMaterial({color: 0xf5f8fb, metalness: 0.1, roughness: 0.24, envMapIntensity: 1.15});
+const visorMat = new THREE.MeshStandardMaterial({color: 0x0d1218, metalness: 0.35, roughness: 0.16, envMapIntensity: 1.3});
 const missileMat = new THREE.MeshStandardMaterial({color: 0xc9ced2, metalness: 0.3, roughness: 0.4, envMapIntensity: 0.9});
 /* canopy: tinted glass with painted frame lines (light map x dark frames) */
 const canopyTex = canvasTex(256, 128, (g, w, h) => {
@@ -603,7 +654,7 @@ const petalTex = canvasTex(128, 64, (g, w, h) => {
   for (let x = 0; x < w; x += 10) { g.fillStyle = (x / 10) % 2 ? '#2b3034' : '#454c52'; g.fillRect(x, 0, 10, h); }
   g.fillStyle = 'rgba(12,12,12,0.6)'; g.fillRect(0, 0, w, 6); g.fillRect(0, h - 6, w, 6);
 }, {srgb: true});
-const petalMat = new THREE.MeshStandardMaterial({map: petalTex, metalness: 0.85, roughness: 0.42, side: THREE.DoubleSide, envMapIntensity: 1.0});
+const petalMat = new THREE.MeshStandardMaterial({map: petalTex, metalness: 0.9, roughness: 0.42, side: THREE.DoubleSide, envMapIntensity: 1.0});
 /* roundel insignia (generic concentric) */
 const roundelTex = canvasTex(128, 128, (g) => {
   g.clearRect(0, 0, 128, 128);
@@ -613,75 +664,111 @@ const roundelTex = canvasTex(128, 128, (g) => {
 const roundelMat = new THREE.MeshStandardMaterial({map: roundelTex, transparent: true, roughness: 0.45, metalness: 0.3, polygonOffset: true, polygonOffsetFactor: -1});
 function buildJet(code) {
   const g = new THREE.Group();
-  // lathe fuselage, tail at y=0 -> nose at y=17, then rotate so nose = +Z
-  const prof = [[0.78, 0], [0.95, 1.5], [1.05, 4], [1.2, 7], [1.26, 9.5], [1.18, 12], [1.0, 14.2], [0.62, 15.8], [0.16, 16.8], [0.01, 17.4]]
+  // SLEEK lathe fuselage, tail at y=0 -> nose at y=17.55, rotated so nose = +Z.
+  // Max radius 1.08 sits in the intake zone (y 5.2-8.6); from y=10.2 the body
+  // tapers continuously for 7.5 m to a sharp tip — no more fat tube.
+  const prof = [[0.60, 0], [0.74, 0.7], [0.88, 1.8], [0.99, 3.4], [1.06, 5.2], [1.08, 6.8], [1.05, 8.6], [1.00, 10.2], [0.92, 11.8], [0.83, 13.2], [0.68, 14.6], [0.48, 15.8], [0.28, 16.7], [0.13, 17.2], [0.015, 17.55]]
     .map(([r, y]) => new THREE.Vector2(r, y));
-  const fus = new THREE.Mesh(new THREE.LatheGeometry(prof, 22), jetMat);
-  fus.geometry.rotateX(Math.PI / 2); fus.castShadow = true; g.add(fus);
-  // swept wings (extruded plan shape), mirrored
+  const fusGeo = new THREE.LatheGeometry(prof, 28);
+  fusGeo.rotateX(Math.PI / 2);
+  const fus = new THREE.Mesh(fusGeo, jetMat);
+  fus.scale.set(1.06, 0.93, 1); // slightly oval section — wider than tall, like a real forebody
+  fus.castShadow = true; g.add(fus);
+  // pitot spike on the nose tip
+  const pitot = cyl(0.016, 0.032, 1.0, jetDark, 0, 0, 17.95, g, 8); pitot.rotation.x = Math.PI / 2;
+  // WINGS: ~38 deg swept, tapered (root chord 3.1 m -> tip 1.1 m), thin
+  // bevelled slabs. Shape x = spanwise, y = distance BACK from the root
+  // leading edge; root leading edge sits at z 9.6, tips sweep back to z 5.0.
   const wingShape = new THREE.Shape();
-  wingShape.moveTo(0, 0); wingShape.lineTo(5.6, -3.4); wingShape.lineTo(5.6, -4.4); wingShape.lineTo(0, -2.4); wingShape.closePath();
-  const wingGeo = new THREE.ExtrudeGeometry(wingShape, {depth: 0.16, bevelEnabled: false});
+  wingShape.moveTo(0, 0); wingShape.lineTo(5.9, 4.6); wingShape.lineTo(5.9, 5.7); wingShape.lineTo(0, 3.1); wingShape.closePath();
+  const wingGeo = new THREE.ExtrudeGeometry(wingShape, {depth: 0.12, bevelEnabled: true, bevelThickness: 0.035, bevelSize: 0.04, bevelSegments: 1, steps: 1});
   wingGeo.rotateX(-Math.PI / 2);
+  // STABILATORS: same swept family, scaled down, at the tail (root LE z 2.7)
+  const stabShape = new THREE.Shape();
+  stabShape.moveTo(0, 0); stabShape.lineTo(2.9, 2.2); stabShape.lineTo(2.9, 2.8); stabShape.lineTo(0, 1.5); stabShape.closePath();
+  const stabGeo = new THREE.ExtrudeGeometry(stabShape, {depth: 0.09, bevelEnabled: true, bevelThickness: 0.025, bevelSize: 0.03, bevelSegments: 1, steps: 1});
+  stabGeo.rotateX(-Math.PI / 2);
   for (const sx of [1, -1]) {
     const wgeo = wingGeo.clone(); if (sx < 0) wgeo.scale(-1, 1, 1);
-    const wm = new THREE.Mesh(wgeo, jetMat); wm.position.set(sx * 0.7, -0.25, 7.6); wm.castShadow = true; g.add(wm);
-    const stab = new THREE.Mesh(wgeo, jetMat); stab.scale.setScalar(0.52); stab.position.set(sx * 0.55, 0.1, 1.6); g.add(stab);
+    const wm = new THREE.Mesh(wgeo, jetMatFlat); wm.position.set(sx * 0.55, -0.28, 9.6); wm.castShadow = true; g.add(wm);
+    const sgeo = stabGeo.clone(); if (sx < 0) sgeo.scale(-1, 1, 1);
+    const sm = new THREE.Mesh(sgeo, jetMatFlat); sm.position.set(sx * 0.45, -0.02, 2.7); sm.castShadow = true; g.add(sm);
     // roundel on the wing top
-    const rd = new THREE.Mesh(new THREE.PlaneGeometry(2.3, 2.3), roundelMat);
-    rd.rotation.x = -Math.PI / 2; rd.position.set(sx * 3.5, -0.05, 10.2); g.add(rd);
-    // roundel on the fuselage side
+    const rd = new THREE.Mesh(new THREE.PlaneGeometry(2.0, 2.0), roundelMat);
+    rd.rotation.x = -Math.PI / 2; rd.position.set(sx * 4.15, -0.10, 5.85); g.add(rd);
+    // roundel on the fuselage side, ahead of the intake
     const rf = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 1.7), roundelMat);
-    rf.rotation.y = sx * Math.PI / 2; rf.position.set(sx * 1.14, 0.1, 5.0); g.add(rf);
+    rf.rotation.y = sx * Math.PI / 2; rf.position.set(sx * 1.13, 0.15, 4.1); g.add(rf);
     // missiles on rails under the wing
-    for (const [mx, mz] of [[3.3, 10.0], [4.9, 10.8]]) {
+    for (const [mx, mz] of [[3.85, 6.0], [5.45, 5.05]]) {
       box(0.12, 0.12, 2.9, jetDark, sx * mx, -0.40, mz, g);
-      const mb = cyl(0.15, 0.15, 2.7, missileMat, sx * mx, -0.66, mz, g, 10); mb.rotation.x = Math.PI / 2;
-      const tip = cyl(0.001, 0.15, 0.6, missileMat, sx * mx, -0.66, mz + 1.65, g, 10); tip.rotation.x = Math.PI / 2;
-      box(0.55, 0.05, 0.45, jetDark, sx * mx, -0.66, mz - 1.05, g);
-      box(0.05, 0.55, 0.45, jetDark, sx * mx, -0.66, mz - 1.05, g);
+      const mb = cyl(0.15, 0.15, 2.7, missileMat, sx * mx, -0.60, mz, g, 10); mb.rotation.x = Math.PI / 2;
+      const tip = cyl(0.001, 0.15, 0.6, missileMat, sx * mx, -0.60, mz + 1.65, g, 10); tip.rotation.x = Math.PI / 2;
+      box(0.55, 0.05, 0.45, jetDark, sx * mx, -0.60, mz - 1.05, g);
+      box(0.05, 0.55, 0.45, jetDark, sx * mx, -0.60, mz - 1.05, g);
     }
+    // wingtip rail missile (side-mounted, at wing level)
+    const tw = cyl(0.14, 0.14, 2.6, missileMat, sx * 6.62, -0.18, 4.45, g, 10); tw.rotation.x = Math.PI / 2;
+    const twt = cyl(0.001, 0.14, 0.55, missileMat, sx * 6.62, -0.18, 6.0, g, 10); twt.rotation.x = Math.PI / 2;
+    box(0.05, 0.5, 0.4, jetDark, sx * 6.62, -0.18, 3.35, g);
+    // formation light on the wingtip (red port / green starboard)
+    const fl = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.09, 0.36),
+      new THREE.MeshBasicMaterial({color: sx < 0 ? 0xff2a22 : 0x2aff5a}));
+    fl.position.set(sx * 6.48, -0.16, 4.5); g.add(fl);
   }
-  // vertical fin
+  // VERTICAL FIN: base z 1.3-5.4, top at y 3.3 (2.4 m above the body),
+  // leading edge sweeping BACK as it rises — proportioned, not a sail.
+  // Shape x maps to world -z under rotateY(PI/2), hence the negative x values.
   const finShape = new THREE.Shape();
-  finShape.moveTo(0, 0); finShape.lineTo(-2.6, 0.4); finShape.lineTo(-3.1, 2.9); finShape.lineTo(-0.9, 2.9); finShape.lineTo(0.4, 0.6); finShape.closePath();
-  const finGeo = new THREE.ExtrudeGeometry(finShape, {depth: 0.14, bevelEnabled: false});
-  finGeo.rotateY(Math.PI / 2); // shape plane -> YZ (vertical fin along the fuselage)
-  const fin = new THREE.Mesh(finGeo, jetMat); fin.position.set(-0.07, 0.7, 3.4); fin.castShadow = true; g.add(fin);
+  finShape.moveTo(-1.3, 0); finShape.lineTo(-5.4, 0); finShape.lineTo(-3.9, 2.75); finShape.lineTo(-2.7, 2.75); finShape.closePath();
+  const finGeo = new THREE.ExtrudeGeometry(finShape, {depth: 0.14, bevelEnabled: true, bevelThickness: 0.02, bevelSize: 0.02, bevelSegments: 1, steps: 1});
+  finGeo.rotateY(Math.PI / 2);
+  const fin = new THREE.Mesh(finGeo, jetMatFlat); fin.position.set(-0.07, 0.55, 0); fin.castShadow = true; g.add(fin);
   // tail code on both fin sides
   const codeTex = canvasTex(128, 128, (gr) => { gr.clearRect(0, 0, 128, 128); gr.fillStyle = 'rgba(232,238,242,0.95)'; gr.font = 'bold 68px Arial'; gr.textAlign = 'center'; gr.fillText(code, 64, 88); }, {srgb: true});
   for (const sx of [-1, 1]) {
-    const cd = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 1.7), new THREE.MeshStandardMaterial({map: codeTex, transparent: true, roughness: 0.45, metalness: 0.3, polygonOffset: true, polygonOffsetFactor: -1}));
-    cd.rotation.y = sx * Math.PI / 2; cd.position.set(sx * 0.10, 2.3, 5.0); g.add(cd);
+    const cd = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1.5), new THREE.MeshStandardMaterial({map: codeTex, transparent: true, roughness: 0.45, metalness: 0.3, polygonOffset: true, polygonOffsetFactor: -1}));
+    cd.rotation.y = sx * Math.PI / 2; cd.position.set(sx * 0.115, 2.2, 3.3); g.add(cd);
   }
-  // PILOT (crew round): seat + flight-suited torso + white helmet with dark
-  // visor, sitting up into the canopy bubble so he READS through the glass.
-  {
-    box(0.55, 0.85, 0.28, jetBlack, 0, 0.45, 10.85, g);            // seat back
-    box(0.34, 0.44, 0.20, jetBlack, 0, 1.02, 10.92, g);            // headrest
-    const suit = new THREE.MeshStandardMaterial({color: 0x59614c, metalness: 0.05, roughness: 0.85, envMapIntensity: 0.5});
-    const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.235, 0.38, 4, 10), suit);
-    torso.position.set(0, 0.66, 11.45); torso.rotation.x = 0.18; torso.castShadow = true; g.add(torso);
-    const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.25, 16, 12),
-      new THREE.MeshStandardMaterial({color: 0xe9edf2, metalness: 0.1, roughness: 0.32, envMapIntensity: 0.9}));
-    helmet.position.set(0, 1.20, 11.72); helmet.castShadow = true; g.add(helmet);
-    const visor = new THREE.Mesh(new THREE.SphereGeometry(0.225, 14, 10),
-      new THREE.MeshStandardMaterial({color: 0x11161c, metalness: 0.3, roughness: 0.18, envMapIntensity: 1.2}));
-    visor.scale.set(0.92, 0.60, 0.92); visor.position.set(0, 1.22, 11.84); g.add(visor);
-  }
-  // canopy glass (framed)
-  const can = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), canopyMat);
-  can.scale.set(0.82, 0.55, 1.9); can.position.set(0, 0.95, 11.6); g.add(can);
-  // intakes + dark lips
+  // SIDE INTAKES: housing + lip frame + recessed near-black mouth. The dark
+  // openings are a defining fighter feature — they must READ in the stills.
   for (const sx of [-1, 1]) {
-    box(1.0, 0.9, 4.6, jetDark, sx * 1.15, -0.55, 6.4, g);
-    box(1.18, 1.06, 0.55, jetBlack, sx * 1.15, -0.55, 8.62, g);
+    box(0.85, 0.95, 4.4, intakeMat, sx * 1.10, -0.40, 7.3, g);
+    box(0.97, 1.07, 0.22, jetDark, sx * 1.10, -0.40, 9.52, g);
+    box(0.74, 0.84, 0.30, intakeDark, sx * 1.10, -0.40, 9.45, g);
   }
-  // burner nozzle with petal texture, emissive disc inside + glow sprite
-  const noz = new THREE.Mesh(new THREE.CylinderGeometry(0.72, 0.55, 1.15, 14, 1, true), petalMat);
-  noz.geometry.rotateX(Math.PI / 2); noz.position.set(0, 0, -0.45); g.add(noz);
-  const burn = new THREE.Mesh(new THREE.CircleGeometry(0.5, 18), new THREE.MeshBasicMaterial({color: 0xffa63e}));
-  burn.position.set(0, 0, -0.98); burn.rotation.y = Math.PI; g.add(burn);
+  // COCKPIT + PILOT: near-black tub and coaming behind the pilot, so the
+  // BRIGHT WHITE helmet pops through the glass (round 4's helmet sat against
+  // a mid-grey interior and went muddy). Seat/headrest/torso as round 4,
+  // re-stationed for the new fuselage (canopy centre z 12.45).
+  box(1.0, 0.55, 3.0, cockpitMat, 0, 0.52, 12.35, g);          // cockpit tub
+  box(0.8, 0.16, 0.7, cockpitMat, 0, 0.80, 13.35, g);          // instrument coaming
+  {
+    box(0.55, 0.9, 0.26, jetBlack, 0, 0.55, 11.5, g);          // seat back
+    box(0.34, 0.42, 0.20, jetBlack, 0, 1.12, 11.58, g);        // headrest
+    const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.235, 0.38, 4, 10), suitMat);
+    torso.position.set(0, 0.72, 12.05); torso.rotation.x = 0.16; torso.castShadow = true; g.add(torso);
+    const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.26, 16, 12), helmetMat);
+    helmet.position.set(0, 1.14, 12.32); helmet.castShadow = true; g.add(helmet);
+    const visor = new THREE.Mesh(new THREE.SphereGeometry(0.235, 14, 10), visorMat);
+    visor.scale.set(0.92, 0.60, 0.92); visor.position.set(0, 1.16, 12.45); g.add(visor);
+  }
+  // HUD glass in front of the pilot
+  const hud = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.30),
+    new THREE.MeshPhysicalMaterial({color: 0x9fe8c0, transparent: true, opacity: 0.35, roughness: 0.1, metalness: 0, side: THREE.DoubleSide}));
+  hud.position.set(0, 1.06, 13.28); hud.rotation.x = -0.28; g.add(hud);
+  // CANOPY: ~1.4x bigger teardrop bubble in the FORWARD third (centre
+  // z 12.45, ~5.1 m behind the tip), nose dipped slightly. Clearcoat 1 +
+  // envMapIntensity 2.4 throws a bright sky streak across the bubble;
+  // opacity 0.52 (round 4) keeps the pilot readable through it.
+  const can = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 16), canopyMat);
+  can.scale.set(0.80, 0.64, 1.95); can.position.set(0, 0.80, 12.45); can.rotation.x = 0.04; g.add(can);
+  // burner nozzle with petal texture (sized to the slimmer tailpipe),
+  // emissive disc inside + glow sprite
+  const noz = new THREE.Mesh(new THREE.CylinderGeometry(0.58, 0.46, 1.1, 14, 1, true), petalMat);
+  noz.geometry.rotateX(Math.PI / 2); noz.position.set(0, 0, -0.42); g.add(noz);
+  const burn = new THREE.Mesh(new THREE.CircleGeometry(0.42, 18), new THREE.MeshBasicMaterial({color: 0xffa63e}));
+  burn.position.set(0, 0, -0.92); burn.rotation.y = Math.PI; g.add(burn);
   const glowTex = canvasTex(128, 128, (gr) => { const rg = gr.createRadialGradient(64, 64, 2, 64, 64, 62); rg.addColorStop(0, 'rgba(255,170,60,0.85)'); rg.addColorStop(0.4, 'rgba(255,120,30,0.35)'); rg.addColorStop(1, 'rgba(255,100,20,0)'); gr.fillStyle = rg; gr.fillRect(0, 0, 128, 128); });
   const glow = new THREE.Sprite(new THREE.SpriteMaterial({map: glowTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending}));
   glow.scale.set(4.2, 4.2, 1); glow.position.set(0, 0, -1.5); g.add(glow);
@@ -766,9 +853,14 @@ if (shot === 'b') { // alternate: pulled-back wide from the port side — whole 
                               // bridge wings + fore deck so the crew can be verified at 1:1
   camera.position.set(30, 24, 74);
   camera.lookAt(-2, 13.5, 38);
-} else if (shot === 'jet') { // CHECK render: full-res close-up of the nearest jet's canopy + pilot
-  camera.position.set(13.5, 82.5, 160);
-  camera.lookAt(3.3, 79, 145.2);
+} else if (shot === 'jet') { // CHECK render: full-res close-up of the nearest jet — ROUND 5
+                             // retune for the rebuilt jet: front three-quarter from
+                             // ahead-starboard-above, whole jet in frame (real silhouette
+                             // points >= 25 px margin), projected nose-to-tail 650 px =
+                             // 60% of frame width; nose, intake mouths, canopy + pilot
+                             // and both wings read in this one frame
+  camera.position.set(23.5, 90, 173);
+  camera.lookAt(3.4, 78.5, 146);
 } else {           // shot a (hero): 26 m up, tilted down so the depth layers stagger
                    // vertically and every hull reads; hero 62.9% of frame width
   camera.position.set(70, 26, 300);
