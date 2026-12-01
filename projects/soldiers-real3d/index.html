@@ -149,66 +149,54 @@ const cloudTex = canvasTex(256, 256, (g) => {
    dirt show-through), repeated 14x (tile ~171 m), with the big
    non-repeating zone overlay below as the low-frequency second layer
    so no tiling reads. Same texture family on the hills. */
-function groundTextures() {
-  const S = 2048;
-  const col = document.createElement('canvas'); col.width = col.height = S;
-  const rgh = document.createElement('canvas'); rgh.width = rgh.height = S;
-  const g = col.getContext('2d'), r = rgh.getContext('2d');
-  const RGBA = (c, a) => 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + a + ')';
-  g.fillStyle = '#4c7a2c'; g.fillRect(0, 0, S, S);           // lush green base (HSV sat ~0.63)
-  r.fillStyle = '#e4e4e4'; r.fillRect(0, 0, S, S);
-  const LUSH = [[84, 130, 49], [73, 118, 42], [93, 138, 56], [82, 126, 48], [70, 112, 42], [64, 104, 38]];
-  const DRY  = [[125, 138, 62], [138, 133, 64], [118, 124, 56], [133, 120, 58]];
-  const pick = () => { const p = rnd() < 0.7 ? LUSH : DRY; return p[(rnd() * p.length) | 0]; };
-  /* soft patchiness blobs, drawn at 9 wrapped offsets so the tile
-     stays seamless at repeat 14 */
-  const blob = (ctx, x, y, rad, c, a) => {
-    const oxs = [0]; if (x < rad) oxs.push(S); if (x > S - rad) oxs.push(-S);
-    const oys = [0]; if (y < rad) oys.push(S); if (y > S - rad) oys.push(-S);
-    for (const ox of oxs) for (const oy of oys) {
-      const gr = ctx.createRadialGradient(x + ox, y + oy, 0, x + ox, y + oy, rad);
-      gr.addColorStop(0, RGBA(c, a)); gr.addColorStop(1, RGBA(c, 0));
-      ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(x + ox, y + oy, rad, 0, 6.3); ctx.fill();
-    }
-  };
-  for (let i = 0; i < 110; i++)                              // octave 1: field-scale zones
-    blob(g, rnd() * S, rnd() * S, 150 + rnd() * 330, pick(), 0.05 + rnd() * 0.06);
-  for (let i = 0; i < 650; i++)                              // octave 2: patch scale
-    blob(g, rnd() * S, rnd() * S, 26 + rnd() * 95, pick(), 0.06 + rnd() * 0.08);
-  for (let i = 0; i < 420; i++)                              // roughness follows the patches loosely
-    blob(r, rnd() * S, rnd() * S, 30 + rnd() * 100, rnd() < 0.5 ? [198, 198, 198] : [244, 244, 244], 0.20 + rnd() * 0.2);
-  for (let i = 0; i < 2600; i++)                             // octave 3: clump scale
-    blob(g, rnd() * S, rnd() * S, 5 + rnd() * 17, pick(), 0.08 + rnd() * 0.10);
-  /* blade strokes: dense tiny strokes = grass from above */
-  const BLADE = [[51, 89, 31], [93, 143, 54], [110, 164, 74], [134, 180, 90], [42, 76, 26], [74, 122, 44]];
-  const BDRY  = [[154, 138, 78], [170, 156, 92]];
-  g.lineCap = 'round';
-  for (let i = 0; i < 55000; i++) {
-    const c = rnd() < 0.12 ? BDRY[(rnd() * BDRY.length) | 0] : BLADE[(rnd() * BLADE.length) | 0];
-    const x = rnd() * S, y = rnd() * S, l = 3 + rnd() * 4.5, a = (rnd() - 0.5) * 1.1;
-    g.strokeStyle = RGBA(c, 0.30 + rnd() * 0.38); g.lineWidth = 1 + rnd() * 0.7;
-    g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.sin(a) * l, y - Math.cos(a) * l); g.stroke();
-  }
-  for (let i = 0; i < 2400; i++) {                           // dirt show-through flecks (general wear)
-    g.fillStyle = RGBA([122, 94, 52], 0.05 + rnd() * 0.09);
-    g.beginPath(); g.ellipse(rnd() * S, rnd() * S, 1.5 + rnd() * 4, 1 + rnd() * 2.5, rnd() * 3.2, 0, 6.3); g.fill();
-  }
-  for (let i = 0; i < 9000; i++) {                           // roughness speckle
-    r.fillStyle = rnd() < 0.5 ? 'rgba(190,190,190,0.25)' : 'rgba(248,248,248,0.25)';
-    r.fillRect(rnd() * S, rnd() * S, 1.5 + rnd() * 3, 1.5 + rnd() * 3);
-  }
-  const map = new THREE.CanvasTexture(col);
-  map.wrapS = map.wrapT = THREE.RepeatWrapping; map.repeat.set(14, 14);
-  map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 8;
-  const roughnessMap = new THREE.CanvasTexture(rgh);
-  roughnessMap.wrapS = roughnessMap.wrapT = THREE.RepeatWrapping; roughnessMap.repeat.set(14, 14);
-  return {map, roughnessMap};
+/* ROUND 8 — REAL PHOTO PBR (Poly Haven CC0), shipped as .b64 text
+   and decoded in-page to blob URLs — the proven Burrow route (the
+   render-repo snapshot is UTF-8 only). Canvas-painted ground/bark
+   are GONE: Abid — "graphics change karo, ghaas ped real vibe de."
+   Awaited here (module top-level await), so window.__READY at the
+   end of the script still means "textures in, frame rendered" —
+   shoot.mjs needs no change. */
+async function loadB64Tex(path, srgb) {
+  const res = await fetch(path + '.b64');
+  const b64 = (await res.text()).replace(/\s+/g, '');
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const url = URL.createObjectURL(new Blob([bytes], {type: 'image/jpeg'}));
+  const t = await new THREE.TextureLoader().loadAsync(url);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.anisotropy = 8;
+  if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+  return t;
 }
+const PHOTO = {};
 {
-  const {map, roughnessMap} = groundTextures();
+  const [gd, gn, gr, bd, bn, br] = await Promise.all([
+    loadB64Tex('tex/ground_diff', true), loadB64Tex('tex/ground_nor', false), loadB64Tex('tex/ground_rough', false),
+    loadB64Tex('tex/bark_diff', true), loadB64Tex('tex/bark_nor', false), loadB64Tex('tex/bark_rough', false),
+  ]);
+  PHOTO.groundDiff = gd; PHOTO.groundNor = gn; PHOTO.groundRough = gr;
+  PHOTO.barkDiff = bd; PHOTO.barkNor = bn; PHOTO.barkRough = br;
+}
+/* cloned PBR set sharing the decoded images, with its own repeat */
+function photoSet(diff, nor, rough, rx, ry) {
+  const d = diff.clone(), n = nor.clone(), r = rough.clone();
+  for (const t of [d, n, r]) { t.repeat.set(rx, ry); t.needsUpdate = true; }
+  return {map: d, normalMap: n, roughnessMap: r};
+}
+/* ROUND 8: the field IS a photo now — aerial_grass_rock PBR,
+   repeat 12 over the 2400 m plane; the zone overlay below still
+   lays large-scale lush/dry variation over it. The material colour
+   carries a mild green tint: the photo leans dry-olive (avg
+   ~#716124) and Shot B's saturation gate (>= 0.45; round 7 printed
+   0.440) needs the richer green. Tuft tints were re-matched to the
+   same photo tones so grass + ground read as ONE system. */
+{
+  const gnd = photoSet(PHOTO.groundDiff, PHOTO.groundNor, PHOTO.groundRough, 12, 12);
   const ground = new THREE.Mesh(
     new THREE.PlaneGeometry(2400, 2400),
-    new THREE.MeshStandardMaterial({map, roughnessMap, roughness: 1.0, metalness: 0.0, envMapIntensity: 0.45}));
+    new THREE.MeshStandardMaterial({...gnd, normalScale: new THREE.Vector2(0.85, 0.85),
+      color: 0xb9d3a2, roughness: 1.0, metalness: 0.0, envMapIntensity: 0.45}));
   ground.rotation.x = -Math.PI / 2;
   ground.receiveShadow = true;
   scene.add(ground);
@@ -327,32 +315,11 @@ const HILLS = [[-700, -620, 420, 60], [150, -760, 520, 80], [760, -480, 380, 52]
   /* ROUND 7: hills wear the SAME grassland family as the field —
      slightly darker / desaturated (distance does the rest via fog),
      blade-stroke speckle instead of flat tone ellipses */
-  const hillTex = canvasTex(512, 512, (g, w, h) => {
-    g.fillStyle = '#476b30'; g.fillRect(0, 0, w, h);
-    const tones = [[63, 97, 41], [93, 127, 61], [109, 132, 70], [84, 116, 58], [72, 110, 44], [58, 90, 38]];
-    for (let i = 0; i < 240; i++) {
-      const c = tones[(rnd() * tones.length) | 0];
-      const x = rnd() * w, y = rnd() * h, rad = 20 + rnd() * 80;
-      const gr = g.createRadialGradient(x, y, 0, x, y, rad);
-      gr.addColorStop(0, 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + (0.10 + rnd() * 0.14) + ')');
-      gr.addColorStop(1, 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',0)');
-      g.fillStyle = gr; g.beginPath(); g.arc(x, y, rad, 0, 6.3); g.fill();
-    }
-    g.lineCap = 'round';
-    for (let i = 0; i < 15000; i++) {                        // grass/scrub strokes
-      const c = tones[(rnd() * tones.length) | 0];
-      const x = rnd() * w, y = rnd() * h, l = 2.5 + rnd() * 4, a = (rnd() - 0.5) * 1.1;
-      g.strokeStyle = 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + (0.30 + rnd() * 0.38) + ')';
-      g.lineWidth = 1 + rnd() * 0.7;
-      g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.sin(a) * l, y - Math.cos(a) * l); g.stroke();
-    }
-    for (let i = 0; i < 500; i++) {                          // bare-earth flecks on the slopes
-      g.fillStyle = 'rgba(116,94,58,' + (0.06 + rnd() * 0.10) + ')';
-      g.beginPath(); g.ellipse(rnd() * w, rnd() * h, 1.5 + rnd() * 4, 1 + rnd() * 2.5, rnd() * 3.2, 0, 6.3); g.fill();
-    }
-    g.globalAlpha = 1;
-  }, {repeat: [6, 3], srgb: true});
-  const hillMat = new THREE.MeshStandardMaterial({map: hillTex, roughness: 1, metalness: 0, envMapIntensity: 0.35});
+  /* ROUND 8: hills wear the SAME photo grass as the field — the
+     painted blade-stroke canvas is gone. Bigger repeat than the
+     field + a slightly darker/cooler tint; fog does the rest. */
+  const hillMat = new THREE.MeshStandardMaterial({...photoSet(PHOTO.groundDiff, PHOTO.groundNor, PHOTO.groundRough, 8, 4),
+    normalScale: new THREE.Vector2(0.7, 0.7), color: 0x9cae8b, roughness: 1, metalness: 0, envMapIntensity: 0.35});
   HILLS.forEach(([x, z, s, hh]) => {
     const geo = new THREE.SphereGeometry(1, 56, 32);
     const pos = geo.attributes.position; const v = new THREE.Vector3();
@@ -449,59 +416,44 @@ function cylBetween(a, b, r1, r2, seg = 7) { // tapered cylinder spanning a->b, 
   const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize());
   return [g, new THREE.Matrix4().compose(A.add(B).multiplyScalar(0.5), q, new THREE.Vector3(1, 1, 1))];
 }
-const LEAF_TEX = canvasTex(256, 256, (g, w, h) => {
-  g.fillStyle = '#3d6428'; g.fillRect(0, 0, w, h);
-  const greens = ['#2c5220', '#4a7a30', '#5d8f3a', '#6fa347', '#3a6b2a'];
-  for (let i = 0; i < 900; i++) {
-    g.fillStyle = greens[(rnd() * greens.length) | 0]; g.globalAlpha = 0.5 + rnd() * 0.5;
-    g.beginPath(); g.ellipse(rnd() * w, rnd() * h, 3 + rnd() * 5, 1.6 + rnd() * 2.6, rnd() * 3.2, 0, 6.3); g.fill();
+/* ROUND 8 — leaf-cluster alpha texture, the PROVEN scene3 recipe
+   (2026-11-20, Abid-passed): ~470 individually gradient-shaded
+   leaves per 512 cluster card, alphaTest 0.42 cuts the card to a
+   real leafy silhouette. Two palettes: broadleaf + a slim dark
+   needle variant for the pines. Own seed — global rnd untouched. */
+function leafClusterTexture(slim, seed0) {
+  const c = document.createElement('canvas'); c.width = c.height = 512;
+  const g = c.getContext('2d');
+  let sd = seed0; const lrnd = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 470; i++) {
+    const ang = lrnd() * Math.PI * 2, rr = Math.pow(lrnd(), 0.6) * 212;
+    const x = 256 + Math.cos(ang) * rr, y = 256 + Math.sin(ang) * rr * 0.92;
+    const L = 15 + lrnd() * 20, Wd = L * (slim ? 0.16 : 0.42), rot = lrnd() * Math.PI;
+    const hue = 96 + lrnd() * 22, li = 17 + lrnd() * 15;
+    g.save(); g.translate(x, y); g.rotate(rot);
+    const gr = g.createLinearGradient(-L / 2, 0, L / 2, 0);
+    gr.addColorStop(0, 'hsl(' + hue + ',40%,' + li + '%)');
+    gr.addColorStop(1, 'hsl(' + (hue + 16) + ',46%,' + (li + 9) + '%)');
+    g.fillStyle = gr;
+    g.beginPath(); g.moveTo(-L / 2, 0); g.quadraticCurveTo(0, -Wd, L / 2, 0); g.quadraticCurveTo(0, Wd, -L / 2, 0); g.fill();
+    g.strokeStyle = 'rgba(18,38,14,0.35)'; g.lineWidth = 1;
+    g.beginPath(); g.moveTo(-L / 2, 0); g.lineTo(L / 2, 0); g.stroke();
+    g.restore();
   }
-  /* ROUND 7: clustered leaf bunches with a lit side and a shadow
-     side, so the canopy carries light/shadow structure instead of
-     one flat speckle — less "green lollipop" */
-  for (let i = 0; i < 240; i++) {
-    const cx = rnd() * w, cy = rnd() * h, cr = 7 + rnd() * 13, la = rnd() * 6.3;
-    for (let j = 0; j < 12; j++) {
-      const lx = cx + (rnd() - 0.5) * cr * 1.7, ly = cy + (rnd() - 0.5) * cr * 1.3;
-      const lit = Math.cos(Math.atan2(ly - cy, lx - cx) - la) > 0;
-      g.fillStyle = lit ? (rnd() < 0.4 ? '#8fbc5e' : '#6fa347') : (rnd() < 0.4 ? '#22401a' : '#2c5220');
-      g.globalAlpha = 0.45 + rnd() * 0.45;
-      g.beginPath(); g.ellipse(lx, ly, 2.2 + rnd() * 3.4, 1.2 + rnd() * 1.9, rnd() * 3.2, 0, 6.3); g.fill();
-    }
-  }
-  for (let i = 0; i < 500; i++) {                            // sunlit tip dots
-    g.fillStyle = '#9cc96e'; g.globalAlpha = 0.25 + rnd() * 0.4;
-    g.fillRect(rnd() * w, rnd() * h, 1.4 + rnd() * 2, 1.2 + rnd() * 1.6);
-  }
-  g.globalAlpha = 1;
-}, {srgb: true});
-/* ROUND 7: bark — vertical streaky grain so trunks read as bark,
-   not brown sticks (trunk instance tints lightened to suit) */
-const BARK_TEX = canvasTex(128, 256, (g, w, h) => {
-  g.fillStyle = '#7d6244'; g.fillRect(0, 0, w, h);
-  for (let i = 0; i < 210; i++) {
-    const x = rnd() * w, dark = rnd() < 0.55;
-    g.strokeStyle = dark ? 'rgba(74,54,34,' + (0.25 + rnd() * 0.4) + ')' : 'rgba(150,121,90,' + (0.2 + rnd() * 0.35) + ')';
-    g.lineWidth = 1 + rnd() * 3;
-    g.beginPath(); g.moveTo(x, -4);
-    g.bezierCurveTo(x + (rnd() - 0.5) * 9, h * 0.33, x + (rnd() - 0.5) * 9, h * 0.66, x + (rnd() - 0.5) * 6, h + 4);
-    g.stroke();
-  }
-  for (let i = 0; i < 60; i++) {                             // short crack dashes
-    g.fillStyle = 'rgba(52,38,22,' + (0.3 + rnd() * 0.35) + ')';
-    g.fillRect(rnd() * w, rnd() * h, 1 + rnd() * 2, 4 + rnd() * 10);
-  }
-}, {srgb: true});
-const NEEDLE_TEX = canvasTex(256, 256, (g, w, h) => {
-  g.fillStyle = '#2c4c22'; g.fillRect(0, 0, w, h);
-  const greens = ['#1f3d1a', '#35592a', '#40682f', '#527a38'];
-  for (let i = 0; i < 2600; i++) {
-    g.strokeStyle = greens[(rnd() * greens.length) | 0]; g.globalAlpha = 0.4 + rnd() * 0.5; g.lineWidth = 1 + rnd();
-    const x = rnd() * w, y = rnd() * h, l = 5 + rnd() * 9;
-    g.beginPath(); g.moveTo(x, y); g.lineTo(x + (rnd() - 0.5) * 3, y + l); g.stroke();
-  }
-  g.globalAlpha = 1;
-}, {srgb: true});
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  return t;
+}
+const LEAF_CLUSTER_TEX = leafClusterTexture(false, 1234);
+const NEEDLE_CLUSTER_TEX = leafClusterTexture(true, 777);
+/* one cluster GROUP = 3 crossed unit planes (scene3); yOff lifts the
+   group so its base sits on the ground for scatter bushes */
+function clusterCardGeo(yOff = 0) {
+  return mergeGeos([
+    [new THREE.PlaneGeometry(1, 1), M4(0, yOff, 0)],
+    [new THREE.PlaneGeometry(1, 1), M4(0, yOff, 0, 0, Math.PI / 3)],
+    [new THREE.PlaneGeometry(1, 1), M4(0, yOff, 0, 0, 2 * Math.PI / 3)],
+  ]);
+}
 
 /* ROUND 4 — TREES: the single repeated cone is GONE. Four tree types,
    each instanced separately, planted in irregular clusters + scattered
@@ -522,26 +474,18 @@ function blobGeo(r, wobble, squashY) {
   return geo;
 }
 {
-  const GREENS = ['#2f5520', '#3d6b28', '#557f2e', '#6b8f3a', '#476b26', '#7d9a44', '#365e24', '#1f6b1a', '#47851f'];   // ROUND 6: +2 deep saturated greens (Shot B saturation nudge)
-  const BROWNS = ['#cbb79b', '#d8c6a8', '#bfae94', '#e2d2b4'];   // ROUND 7: light tints — BARK_TEX carries the brown now
-  /* ROUND 5: foliage now has its own green TEXTURE, so instance colour
-     is only a near-white tint (warm/cool/bright) — multiplying full
-     greens over the texture would crush it to mud */
+  /* ROUND 8 — TREES REBUILT on the scene3 recipe Abid passed on
+     2026-11-20: PHOTO bark PBR (bark_brown_02) trunk + branches,
+     canopy = leaf-CLUSTER alpha cards (3 crossed planes per cluster,
+     4-10 clusters per tree). The noise-displaced blob / cone-layer
+     canopies are DELETED — they were the "green lollipop" read.
+     Four species silhouettes + cluster placement / variation kept. */
+  const barkMat = new THREE.MeshStandardMaterial({...photoSet(PHOTO.barkDiff, PHOTO.barkNor, PHOTO.barkRough, 2, 2),
+    normalScale: new THREE.Vector2(0.8, 0.8), roughness: 1, metalness: 0, envMapIntensity: 0.3});
+  const leafMatC   = new THREE.MeshStandardMaterial({map: LEAF_CLUSTER_TEX, alphaTest: 0.42, side: THREE.DoubleSide, roughness: 1, metalness: 0, envMapIntensity: 0.35});
+  const needleMatC = new THREE.MeshStandardMaterial({map: NEEDLE_CLUSTER_TEX, alphaTest: 0.42, side: THREE.DoubleSide, color: 0xa8b890, roughness: 1, metalness: 0, envMapIntensity: 0.3});
   const TINTS = ['#ffffff', '#eef3da', '#dce8c2', '#f4efdc', '#d2e2c8', '#e6ecd2'];
-  const trunkMat = new THREE.MeshStandardMaterial({map: BARK_TEX, color: 0xffffff, roughness: 1, metalness: 0, envMapIntensity: 0.3});
-  /* ROUND 5: foliage materials carry a real leaf / needle surface */
-  const leafMat   = new THREE.MeshStandardMaterial({map: LEAF_TEX, color: 0xffffff, roughness: 1, metalness: 0, envMapIntensity: 0.35});
-  const leafDark  = new THREE.MeshStandardMaterial({map: LEAF_TEX, color: 0x6d7f57, roughness: 1, metalness: 0, envMapIntensity: 0.22});
-  const needleMat = new THREE.MeshStandardMaterial({map: NEEDLE_TEX, color: 0xffffff, roughness: 1, metalness: 0, envMapIntensity: 0.3});
-  /* ROUND 5 tree silhouettes — every type built from its real parts:
-     BROADLEAF: bent segmented trunk + 4 branch cylinders + canopy of
-     7 overlapping noise-displaced leaf spheres over a darker core.
-     PINE: tall trunk + 6 drooping needle-cone layers, edges jittered.
-     POPLAR: slim trunk + 3 vertically stretched noise spheres.
-     BUSH: 3 tiny stems + 4 small noise leaf blobs. No clean cones,
-     no single blobs anywhere. */
-  const sph = (r, x, y, z, amt, sy = 0.85) =>
-    [noiseDisplace(new THREE.IcosahedronGeometry(r, 2), amt), M4(x, y, z, 0, rnd() * 3, 0, [1, sy, 1])];
+  const BARK_TINTS = ['#ffffff', '#ead9c8', '#dccbb6', '#f4e8da'];
   const broadWood = mergeGeos([
     cylBetween([0, 0, 0], [0.06, 1.0, 0.02], 0.21, 0.155),
     cylBetween([0.06, 1.0, 0.02], [0.16, 1.9, 0.05], 0.15, 0.10),
@@ -550,37 +494,34 @@ function blobGeo(r, wobble, squashY) {
     cylBetween([0.16, 1.9, 0.05], [0.10, 3.35, 0.78], 0.08, 0.038),
     cylBetween([0.16, 1.9, 0.05], [0.38, 3.0, -0.82], 0.07, 0.034),
   ]);
-  const broadCanopy = mergeGeos([
-    sph(1.55, 0.10, 3.45, 0, 0.16), sph(1.05, -1.0, 3.7, 0.30, 0.18), sph(1.10, 1.15, 3.75, -0.15, 0.18),
-    sph(1.00, 0.30, 4.2, 0.55, 0.17), sph(0.95, -0.30, 4.05, -0.70, 0.19), sph(0.90, 0.85, 3.3, 0.70, 0.18),
-    sph(0.85, -0.65, 3.25, -0.45, 0.19),
+  const pineWood = mergeGeos([
+    cylBetween([0, 0, 0], [0.03, 2.3, 0.01], 0.16, 0.095),
+    cylBetween([0.01, 1.95, 0], [0.52, 2.2, 0.10], 0.05, 0.024),
+    cylBetween([0.01, 1.95, 0], [-0.50, 2.18, -0.14], 0.05, 0.024),
+    cylBetween([0.02, 2.85, 0], [0.42, 3.05, -0.08], 0.04, 0.02),
+    cylBetween([0.02, 2.85, 0], [-0.40, 3.02, 0.16], 0.04, 0.02),
   ]);
-  const broadCore = noiseDisplace(new THREE.IcosahedronGeometry(1.18, 2), 0.10); broadCore.translate(0.10, 3.35, 0);
-  const pineTrunk = mergeGeos([cylBetween([0, 0, 0], [0.03, 2.3, 0.01], 0.16, 0.095)]);
-  const pineLayers = [];
-  for (let i = 0; i < 6; i++)
-    pineLayers.push([noiseDisplace(new THREE.ConeGeometry(1.55 - i * 0.185, 1.55, 9), 0.13, 1.5),
-      M4((rnd() - 0.5) * 0.14, 1.95 + i * 0.60, (rnd() - 0.5) * 0.14, (rnd() - 0.5) * 0.07, rnd() * 3, (rnd() - 0.5) * 0.07)]);
-  const pineCanopy = mergeGeos(pineLayers);
-  const poplarTrunk = mergeGeos([cylBetween([0, 0, 0], [0.02, 1.35, 0], 0.125, 0.085)]);
-  const poplarCanopy = mergeGeos([
-    sph(0.95, 0, 2.6, 0, 0.14, 1.65), sph(0.82, 0.05, 3.9, 0.02, 0.15, 1.6), sph(0.62, -0.03, 5.0, 0, 0.16, 1.55),
-  ]);
+  const poplarWood = mergeGeos([cylBetween([0, 0, 0], [0.02, 1.5, 0], 0.125, 0.085)]);
   const bushWood = mergeGeos([
     cylBetween([0, 0, 0], [-0.14, 0.42, 0.05], 0.055, 0.035),
     cylBetween([0, 0, 0], [0.15, 0.48, -0.04], 0.055, 0.035),
     cylBetween([0, 0, 0], [0.02, 0.52, 0.13], 0.05, 0.03),
   ]);
-  const bushCanopy = mergeGeos([
-    sph(0.58, -0.16, 0.78, 0.06, 0.20, 0.8), sph(0.62, 0.18, 0.88, -0.05, 0.20, 0.82),
-    sph(0.52, 0.03, 1.05, 0.14, 0.21, 0.8), sph(0.45, 0.10, 0.66, -0.28, 0.20, 0.78),
-  ]);
-  /* type: [ [geometry, material], ... ] in unit space */
-  const TYPES = [
-    {n: 95,  s: [1.6, 2.9], parts: [[pineTrunk, trunkMat], [pineCanopy, needleMat]]},                    // pine
-    {n: 85,  s: [1.5, 2.8], parts: [[broadWood, trunkMat], [broadCanopy, leafMat], [broadCore, leafDark]]}, // broadleaf
-    {n: 55,  s: [1.6, 2.8], parts: [[poplarTrunk, trunkMat], [poplarCanopy, leafMat]]},                   // poplar
-    {n: 65,  s: [0.9, 1.7], parts: [[bushWood, trunkMat], [bushCanopy, leafMat]]},                        // bush
+  /* cluster layouts: [x, y, z, card size] in unit-tree space —
+     broadleaf clusters sit on the branch tips + crown, pine clusters
+     in three drooping tiers + top, poplar stacked up the spine */
+  const broadClusters = [[-0.85, 2.95, 0.30, 2.5], [0.92, 3.15, -0.22, 2.5], [0.10, 3.40, 0.78, 2.3], [0.38, 3.05, -0.82, 2.3],
+                         [0.10, 3.75, 0, 3.1], [-0.35, 3.35, -0.40, 2.2], [0.55, 3.95, 0.30, 2.0]];
+  const pineClusters = [[0.55, 2.05, 0, 2.4], [-0.55, 2.05, 0.20, 2.4], [0, 2.05, -0.55, 2.4],
+                        [0.45, 2.95, 0.10, 2.0], [-0.45, 2.95, -0.10, 2.0], [0.10, 2.95, 0.45, 2.0],
+                        [0.35, 3.75, 0, 1.6], [-0.35, 3.75, 0.10, 1.6], [0, 3.75, -0.35, 1.6], [0, 4.45, 0, 1.35]];
+  const poplarClusters = [[0, 2.3, 0, 1.9], [0.05, 3.2, 0.02, 2.1], [-0.03, 4.1, 0, 1.8], [0, 4.9, 0, 1.45], [0.02, 2.75, 0.10, 1.6]];
+  const bushClusters = [[-0.16, 0.78, 0.06, 1.15], [0.18, 0.88, -0.05, 1.25], [0.03, 1.02, 0.14, 1.05], [0.10, 0.64, -0.28, 0.9]];
+  const SPECIES = [
+    {n: 95, s: [1.6, 2.9], wood: pineWood,   clusters: pineClusters,   mat: needleMatC},   // pine
+    {n: 85, s: [1.5, 2.8], wood: broadWood,  clusters: broadClusters,  mat: leafMatC},     // broadleaf
+    {n: 55, s: [1.6, 2.8], wood: poplarWood, clusters: poplarClusters, mat: leafMatC},     // poplar
+    {n: 65, s: [0.9, 1.7], wood: bushWood,   clusters: bushClusters,   mat: leafMatC},     // bush
   ];
   /* cluster centres: horizon clumps, west/east clumps, mid-field, hill slopes */
   const clusters = [];
@@ -608,28 +549,44 @@ function blobGeo(r, wobble, squashY) {
     return [x, z, 0];
   };
   const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), V = new THREE.Vector3(), SC = new THREE.Vector3();
+  const LM = new THREE.Matrix4(), LQ = new THREE.Quaternion(), LV = new THREE.Vector3(), LS = new THREE.Vector3();
   const col = new THREE.Color();
-  for (const T of TYPES) {
-    const spots = [];
-    for (let i = 0; i < T.n; i++) spots.push(pickPos());
-    for (const [geo, mat] of T.parts) {
-      const isTrunk = mat === trunkMat;
-      const im = new THREE.InstancedMesh(geo, mat, T.n);
-      for (let i = 0; i < T.n; i++) {
-        const [x, y, z] = [spots[i][0], spots[i][1], spots[i][2]];
-        const s = T.s[0] + rnd() * (T.s[1] - T.s[0]);
-        E.set((rnd() - 0.5) * 0.05, rnd() * 6.3, (rnd() - 0.5) * 0.05); Q.setFromEuler(E);
-        SC.set(s * (0.85 + rnd() * 0.3), s * (0.8 + rnd() * 0.55), s * (0.85 + rnd() * 0.3));
-        V.set(x, z, y);                                        // spots stored [x, z, groundY]
-        M.compose(V, Q, SC); im.setMatrixAt(i, M);
-        col.set(isTrunk ? BROWNS[(rnd() * BROWNS.length) | 0] : TINTS[(rnd() * TINTS.length) | 0]);
-        col.multiplyScalar(isTrunk ? 0.85 + rnd() * 0.3 : 0.82 + rnd() * 0.3);
-        im.setColorAt(i, col);
-      }
-      im.instanceMatrix.needsUpdate = true;
-      if (im.instanceColor) im.instanceColor.needsUpdate = true;
-      scene.add(im);
+  const cardGeo = clusterCardGeo(0);
+  for (const T of SPECIES) {
+    const treeMats = [];
+    const wood = new THREE.InstancedMesh(T.wood, barkMat, T.n);
+    for (let i = 0; i < T.n; i++) {
+      const [px, pz, gy] = pickPos();
+      const s = T.s[0] + rnd() * (T.s[1] - T.s[0]);
+      E.set((rnd() - 0.5) * 0.05, rnd() * 6.3, (rnd() - 0.5) * 0.05); Q.setFromEuler(E);
+      SC.set(s * (0.85 + rnd() * 0.3), s * (0.8 + rnd() * 0.55), s * (0.85 + rnd() * 0.3));
+      V.set(px, gy, pz);
+      const tm = new THREE.Matrix4().compose(V, Q, SC);
+      treeMats.push(tm);
+      wood.setMatrixAt(i, tm);
+      col.set(BARK_TINTS[(rnd() * BARK_TINTS.length) | 0]).multiplyScalar(0.85 + rnd() * 0.3);
+      wood.setColorAt(i, col);
     }
+    wood.instanceMatrix.needsUpdate = true;
+    if (wood.instanceColor) wood.instanceColor.needsUpdate = true;
+    scene.add(wood);
+    const canopy = new THREE.InstancedMesh(cardGeo, T.mat, T.n * T.clusters.length);
+    let ci = 0;
+    for (let i = 0; i < T.n; i++) {
+      for (const [cx, cy, cz, cs] of T.clusters) {
+        LQ.setFromEuler(new THREE.Euler((rnd() - 0.5) * 0.35, rnd() * 6.3, (rnd() - 0.5) * 0.35));
+        LV.set(cx, cy, cz);
+        const ls = cs * (0.85 + rnd() * 0.4); LS.set(ls, ls, ls);
+        LM.compose(LV, LQ, LS);
+        canopy.setMatrixAt(ci, new THREE.Matrix4().multiplyMatrices(treeMats[i], LM));
+        col.set(TINTS[(rnd() * TINTS.length) | 0]).multiplyScalar(0.82 + rnd() * 0.3);
+        canopy.setColorAt(ci, col);
+        ci++;
+      }
+    }
+    canopy.instanceMatrix.needsUpdate = true;
+    if (canopy.instanceColor) canopy.instanceColor.needsUpdate = true;
+    scene.add(canopy);
   }
 }
 /* scattered rocks + bushes + grass tufts (cheap instancing, outside
@@ -644,14 +601,11 @@ function blobGeo(r, wobble, squashY) {
   const rockGeo = (r) => noiseDisplace(new THREE.IcosahedronGeometry(r, 1), 0.46, 1.6);   // ROUND 6: stronger displacement — the v5 foreground rock still read as a smooth egg
   const rock1 = new THREE.InstancedMesh(rockGeo(0.34), rockMat, 80);
   const rock2 = new THREE.InstancedMesh(rockGeo(0.46), rockMat, 60);
-  const bushGeo = mergeGeos([
-    [noiseDisplace(new THREE.IcosahedronGeometry(0.55, 1), 0.20), M4(-0.28, 0.42, 0.05, 0, 0, 0, [1, 0.8, 1])],
-    [noiseDisplace(new THREE.IcosahedronGeometry(0.62, 1), 0.20), M4(0.22, 0.50, -0.08, 0, 0, 0, [1, 0.82, 1])],
-    [noiseDisplace(new THREE.IcosahedronGeometry(0.48, 1), 0.21), M4(0.02, 0.68, 0.16, 0, 0, 0, [1, 0.8, 1])],
-    [noiseDisplace(new THREE.IcosahedronGeometry(0.42, 1), 0.20), M4(0.08, 0.38, -0.30, 0, 0, 0, [1, 0.78, 1])],
-  ]);
+  /* ROUND 8: scatter bushes are leaf-cluster CARDS now (same
+     scene3 texture as the tree canopies) — the noise blobs are gone */
+  const bushGeo = clusterCardGeo(0.5);
   const bush = new THREE.InstancedMesh(bushGeo,
-    new THREE.MeshStandardMaterial({map: LEAF_TEX, color: 0xffffff, roughness: 1, metalness: 0, envMapIntensity: 0.4}), 150);
+    new THREE.MeshStandardMaterial({map: LEAF_CLUSTER_TEX, alphaTest: 0.42, side: THREE.DoubleSide, color: 0xa9bda2, roughness: 1, metalness: 0, envMapIntensity: 0.4}), 150);
   /* ROUND 6: the old cone "tufts" are gone — real blade-textured grass
      tufts live in their own block below (6000 instanced, sway-ready) */
   const stripStone = new THREE.InstancedMesh(rockGeo(0.10), rockMat, 130);
@@ -710,7 +664,7 @@ function blobGeo(r, wobble, squashY) {
       const straw = rnd() < 0.18;
       const gr = g.createLinearGradient(0, h, 0, tipY);
       if (straw) { gr.addColorStop(0, '#7d7038'); gr.addColorStop(1, '#cdb96e'); }
-      else { gr.addColorStop(0, '#2a4d1c'); gr.addColorStop(0.55, '#4a7d2c'); gr.addColorStop(1, '#8ab95c'); }
+      else { gr.addColorStop(0, '#39491e'); gr.addColorStop(0.55, '#5f7031'); gr.addColorStop(1, '#9aa65c'); }   // ROUND 8: blade gradient shifted to the photo ground's olive tones
       g.fillStyle = gr;
       g.beginPath();
       g.moveTo(bx - 3.2, h);
@@ -731,7 +685,7 @@ function blobGeo(r, wobble, squashY) {
     new THREE.MeshStandardMaterial({map: bladeTex, alphaTest: 0.42, side: THREE.DoubleSide, roughness: 1, metalness: 0, envMapIntensity: 0.35}), GN);
   const gx = new Float32Array(GN), gz = new Float32Array(GN), grot = new Float32Array(GN),
         gs = new Float32Array(GN), gh = new Float32Array(GN), gph = new Float32Array(GN);
-  const GTINTS = ['#7fb84f', '#5da23c', '#93c465', '#b7ad62', '#4c8f31'];
+  const GTINTS = ['#75823a', '#66742e', '#87913f', '#a89e58', '#59682a', '#7d8a44'];   // ROUND 8: re-tinted to the aerial_grass_rock photo tones (olive field greens + dry straw) so tufts + photo ground read as ONE grass system
   const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), V = new THREE.Vector3(), S = new THREE.Vector3();
   const col = new THREE.Color();
   /* density field for rejection sampling (see header): base carpet
@@ -1115,7 +1069,7 @@ function partMatrix(name, P) {
                      return new THREE.Matrix4().compose(elR, q, new THREE.Vector3(1, 1, 1)); }
     case 'handL':  return new THREE.Matrix4().setPosition(handL);
     case 'handR':  return new THREE.Matrix4().setPosition(handR);
-    case 'gunMetal': case 'gunPoly': case 'gunWood': case 'gunVent':
+    case 'gunMetal': case 'gunPoly': case 'gunWood': case 'gunVent': case 'gunSling':
       return Rf.clone();   // ROUND 6: the whole gun is pre-built in rifle-frame space around GRIP_REAR / GRIP_FRONT
   }
   return new THREE.Matrix4();
@@ -1131,7 +1085,8 @@ function soldierSpec({camo, vestCol, skinCol, helmetCol, gun}) {
     boot:   new THREE.MeshStandardMaterial({color: 0x2e2419, roughness: 0.95, metalness: 0.0, envMapIntensity: 0.3}),
     faceDk: new THREE.MeshStandardMaterial({color: 0x2a1c12, roughness: 0.8, metalness: 0.0, envMapIntensity: 0.3}),
     /* ROUND 6 gun materials — gunmetal / polymer / vented polymer / wood */
-    gunMetal: new THREE.MeshStandardMaterial({color: 0x2a2e33, roughness: 0.42, metalness: 0.72, envMapIntensity: 0.85}),
+    gunMetal: new THREE.MeshStandardMaterial({color: 0x1e2126, roughness: 0.38, metalness: 0.72, envMapIntensity: 1.0}),   // ROUND 8: darker + more env so edges catch light against the bright uniform
+    strap:    new THREE.MeshStandardMaterial({color: 0x23211c, roughness: 0.92, metalness: 0.0, envMapIntensity: 0.35}),
     polymer:  new THREE.MeshStandardMaterial({color: 0x191b1e, roughness: 0.72, metalness: 0.08, envMapIntensity: 0.5}),
     polymerVent: new THREE.MeshStandardMaterial({map: VENT_TEX, roughness: 0.7, metalness: 0.08, envMapIntensity: 0.5}),
     wood:     new THREE.MeshStandardMaterial({map: WOOD_TEX, roughness: 0.78, metalness: 0.0, envMapIntensity: 0.45}),
@@ -1175,53 +1130,63 @@ function soldierSpec({camo, vestCol, skinCol, helmetCol, gun}) {
      warm-brown wooden stock + handguard make the silhouette unmistakably
      different from across the strip. */
   const GB = (w, h, d, x, y, z, ex = 0, ey = 0, ez = 0) => [new THREE.BoxGeometry(w, h, d), M4(x, y, z, ex, ey, ez)];
+  /* ROUND 8 sling: dark strap on a sagging curve under the rifle
+     (stock -> handguard, -X underside so it clears grip + magazine).
+     One part in the shared spec — heroes AND crowd both carry it. */
+  const slingGeo = new THREE.TubeGeometry(new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-0.048, -0.36, 0), new THREE.Vector3(-0.19, -0.14, 0.005),
+    new THREE.Vector3(-0.21, 0.08, 0.005), new THREE.Vector3(-0.048, 0.32, 0),
+  ]), 20, 0.0085, 5, false);
   const GC = (r, len, x, y, z, seg = 10) => [new THREE.CylinderGeometry(r, r, len, seg), M4(x, y, z)];
-  const gripGeo = GB(0.044, 0.05, 0.125, GRIP_REAR[0], GRIP_REAR[1] - 0.005, GRIP_REAR[2] + 0.003, 0.25); // angled pistol grip, hand anchor at its centre
+  const gripGeo = GB(0.054, 0.058, 0.140, GRIP_REAR[0], GRIP_REAR[1] - 0.005, GRIP_REAR[2] + 0.003, 0.25); // angled pistol grip, hand anchor at its centre (ROUND 8: thickened, centre/anchor unchanged)
   const guardGeo = GB(0.018, 0.075, 0.012, 0, -0.112, 0.060);                                            // trigger guard hint
   const gunParts = gun === 'us' ? [
     ['gunPoly', mergeGeos([
-      GB(0.050, 0.26, 0.105, 0, -0.385, -0.002),              // buttstock, tapered read via pad + riser
-      GB(0.054, 0.035, 0.120, 0, -0.522, -0.002),             // butt pad
-      GB(0.020, 0.15, 0.090, 0.033, -0.370, 0),               // cheek riser (top-edge slope)
+      GB(0.062, 0.26, 0.128, 0, -0.385, -0.002),              // buttstock (ROUND 8: ~30% thicker, clearer shoulder shape)
+      GB(0.066, 0.035, 0.142, 0, -0.522, -0.002),             // butt pad
+      GB(0.026, 0.15, 0.110, 0.036, -0.370, 0),               // cheek riser (top-edge slope)
       gripGeo, guardGeo,
-      GB(0.040, 0.055, 0.165, 0, -0.052, 0.098, 0.16),        // STANAG magazine, slight forward cant
+      GB(0.050, 0.062, 0.205, 0, -0.052, 0.102, 0.16),        // STANAG magazine (ROUND 8: bigger), slight forward cant
     ]), M.polymer, false],
     ['gunMetal', mergeGeos([
-      GB(0.054, 0.24, 0.082, 0, -0.130, 0.004),               // receiver
-      GC(0.020, 0.09, 0, -0.265, 0),                          // buffer tube
-      GC(0.016, 0.19, 0, 0.445, 0),                           // barrel
-      GC(0.025, 0.055, 0, 0.558, 0),                          // birdcage muzzle
-      [new THREE.TorusGeometry(0.026, 0.0045, 6, 12), M4(0, 0.545, 0, Math.PI / 2)],
-      [new THREE.TorusGeometry(0.026, 0.0045, 6, 12), M4(0, 0.568, 0, Math.PI / 2)],  // muzzle slots
-      GB(0.046, 0.06, 0.050, 0, 0.400, 0),                    // gas block
-      GB(0.014, 0.05, 0.030, 0.030, 0.400, 0),                // front sight post (top edge, foot on the gas block)
-      GB(0.040, 0.10, 0.045, 0.055, -0.030, 0),               // optic sight
-      GB(0.028, 0.05, 0.030, 0.034, -0.030, 0),               // optic mount
+      GB(0.070, 0.24, 0.106, 0, -0.130, 0.004),               // receiver (ROUND 8: thicker)
+      GC(0.024, 0.09, 0, -0.265, 0),                          // buffer tube
+      GC(0.021, 0.19, 0, 0.445, 0),                           // barrel (ROUND 8: thicker)
+      GC(0.032, 0.065, 0, 0.558, 0),                          // birdcage muzzle (ROUND 8: bigger)
+      [new THREE.TorusGeometry(0.033, 0.0055, 6, 12), M4(0, 0.545, 0, Math.PI / 2)],
+      [new THREE.TorusGeometry(0.033, 0.0055, 6, 12), M4(0, 0.570, 0, Math.PI / 2)],  // muzzle slots
+      GB(0.058, 0.07, 0.062, 0, 0.400, 0),                    // gas block (ROUND 8: bigger)
+      GB(0.018, 0.08, 0.038, 0.038, 0.400, 0),                // front sight post (ROUND 8: taller)
+      GB(0.052, 0.125, 0.058, 0.064, -0.030, 0),              // optic sight (ROUND 8: bigger)
+      GB(0.034, 0.06, 0.038, 0.042, -0.030, 0),               // optic mount
     ]), M.gunMetal, false],
     ['gunVent', mergeGeos([
-      GB(0.064, 0.30, 0.072, 0, GRIP_FRONT[1], 0),            // vented handguard, centred on the front-hand anchor
+      GB(0.084, 0.30, 0.094, 0, GRIP_FRONT[1], 0),            // vented handguard (ROUND 8: thicker), centred on the front-hand anchor
     ]), M.polymerVent, false],
+    ['gunSling', slingGeo, M.strap, false],
   ] : [
     ['gunWood', mergeGeos([
-      GB(0.052, 0.27, 0.100, 0, -0.395, -0.002),              // wooden buttstock
-      GB(0.054, 0.030, 0.110, 0, -0.538, -0.002),             // butt plate edge
-      GB(0.062, 0.26, 0.075, 0, GRIP_FRONT[1], 0),            // wooden handguard, centred on the front-hand anchor
+      GB(0.066, 0.27, 0.124, 0, -0.395, -0.002),              // wooden buttstock (ROUND 8: thicker, clearer shoulder shape)
+      GB(0.068, 0.030, 0.134, 0, -0.538, -0.002),             // butt plate edge
+      GB(0.082, 0.26, 0.096, 0, GRIP_FRONT[1], 0),            // wooden handguard (ROUND 8: thicker), centred on the front-hand anchor
     ]), M.wood, false],
     ['gunMetal', mergeGeos([
-      GB(0.052, 0.28, 0.075, 0, -0.100, 0.004),               // stamped receiver
-      GC(0.015, 0.28, 0, 0.470, 0),                           // long barrel
-      GC(0.023, 0.05, 0, 0.628, 0),                           // muzzle nut
-      GB(0.040, 0.07, 0.045, 0, 0.550, 0),                    // front sight block
-      GB(0.012, 0.045, 0.025, 0.024, 0.550, 0),               // front sight post (foot on the sight block)
-      GB(0.045, 0.06, 0.040, 0.040, -0.005, 0),               // rear sight block
-      GC(0.013, 0.24, 0.045, 0.280, 0),                       // gas tube (top edge)
-      GC(0.005, 0.30, 0, 0.420, 0.038, 6),                    // cleaning rod under the barrel
-      GB(0.040, 0.06, 0.080, 0, -0.045, 0.078, 0.10),         // banana magazine, 4 slabs curving forward
-      GB(0.040, 0.06, 0.080, 0, -0.026, 0.120, 0.32),
-      GB(0.040, 0.06, 0.080, 0, 0.004, 0.154, 0.55),
-      GB(0.040, 0.06, 0.080, 0, 0.044, 0.178, 0.78),
+      GB(0.068, 0.28, 0.098, 0, -0.100, 0.004),               // stamped receiver (ROUND 8: thicker)
+      GC(0.020, 0.28, 0, 0.470, 0),                           // long barrel (ROUND 8: thicker)
+      GC(0.030, 0.06, 0, 0.628, 0),                           // muzzle nut (ROUND 8: bigger)
+      GB(0.050, 0.085, 0.056, 0, 0.550, 0),                   // front sight block (ROUND 8: bigger)
+      GB(0.016, 0.07, 0.032, 0.030, 0.550, 0),                // front sight post (ROUND 8: taller)
+      GB(0.056, 0.07, 0.050, 0.046, -0.005, 0),               // rear sight block (ROUND 8: bigger)
+      GC(0.017, 0.24, 0.052, 0.280, 0),                       // gas tube (top edge)
+      GC(0.0065, 0.30, 0, 0.420, 0.042, 6),                   // cleaning rod under the barrel
+      GB(0.050, 0.068, 0.104, 0, -0.048, 0.082, 0.10),       // banana magazine (ROUND 8: 5 slabs, longer + deeper curve)
+      GB(0.050, 0.068, 0.104, 0, -0.028, 0.128, 0.32),
+      GB(0.050, 0.068, 0.104, 0, 0.002, 0.166, 0.55),
+      GB(0.050, 0.068, 0.104, 0, 0.038, 0.196, 0.78),
+      GB(0.050, 0.068, 0.104, 0, 0.078, 0.214, 1.00),
     ]), M.gunMetal, false],
     ['gunPoly', mergeGeos([gripGeo, guardGeo]), M.polymer, false],
+    ['gunSling', slingGeo, M.strap, false],
   ];
   const parts = [
     // name, geometry, material, castShadow — transforms come from partMatrix(name, pose)
