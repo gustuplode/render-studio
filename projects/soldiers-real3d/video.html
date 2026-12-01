@@ -1620,6 +1620,14 @@ const hemi = scene.children.find(o => o.isHemisphereLight);
 const ARM_R = ['armUpR', 'armFoR', 'handR', 'bunchR', 'patchR'];
 const ARM_L = ['armUpL', 'armFoL', 'handL', 'bunchL', 'patchL'];
 const GUN_PARTS = ['gunMetal', 'gunPoly', 'gunWood', 'gunVent', 'gunSling'];
+/* FILM salute: hand target in head-local (soldier) space — OUTSIDE the
+   brim rim (rim radius 0.212): the old point (0.175,1.715,0.055) sat at
+   horizontal radius 0.17-0.21 from the head axis, so the hand sphere
+   (r 0.052) was swallowed by the helmet/brim and the salute never read.
+   New point: radius 0.25, hand centre 0.038 from the rim point. */
+const SALUTE_PT = [0.235, 1.702, 0.085];
+const SALUTE_ELB = [0.50, 1.13, 0.12];
+const HEAD_PARTS = ['skull', 'jaw', 'brow', 'helmet', 'brim', 'strapL', 'strapR', 'chinStrap'];
 const LEGS = ['thighL', 'shinL', 'thighR', 'shinR', 'bootL', 'bootR', 'foldL', 'foldR'];
 const ALL_PARTS = Object.keys(HEROES[0] ? (function () { const o = {}; for (const m of HEROES[0].grp.children) if (m.userData.part) o[m.userData.part] = 1; return o; })() : {});
 for (const h of HEROES) {
@@ -1632,16 +1640,39 @@ for (const h of HEROES) {
   h.gripHand = applyTo(rifleM(h.P), ...GRIP_REAR);          // where the right hand rests at base pose
   h.gripElb = applyTo(U0, ...J0.elbR);
   h.shR = applyTo(U0, ...J0.shR);
-  h.saluteHand = applyTo(headM(h.P), 0.175, 1.715, 0.055);  // right brim edge, through the head matrix
-  h.saluteElb = new THREE.Vector3(0.47, 1.16, 0.09);
+  h.saluteHand = applyTo(headM(h.P), ...SALUTE_PT);  // right brim edge, through the head matrix
+  h.saluteElb = new THREE.Vector3(...SALUTE_ELB);
+  /* face extras (eyes, nose, mouth, helmet band) carry no part tag —
+     capture their base transforms so the salute's head-straightening
+     can ride them along via a headM delta (fingers excluded). */
+  h.headExtras = [];
+  { const finSet = new Set([...h.finsR, ...h.finsL]);
+    for (const m of h.grp.children)
+      if (!m.userData.part && !finSet.has(m) && m.position.y > 1.55)
+        h.headExtras.push({m, p: m.position.clone(), q: m.quaternion.clone()}); }
   h.basePos = new THREE.Vector3(h.x, 0, h.z);
   h.basePos = new THREE.Vector3(h.x, 0, h.z);
-  h._sw = false; h._arm = false; h._cr = false; h._finHide = false; h._rf = false; h._finHideL = false;
+  h._sw = false; h._arm = false; h._cr = false; h._finHide = false; h._rf = false; h._finHideL = false; h._sal = false;
 }
 const US_CMD = HEROES[2], IN_CMD = HEROES[4];               // slot heroes facing across the strip
 const _sv = new THREE.Vector3();
 function rePlace(h, P, names) {
   for (const nm of names) { const m = h.parts[nm]; if (m) partMatrix(nm, P).decompose(m.position, m.quaternion, _sv); }
+}
+/* FILM salute verification (like GRIP_OK): full salute pose (s = 1,
+   head straightened — the line-15 mid state) on both commanders;
+   distance from the placed right hand to the helmet brim rim point
+   in the hand's own direction. */
+{
+  const check = (h) => {
+    const P2 = Object.assign({}, h.P, {headYaw: 0});
+    const target = applyTo(headM(P2), ...SALUTE_PT);
+    P2.handROver = target.toArray(); P2.elbROver = [...SALUTE_ELB];
+    const hand = new THREE.Vector3().setFromMatrixPosition(partMatrix('handR', P2));
+    const d = new THREE.Vector3(target.x, 0, target.z).setLength(0.212);
+    return hand.distanceTo(applyTo(headM(P2), d.x, 1.698, d.z));
+  };
+  console.log('SALUTE_OK in=' + check(IN_CMD).toFixed(3) + ' us=' + check(US_CMD).toFixed(3) + ' (soldier-local m, target < 0.05)');
 }
 /* per-hero blob shadows (heroes walk in V2 — the baked instanced
    blobs only cover the two instanced blocks now) */
@@ -1651,7 +1682,7 @@ const heroBlobs = HEROES.map(h => {
   b.rotation.x = -Math.PI / 2; b.position.set(h.x, 0.03, h.z); b.renderOrder = 1; scene.add(b); return b;
 });
 /* V2 line 14: tiranga badge that appears on US hero 0's helmet */
-const badge = new THREE.Mesh(new THREE.PlaneGeometry(0.11, 0.075),
+const badge = new THREE.Mesh(new THREE.PlaneGeometry(0.176, 0.12),
   new THREE.MeshStandardMaterial({map: IN_FLAG_TEX, roughness: 0.9, metalness: 0, envMapIntensity: 0.4, side: THREE.DoubleSide}));
 badge.visible = false;
 HEROES[0].grp.add(badge);
@@ -1691,7 +1722,7 @@ const SHOTS1 = [
   {a: V3(0, 1.8, 9), b: V3(0, 1.7, 5), ta: V3(0, 1.4, -2), tb: V3(0, 1.4, -4)},                      // 10 face-off two-shot down the strip
   {a: V3(11.8, 1.35, 14), b: V3(11.8, 1.3, -2), ta: V3(15.2, 1.25, 8), tb: V3(15.2, 1.2, -6)},       // 11 rifle-line macro pan
   {a: V3(-38, 20, 64), b: V3(-34, 18, 58), ta: V3(0, 0, 4), tb: V3(2, 0, 6)},                       // 12 wide, held breath, slow creep
-  {a: V3(10.6, 1.7, 31.4), b: V3(11.4, 1.6, 30.0), ta: V3(14.8, 1.45, 27.7), tb: V3(14.9, 1.5, 27.6)}, // 13 IN commander raises (salute)
+  {a: V3(10.2, 1.7, 29.6), b: V3(10.75, 1.64, 29.95), ta: V3(14.9, 1.45, 31.85), tb: V3(15.0, 1.5, 31.9)}, // 13 IN commander raises (salute) — retargeted ON him (15, 31.9): the old target (14.8, 27.7) left him ~55 deg off-axis, out of frame (head projected x=227%); now head x 50%, saluting hand x 57-58% (projection-verified)
   {a: V3(-19.6, 1.7, 5.2), b: V3(-18.8, 1.6, 4.0), ta: V3(-15.2, 1.45, 1.3), tb: V3(-15.1, 1.5, 1.2)},  // 14 US commander answers (salute)
   {a: V3(9.3, 1.62, 41.8), b: V3(9.55, 1.60, 41.55), ta: V3(12.95, 1.25, 39.8), tb: V3(13.15, 1.24, 39.7)}, // 15 salute CLOSE — eye-level on the IN forward pair from the strip (their front three-quarter; mixed US+IN impossible, pair faces SW so IN rank fills the background), slow push-in; heads x 18%/85%, near hero ~44% of frame height, hands-to-brim at the heads
   {a: V3(-20, 26, 40), b: V3(-30, 60, 80), ta: V3(0, 0, 6), tb: V3(0, 0, 8)},                        // 16 end frame, drone pull-up
@@ -1716,7 +1747,7 @@ const SHOTS2 = [
 
 /* ---------------- per-frame film update ---------------- */
 let filmAnimActive = false, lastRain = -1;
-const _v1 = new THREE.Vector3(), _v2 = new THREE.Vector3(), _wv = new THREE.Vector3();
+const _v1 = new THREE.Vector3(), _v2 = new THREE.Vector3(), _wv = new THREE.Vector3(), _one = new THREE.Vector3(1, 1, 1);
 function heroFrame(h, ch) {
   let P2 = null; const need = new Set();
   const swingOn = ch.swingAmp > 0.002, armOn = ch.armS > 0.002, crOn = ch.crouch > 0.002;
@@ -1743,13 +1774,34 @@ function heroFrame(h, ch) {
     for (const n of ARM_L) need.add(n);
     for (const n of ARM_R) need.add(n);   // right hand tracks the blended rifle until the handshake override takes it
   }
+  /* FILM salute (V1): right hand to the brim, head straightens as the
+     arm rises; the rifle stays in the left hand in its chest carry.
+     The hand target is recomputed through the STRAIGHTENED head
+     matrix, and the untagged face extras ride along via a headM
+     delta from their base transforms, so eyes/brows stay glued. */
+  const salOn = (ch.saluteS || 0) > 0.002;
+  if (salOn || h._sal) {
+    const s = salOn ? ch.saluteS : 0;
+    P2 = P2 || Object.assign({}, h.P);
+    P2.headYaw = h.P.headYaw * (1 - s);
+    _v1.lerpVectors(h.gripHand, applyTo(headM(P2), ...SALUTE_PT), s);
+    _v2.lerpVectors(h.gripElb, h.saluteElb, s);
+    P2.handROver = [_v1.x, _v1.y, _v1.z]; P2.elbROver = [_v2.x, _v2.y, _v2.z];
+    ARM_R.forEach(n => need.add(n));
+    HEAD_PARTS.forEach(n => need.add(n));
+    const D = new THREE.Matrix4().multiplyMatrices(headM(P2), new THREE.Matrix4().copy(headM(h.P)).invert());
+    for (const e of h.headExtras) {
+      D.clone().multiply(new THREE.Matrix4().compose(e.p, e.q, _one)).decompose(e.m.position, e.m.quaternion, _sv);
+    }
+    h._sal = salOn;
+  }
   if (crOn || h._cr) {
     P2 = P2 || Object.assign({}, h.P);
     P2.lean = h.P.lean + 0.17 * (crOn ? ch.crouch : 0);
     for (const n of ALL_PARTS) need.add(n);
   }
   if (P2) { rePlace(h, P2, [...need]); filmAnimActive = true; }
-  const hideR = (armOn && ch.armS > 0.4) || (rifleOn && ch.rifleS > 0.4);
+  const hideR = (armOn && ch.armS > 0.4) || (salOn && ch.saluteS > 0.4) || (rifleOn && ch.rifleS > 0.4);
   if (hideR !== h._finHide) { for (const m of h.finsR) m.visible = !hideR; h._finHide = hideR; }
   const hideL = rifleOn && ch.rifleS > 0.4;
   if (hideL !== h._finHideL) { for (const m of h.finsL) m.visible = !hideL; h._finHideL = hideL; }
@@ -1780,7 +1832,7 @@ function updateFilm(t) {
   usPivot.rotation.z = Math.sin(t * 0.9) * 0.0022; usPivot.rotation.x = Math.sin(t * 0.73 + 1.3) * 0.0015;
   inPivot.rotation.z = Math.sin(t * 0.9 + 2.1) * 0.0022; inPivot.rotation.x = Math.sin(t * 0.81 + 0.4) * 0.0015;
   /* default hero channels */
-  const CH = HEROES.map(() => ({swingAmp: 0, swingPhase: 0, armS: 0, armHand: null, armElb: null, crouch: 0}));
+  const CH = HEROES.map(() => ({swingAmp: 0, swingPhase: 0, armS: 0, armHand: null, armElb: null, crouch: 0, saluteS: 0}));
   if (FILM_V === 2) {
     /* line 1: US block marches in from x=-260 (centre) to its mark */
     const t1 = lineStart(1), q = sstep(t / t1), dist = 221 * q;
@@ -1858,11 +1910,14 @@ function updateFilm(t) {
       headM(HEROES[0].P).multiply(TM(0, 1.745, 0.150, -0.07, 0, 0)).decompose(badge.position, badge.quaternion, _sv);
     }
   } else {
-    /* V1 salutes: line 13 IN commander, line 14 US commander, line 15 all 8 heroes */
+    /* V1 salutes: line 13 IN commander, line 14 US commander, line 15
+       all 8 heroes — dedicated saluteS channel (heroFrame computes
+       the hand target through the straightening head; the old armS
+       path aimed at a point inside the brim disc and never read) */
     const sAll = sstep((t - lineStart(14)) / 1.2);
-    for (let i = 0; i < 8; i++) { CH[i].armS = sAll; CH[i].armHand = HEROES[i].saluteHand; CH[i].armElb = HEROES[i].saluteElb; }
-    CH[4].armS = Math.max(CH[4].armS, sstep((t - lineStart(12)) / 1.1));
-    CH[2].armS = Math.max(CH[2].armS, sstep((t - lineStart(13)) / 0.9));
+    for (let i = 0; i < 8; i++) CH[i].saluteS = sAll;
+    CH[4].saluteS = Math.max(CH[4].saluteS, sstep((t - lineStart(12)) / 1.1));
+    CH[2].saluteS = Math.max(CH[2].saluteS, sstep((t - lineStart(13)) / 0.9));
   }
   for (let i = 0; i < 8; i++) heroFrame(HEROES[i], CH[i]);
   for (let i = 0; i < 8; i++) heroBlobs[i].position.set(HEROES[i].grp.position.x, 0.03, HEROES[i].grp.position.z);
