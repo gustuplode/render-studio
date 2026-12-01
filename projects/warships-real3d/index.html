@@ -318,6 +318,70 @@ function railing(parent, cx, cz, w, d, baseY) {
   for (const px of [-w / 2, 0, w / 2]) for (const pz of [-d / 2, d / 2]) box(0.06, 1.05, 0.06, MAT.gun, cx + px, baseY + 0.52, cz + pz, parent);
 }
 
+/* ---------------- CREW (round 4): visible people, real human scale ----------------
+   Abid's rule: khaali vehicle = FAIL. Figures are 1.75 m against the ship's
+   own scale (hull 121 m, main deck ~7 m over the water, bridge deck 16.6 m).
+   Bodies are capsules/spheres (lofted forms, no box men): legs, torso, head,
+   jointed arm groups with station poses (stand / point / binoculars / rail).
+   Navy uniforms, white sailor caps (officers: peaked cap + brim, turret
+   crews: helmets), varied skin tones. Every figure casts shadow so the feet
+   sit ON the deck, never floating. */
+let CREW_TOTAL = 0;
+const SKIN_TONES = [0xe9b98c, 0xc98a5e, 0x8d5a3b, 0x6e4530, 0xf2c9a2];
+const skinMats = SKIN_TONES.map(c => new THREE.MeshStandardMaterial({color: c, metalness: 0.0, roughness: 0.62, envMapIntensity: 0.55}));
+const CREW_MAT = {
+  jacket: new THREE.MeshStandardMaterial({color: 0x2a3d66, metalness: 0.05, roughness: 0.85, envMapIntensity: 0.5}),
+  officer: new THREE.MeshStandardMaterial({color: 0x16233c, metalness: 0.05, roughness: 0.82, envMapIntensity: 0.5}),
+  trousers: new THREE.MeshStandardMaterial({color: 0x1a2438, metalness: 0.05, roughness: 0.88, envMapIntensity: 0.45}),
+  capWhite: new THREE.MeshStandardMaterial({color: 0xe8ecf0, metalness: 0.05, roughness: 0.7, envMapIntensity: 0.6}),
+  helmet: new THREE.MeshStandardMaterial({color: 0x3a4249, metalness: 0.4, roughness: 0.5, envMapIntensity: 0.8}),
+  boot: new THREE.MeshStandardMaterial({color: 0x101216, metalness: 0.2, roughness: 0.6}),
+};
+const legGeo = new THREE.CapsuleGeometry(0.072, 0.60, 3, 8);
+const torsoGeo = new THREE.CapsuleGeometry(0.165, 0.40, 4, 10);
+const headGeo = new THREE.SphereGeometry(0.115, 14, 10);
+const armGeo = new THREE.CapsuleGeometry(0.055, 0.48, 3, 8); armGeo.translate(0, -0.27, 0); // pivot at shoulder
+function buildFigure(pose = 'stand', opts = {}) {
+  const f = new THREE.Group();
+  const skin = skinMats[Math.floor(rnd() * SKIN_TONES.length)];
+  const cloth = opts.officer ? CREW_MAT.officer : CREW_MAT.jacket;
+  for (const sx of [-1, 1]) { // legs + boots
+    const leg = new THREE.Mesh(legGeo, CREW_MAT.trousers); leg.position.set(sx * 0.09, 0.44, 0); f.add(leg);
+    const boot = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.06, 0.24), CREW_MAT.boot); boot.position.set(sx * 0.09, 0.03, 0.04); f.add(boot);
+  }
+  const torso = new THREE.Mesh(torsoGeo, cloth); torso.scale.set(1, 1, 0.8); torso.position.y = 1.13; f.add(torso);
+  const head = new THREE.Mesh(headGeo, skin); head.position.y = 1.585; f.add(head);
+  if (opts.helmet) { // turret-crew helmet
+    const hm = new THREE.Mesh(new THREE.SphereGeometry(0.135, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), CREW_MAT.helmet);
+    hm.position.y = 1.615; f.add(hm);
+  } else if (opts.officer) { // peaked cap: crown + black brim
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.118, 0.125, 0.085, 12), CREW_MAT.capWhite); cap.position.y = 1.70; f.add(cap);
+    const brim = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.02, 0.11), CREW_MAT.boot); brim.position.set(0, 1.662, 0.125); f.add(brim);
+  } else { // sailor's white cap
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.128, 0.132, 0.07, 12), CREW_MAT.capWhite); cap.position.y = 1.695; f.add(cap);
+  }
+  const arm = (side, rx, rz) => {
+    const grp = new THREE.Group(); grp.position.set(side * 0.22, 1.37, 0);
+    grp.add(new THREE.Mesh(armGeo, cloth)); grp.rotation.set(rx, 0, rz); f.add(grp);
+  };
+  if (pose === 'point') { arm(1, -2.2, 0); arm(-1, 0.06, -0.12); }            // right arm up at the jets
+  else if (pose === 'binoculars') { arm(1, -2.35, 0.45); arm(-1, -2.35, -0.45);
+    const bin = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.07, 0.08), CREW_MAT.boot); bin.position.set(0, 1.585, 0.16); f.add(bin); }
+  else if (pose === 'rail') { arm(1, -0.75, 0.10); arm(-1, -0.75, -0.10); }   // both hands toward the rail
+  else { arm(1, 0.06, 0.12); arm(-1, 0.06, -0.12); }                          // stand at station
+  f.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  CREW_TOTAL++;
+  return f;
+}
+/* main-deck surface height at (z, x): station deckY + the deck's centre ridge */
+function deckYAt(z, x = 0) {
+  const S = STATIONS;
+  let i = 0; while (i < S.length - 2 && z > S[i + 1].z) i++;
+  const a = S[i], b = S[i + 1], t = THREE.MathUtils.clamp((z - a.z) / (b.z - a.z), 0, 1);
+  const dy = a.deckY + (b.deckY - a.deckY) * t, hb = a.hb + (b.hb - a.hb) * t;
+  return dy + 0.02 + 0.28 * Math.max(0, 1 - Math.abs(x) / (hb * 0.99));
+}
+
 function turret(parent, x, z, flip) {
   const g = new THREE.Group(); g.position.set(x, 8.1, z); if (flip) g.rotation.y = Math.PI;
   cyl(3.4, 3.8, 1.1, MAT.supDark, 0, 0.4, 0, g);
@@ -336,7 +400,7 @@ function turret(parent, x, z, flip) {
   for (const sx of [-1, 1]) { const cap = new THREE.Mesh(new THREE.SphereGeometry(0.32, 10, 8), MAT.gun); cap.position.set(sx * 1.7, 3.05, -0.3); cap.castShadow = true; g.add(cap); }
   parent.add(g);
 }
-function buildWarship(num) {
+function buildWarship(num, crewLevel = 'light') {
   const g = new THREE.Group();
   const hull = new THREE.Mesh(hullGeometry(), MAT.hull); hull.castShadow = true; hull.receiveShadow = true; g.add(hull);
   const deck = new THREE.Mesh(deckGeometry(), MAT.deck); deck.receiveShadow = true; g.add(deck);
@@ -457,6 +521,38 @@ function buildWarship(num) {
   });
   const wake = new THREE.Mesh(new THREE.PlaneGeometry(52, 175), new THREE.MeshStandardMaterial({map: wakeTex, transparent: true, opacity: 0.85, roughness: 0.3, metalness: 0, depthWrite: false, envMapIntensity: 1.1}));
   wake.rotation.x = -Math.PI / 2; wake.rotation.z = Math.PI; wake.position.set(0, 0.28, -60 - 84); wake.renderOrder = 1; g.add(wake);
+  /* CREW placements (local ship coords, y = the surface the feet stand on).
+     Hero: full stations. Fleet: bridge + deck silhouettes so no ship reads
+     empty at distance. Bridge crew stand on the OPEN BRIDGE WINGS (deck
+     y 16.6, either side of the upper house) — faces/figures fully readable,
+     not hidden behind the bridge glass. */
+  const addCrew = (x, y, z, rotY, pose, opts) => { const f = buildFigure(pose, opts); f.position.set(x, y, z); f.rotation.y = rotY; g.add(f); };
+  const P = Math.PI;
+  if (crewLevel === 'full') {
+    addCrew(-4.15, 16.6, -6, -P / 2, 'rail', {officer: true});        // bridge wing, port officer
+    addCrew(4.15, 16.6, -6, P / 2, 'point', {officer: true});         // bridge wing, stbd officer pointing at the jets
+    addCrew(0, 16.6, -11.2, 0, 'rail', {officer: true});              // bridge front officer
+    addCrew(-3, 8.7, 30, 0, 'stand', {});                             // fore deck by the fore turret
+    addCrew(3.2, 8.7, 22, P / 2, 'rail', {});                         // fore deck, stbd rail
+    addCrew(2.4, deckYAt(51, 2.4), 51, P, 'stand', {});               // forecastle, anchor gang
+    addCrew(-2.4, deckYAt(52.5, -2.4), 52.5, 0, 'stand', {});         // forecastle, anchor gang
+    addCrew(7.4, deckYAt(12, 7.4), 12, P / 2, 'rail', {});            // main deck edge, stbd
+    addCrew(-7.4, deckYAt(8, -7.4), 8, -P / 2, 'stand', {});          // main deck edge, port
+    addCrew(4.5, 10.6, -14, P / 2, 'stand', {});                      // level-1 roof, stbd
+    addCrew(-4.5, 10.6, -2, P, 'rail', {});                           // level-1 roof, port
+    addCrew(3, 8.7, -37, P, 'stand', {helmet: true});                 // aft deck by the aft turret
+    addCrew(-3, 8.7, -31, P * 0.8, 'point', {helmet: true});          // aft deck, pointing aft-up
+    addCrew(0.45, 25.26, 2.55, 0, 'binoculars', {officer: true});    // mast lookout platform
+    addCrew(0, deckYAt(-56, 0), -56, P, 'stand', {});                 // stern, by the ensign
+    // lookout platform under the mast (the lookout stands ON it)
+    box(1.7, 0.12, 1.7, MAT.supDark, 0, 25.2, 2, g);
+  } else {
+    addCrew(-4.15, 16.6, -6, -P / 2, 'stand', {officer: true});       // bridge wings
+    addCrew(4.15, 16.6, -6, P / 2, 'stand', {officer: true});
+    addCrew(0, 8.7, 26, 0, 'stand', {});                              // fore deck
+    addCrew(0, deckYAt(51, 0), 51, 0, 'stand', {});                   // forecastle
+    addCrew(0, 8.7, -34, P, 'stand', {helmet: true});                 // aft deck
+  }
   return g;
 }
 
@@ -498,7 +594,10 @@ const canopyTex = canvasTex(256, 128, (g, w, h) => {
   g.fillRect(w * 0.24, 0, 9, h); g.fillRect(w * 0.68, 0, 9, h); // cross frames
   g.fillRect(0, 0, w, 7); g.fillRect(0, h - 7, w, 7); // sill lines
 }, {srgb: true});
-const canopyMat = new THREE.MeshPhysicalMaterial({map: canopyTex, color: 0x8fa9ba, metalness: 0, roughness: 0.05, clearcoat: 1, clearcoatRoughness: 0.06, envMapIntensity: 2.4});
+/* CREW ROUND: canopy tint lightened + transparent so the PILOT reads through
+   it (opaque 0x8fa9ba hid the cockpit completely — empty-jet look). Clearcoat
+   gloss kept; the white helmet silhouette now shows through the glass. */
+const canopyMat = new THREE.MeshPhysicalMaterial({map: canopyTex, color: 0xa9c6d6, metalness: 0, roughness: 0.05, clearcoat: 1, clearcoatRoughness: 0.06, envMapIntensity: 2.4, transparent: true, opacity: 0.52});
 /* burner nozzle petal stripes */
 const petalTex = canvasTex(128, 64, (g, w, h) => {
   for (let x = 0; x < w; x += 10) { g.fillStyle = (x / 10) % 2 ? '#2b3034' : '#454c52'; g.fillRect(x, 0, 10, h); }
@@ -554,6 +653,21 @@ function buildJet(code) {
   for (const sx of [-1, 1]) {
     const cd = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 1.7), new THREE.MeshStandardMaterial({map: codeTex, transparent: true, roughness: 0.45, metalness: 0.3, polygonOffset: true, polygonOffsetFactor: -1}));
     cd.rotation.y = sx * Math.PI / 2; cd.position.set(sx * 0.10, 2.3, 5.0); g.add(cd);
+  }
+  // PILOT (crew round): seat + flight-suited torso + white helmet with dark
+  // visor, sitting up into the canopy bubble so he READS through the glass.
+  {
+    box(0.55, 0.85, 0.28, jetBlack, 0, 0.45, 10.85, g);            // seat back
+    box(0.34, 0.44, 0.20, jetBlack, 0, 1.02, 10.92, g);            // headrest
+    const suit = new THREE.MeshStandardMaterial({color: 0x59614c, metalness: 0.05, roughness: 0.85, envMapIntensity: 0.5});
+    const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.235, 0.38, 4, 10), suit);
+    torso.position.set(0, 0.66, 11.45); torso.rotation.x = 0.18; torso.castShadow = true; g.add(torso);
+    const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.25, 16, 12),
+      new THREE.MeshStandardMaterial({color: 0xe9edf2, metalness: 0.1, roughness: 0.32, envMapIntensity: 0.9}));
+    helmet.position.set(0, 1.20, 11.72); helmet.castShadow = true; g.add(helmet);
+    const visor = new THREE.Mesh(new THREE.SphereGeometry(0.225, 14, 10),
+      new THREE.MeshStandardMaterial({color: 0x11161c, metalness: 0.3, roughness: 0.18, envMapIntensity: 1.2}));
+    visor.scale.set(0.92, 0.60, 0.92); visor.position.set(0, 1.22, 11.84); g.add(visor);
   }
   // canopy glass (framed)
   const can = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), canopyMat);
@@ -614,7 +728,7 @@ const SHIP_PLAN = [ // [x, z, yawDeg, scale, number] — hero first, rest layere
   [-125, -220, 6, 0.98, '08'], [76, -245, -16, 0.93, '04'], [-85, -238, 2, 0.96, '10'],
   [-150, -255, 8, 1.02, '01'],
 ];
-const heroShip = buildWarship(SHIP_PLAN[0][4]);
+const heroShip = buildWarship(SHIP_PLAN[0][4], 'full');
 for (let i = 0; i < SHIP_PLAN.length; i++) {
   const [x, z, yaw, s, num] = SHIP_PLAN[i];
   const ship = i === 0 ? heroShip : buildWarship(num);
@@ -648,6 +762,13 @@ placeJet(-96, 184, -102, 1.05); placeJet(66, 188, -108, 1.05);
 if (shot === 'b') { // alternate: pulled-back wide from the port side — whole count reads, all craft in frame
   camera.position.set(-245, 18, 485);
   camera.lookAt(-5, 34, -70);
+} else if (shot === 'crew') { // CHECK render (not a proof shot): full-res close-up of the hero's
+                              // bridge wings + fore deck so the crew can be verified at 1:1
+  camera.position.set(30, 24, 74);
+  camera.lookAt(-2, 13.5, 38);
+} else if (shot === 'jet') { // CHECK render: full-res close-up of the nearest jet's canopy + pilot
+  camera.position.set(13.5, 82.5, 160);
+  camera.lookAt(3.3, 79, 145.2);
 } else {           // shot a (hero): 26 m up, tilted down so the depth layers stagger
                    // vertically and every hull reads; hero 62.9% of frame width
   camera.position.set(70, 26, 300);
@@ -668,6 +789,7 @@ renderer.render(scene, camera);
   }
   console.log('SATURATION_MEAN ' + (sat / n).toFixed(3) + ' (gate >= 0.45)');
   console.log('SCENE_OK ships=10 jets=10 shot=' + shot);
+  console.log('CREW_OK figures=' + CREW_TOTAL + ' pilots=10 (hero 15, fleet 5 x 9)');
 }
 window.__READY = true;
 </script>
