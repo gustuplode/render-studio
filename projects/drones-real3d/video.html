@@ -1289,20 +1289,58 @@ function updateFilm(t) {
 /* ---------------- frame entry ---------------- */
 renderer.shadowMap.autoUpdate = false;
 let lastShadow = -100;
-const _cp = new THREE.Vector3(), _ct = new THREE.Vector3();
+const _cp = new THREE.Vector3(), _ct = new THREE.Vector3(), _ha = new THREE.Vector3();
+/* ===== Zack D action-camera layer (pure in t; story/shots/models untouched)
+   TIGHT: follow-cam distance scale per line — chase/dive lines pulled in so
+   the subject rides large with the background streaming past.
+   LAG: camera body anchors to the heli's recent past (follow lag + corner
+   overshoot); the aim point lags less, so the heli leads the frame.
+   PUSH: reveal lines (1/5/11) start 38% wide and punch in over ~0.45 s —
+   the hook is already moving at frame 0, no static frames anywhere.
+   KICK: each NEARBY crash impact = one tight positional spike + FOV punch
+   (~5 frames, max envelope only, mass-crash line gentler) — never shake.
+   ROLL: camera banks at 40% of the heli's bank in turns. */
+const CAM_TIGHT = [1, 1, 0.94, 0.92, 1, 0.95, 0.85, 0.85, 0.78, 0.85, 0.62, 0.74, 0.78, 0.9];
+const CAM_LAG = [0.04, 0.06, 0.08, 0.08, 0.05, 0.06, 0.1, 0.08, 0.1, 0.09, 0.11, 0.1, 0.09, 0.07];
+const REVEAL_LINE = i => i === 0 || i === 4 || i === 10;
 window.__renderFrame = (n) => {
   const t0 = performance.now();
   const t = n / FPS;
   const i = lineAt(t);
   const S = SHOTS[i];
-  const p = sstep((t - lineStart(i)) / Math.max(0.01, lineEnd(i) - lineStart(i)));
-  heliPosAt(t, _v1);
-  _cp.copy(_v1).add(_v2.copy(S.a).lerp(S.b, p));
+  const lt = t - lineStart(i);
+  const p = sstep(lt / Math.max(0.01, lineEnd(i) - lineStart(i)));
+  const lag = CAM_LAG[i] || 0.06;
+  heliPosAt(t - lag, _ha);
+  heliPosAt(t - lag * 0.35, _v1);
+  const pCam = Math.min(1.06, p + Math.sin(p * Math.PI) * 0.05);
+  let dist = CAM_TIGHT[i] || 1;
+  if (REVEAL_LINE(i)) dist *= 1 + 0.38 * Math.pow(1 - clamp01(lt / 0.45), 3);
+  _cp.copy(_ha).addScaledVector(_v2.copy(S.a).lerp(S.b, pCam), dist);
   _cp.x += Math.sin(t * 2.7) * 0.35; _cp.y += Math.sin(t * 3.4) * 0.28;
   _ct.copy(_v1).add(_v2.copy(S.la).lerp(S.lb, p));
+  let kick = 0, fovPunch = 0, kx = 0, ky = 0, kz = 0;
+  for (const ev of crashEvents) {
+    const age = t - (ev.t0 + ev.dur);
+    if (age < 0 || age > 0.22) continue;
+    if (ev.point.distanceToSquared(_ha) > 7225) continue;
+    const spike = Math.min(1, age * 28) * Math.exp(-age * 15);
+    if (spike > kick) {
+      kick = spike;
+      fovPunch = Math.sin(Math.PI * clamp01(age / 0.167));
+      kx = Math.sin(ev.idx * 12.9898); ky = Math.cos(ev.idx * 7.13) * 0.7; kz = Math.sin(ev.idx * 3.71);
+    }
+  }
+  const kAmp = i === 12 ? 0.2 : 0.5;
+  _cp.x += kx * kAmp * kick; _cp.y += ky * kAmp * kick; _cp.z += kz * kAmp * kick;
   camera.position.copy(_cp);
   camera.lookAt(_ct);
-  camera.fov = lerp(S.fov[0], S.fov[1], p);
+  const bankNow = Math.sin(t * 1.7) * 0.16 + (LINE_BANK[i] || 0) * p;
+  camera.rotateZ(bankNow * 0.4);
+  let fovNow = lerp(S.fov[0], S.fov[1], p) + 7 * fovPunch * (i === 12 ? 0.5 : 1);
+  if (i === 10) fovNow += 2 * Math.sin(p * Math.PI);
+  else if (i === 6) fovNow += 2 * Math.sin(p * Math.PI);
+  camera.fov = fovNow;
   camera.updateProjectionMatrix();
   updateFilm(t);
   updateStreaks(t);
