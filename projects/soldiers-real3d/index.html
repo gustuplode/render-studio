@@ -24,6 +24,14 @@ import * as THREE from 'three';
    (996 instanced + 4 heroes = exactly 1000 per side), closer
    hero camera (sun pushed out of frame), oblique drone wide,
    finer/more saturated ground + camo, noise hills + tree line.
+   ROUND 4 (variation + polish): Abid — "ped sab ek shape jaise,
+   character bhi waisa hi banaye ho" — identical repetition killed:
+   4 tree types in irregular clusters (also on hills), per-soldier
+   height/build/skin/uniform/helmet variation + 5 pose variants,
+   heroes all different people, rucksack replaces the ball pack,
+   thicker trousers, ground colour zoning, feathered dirt edges,
+   shaded flag cloth. Shot A camera re-aimed at the heroes' FACES
+   (projection-verified). Shot B camera untouched (it passed).
    ================================================================ */
 const W = 1080, H = 1920;
 const shot = new URLSearchParams(location.search).get('shot') || 'a';
@@ -179,6 +187,31 @@ function groundTextures() {
   ground.receiveShadow = true;
   scene.add(ground);
 }
+/* ROUND 4: large-scale colour zoning over the fine grass texture —
+   soft dry / worn / lush patches (one huge non-repeating canvas,
+   alpha-blended) so the field is not one flat green carpet */
+{
+  const zoneTex = canvasTex(512, 512, (g, w, h) => {
+    g.clearRect(0, 0, w, h);
+    const zones = [['154,138,77', 26], ['93,107,47', 30], ['60,107,36', 30], ['140,118,72', 16]];
+    for (let i = 0; i < 72; i++) {
+      const [col, n] = zones[(rnd() * zones.length) | 0];
+      const x = rnd() * w, y = rnd() * h, r = 30 + rnd() * 95;
+      const gr = g.createRadialGradient(x, y, 0, x, y, r);
+      gr.addColorStop(0, 'rgba(' + col + ',' + (0.10 + rnd() * 0.08) + ')');
+      gr.addColorStop(1, 'rgba(' + col + ',0)');
+      g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, 6.3); g.fill();
+      void n;
+    }
+  }, {srgb: true});
+  const zone = new THREE.Mesh(
+    new THREE.PlaneGeometry(950, 950),
+    new THREE.MeshStandardMaterial({map: zoneTex, transparent: true, roughness: 1, metalness: 0,
+      envMapIntensity: 0.35, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1}));
+  zone.rotation.x = -Math.PI / 2; zone.position.y = 0.008;
+  zone.receiveShadow = true;
+  scene.add(zone);
+}
 /* dirt texture: rich saturated brown, trampled speckle + two dark
    vehicle-track bands running along its length (u bands, repeat [1,N]) */
 function dirtTexture() {
@@ -197,7 +230,30 @@ function dirtTexture() {
       const bx = rnd() > 0.5 ? w * 0.20 : w * 0.69;
       g.fillRect(bx + rnd() * w * 0.09, rnd() * h, w * 0.02, 3 + rnd() * 5);
     }
-    g.globalAlpha = 1;
+    // ROUND 4 polish: big soft tonal patches + embedded stones, then
+    // feather the left/right edges to transparent so the strip melts
+    // into the grass instead of ending on a ruler-straight line
+    for (let i = 0; i < 26; i++) {
+      const x = rnd() * w, y = rnd() * h, r = 18 + rnd() * 46;
+      const gr = g.createRadialGradient(x, y, 0, x, y, r);
+      const dark = rnd() > 0.5;
+      gr.addColorStop(0, dark ? 'rgba(70,50,24,0.20)' : 'rgba(168,132,80,0.18)');
+      gr.addColorStop(1, 'rgba(0,0,0,0)');
+      g.globalAlpha = 1; g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, 6.3); g.fill();
+    }
+    const stoneT = ['#9a917e', '#7e7663', '#b0a58c', '#6b6252'];
+    for (let i = 0; i < 700; i++) {
+      g.fillStyle = stoneT[(rnd() * stoneT.length) | 0]; g.globalAlpha = 0.35 + rnd() * 0.4;
+      g.beginPath(); g.ellipse(rnd() * w, rnd() * h, 1 + rnd() * 2.6, 0.8 + rnd() * 1.8, rnd() * 3.2, 0, 6.3); g.fill();
+    }
+    g.globalAlpha = 1; g.globalCompositeOperation = 'destination-out';
+    const fe = g.createLinearGradient(0, 0, w * 0.14, 0);
+    fe.addColorStop(0, 'rgba(0,0,0,1)'); fe.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = fe; g.fillRect(0, 0, w * 0.14, h);
+    const fe2 = g.createLinearGradient(w, 0, w * 0.86, 0);
+    fe2.addColorStop(0, 'rgba(0,0,0,1)'); fe2.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = fe2; g.fillRect(w * 0.86, 0, w * 0.14, h);
+    g.globalCompositeOperation = 'source-over';
   }, {repeat: [1, 18], srgb: true});
 }
 const DIRT_TEX = dirtTexture();
@@ -205,7 +261,7 @@ const DIRT_TEX = dirtTexture();
 {
   const strip = new THREE.Mesh(
     new THREE.PlaneGeometry(28, 210),
-    new THREE.MeshStandardMaterial({map: DIRT_TEX, roughness: 0.96, metalness: 0.0, envMapIntensity: 0.4}));
+    new THREE.MeshStandardMaterial({map: DIRT_TEX, transparent: true, roughness: 0.96, metalness: 0.0, envMapIntensity: 0.4}));
   strip.rotation.x = -Math.PI / 2; strip.position.y = 0.02;
   strip.receiveShadow = true;
   scene.add(strip);
@@ -214,7 +270,7 @@ const DIRT_TEX = dirtTexture();
 {
   const pathTex = DIRT_TEX.clone(); pathTex.needsUpdate = true;
   pathTex.repeat.set(1, 30);
-  const pathMat = new THREE.MeshStandardMaterial({map: pathTex, roughness: 0.97, metalness: 0.0, envMapIntensity: 0.35});
+  const pathMat = new THREE.MeshStandardMaterial({map: pathTex, transparent: true, roughness: 0.97, metalness: 0.0, envMapIntensity: 0.35});
   [-12.4, 12.4].forEach(x => {
     const p = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 104), pathMat);
     p.rotation.x = -Math.PI / 2; p.position.set(x, 0.015, 0);
@@ -222,10 +278,26 @@ const DIRT_TEX = dirtTexture();
     scene.add(p);
   });
 }
-/* distant hills: noise-displaced ridges (NOT smooth domes), darker saturated green */
+/* distant hills: noise-displaced ridges (NOT smooth domes), darker saturated green.
+   ROUND 4: patchy colour/scrub texture so they are not flat green slabs;
+   HILLS is shared with the tree system (clusters planted on the slopes). */
+const HILLS = [[-700, -620, 420, 60], [150, -760, 520, 80], [760, -480, 380, 52], [-820, 260, 460, 66], [820, 420, 500, 74], [0, 900, 620, 70]];
 {
-  const hillMat = new THREE.MeshStandardMaterial({color: 0x4a6d33, roughness: 1, metalness: 0, envMapIntensity: 0.35});
-  [[-700, -620, 420, 60], [150, -760, 520, 80], [760, -480, 380, 52], [-820, 260, 460, 66], [820, 420, 500, 74], [0, 900, 620, 70]].forEach(([x, z, s, hh]) => {
+  const hillTex = canvasTex(256, 256, (g, w, h) => {
+    g.fillStyle = '#4a6d33'; g.fillRect(0, 0, w, h);
+    const tones = ['#3f6129', '#5d7f3d', '#6d8446', '#54743a', '#486e2c'];
+    for (let i = 0; i < 300; i++) {
+      g.fillStyle = tones[(rnd() * tones.length) | 0]; g.globalAlpha = 0.16 + rnd() * 0.2;
+      g.beginPath(); g.ellipse(rnd() * w, rnd() * h, 8 + rnd() * 30, 5 + rnd() * 18, rnd() * 3.2, 0, 6.3); g.fill();
+    }
+    for (let i = 0; i < 1600; i++) {                          // scrub speckle
+      g.fillStyle = tones[(rnd() * tones.length) | 0]; g.globalAlpha = 0.3 + rnd() * 0.35;
+      g.fillRect(rnd() * w, rnd() * h, 1.5 + rnd() * 3, 1.5 + rnd() * 3);
+    }
+    g.globalAlpha = 1;
+  }, {repeat: [3, 2], srgb: true});
+  const hillMat = new THREE.MeshStandardMaterial({map: hillTex, roughness: 1, metalness: 0, envMapIntensity: 0.35});
+  HILLS.forEach(([x, z, s, hh]) => {
     const geo = new THREE.SphereGeometry(1, 30, 18);
     const pos = geo.attributes.position; const v = new THREE.Vector3();
     for (let i = 0; i < pos.count; i++) {
@@ -241,45 +313,131 @@ const DIRT_TEX = dirtTexture();
     scene.add(m);
   });
 }
-/* distant tree line along the horizon (instanced, varied size) */
-{
-  const NT = 260;
-  const canopy = new THREE.InstancedMesh(new THREE.ConeGeometry(1, 2.6, 7),
-    new THREE.MeshStandardMaterial({color: 0x3d5c28, roughness: 1, metalness: 0, envMapIntensity: 0.35}), NT);
-  const trunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.14, 0.2, 1.4, 5),
-    new THREE.MeshStandardMaterial({color: 0x4a3823, roughness: 1, metalness: 0, envMapIntensity: 0.3}), NT);
-  const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), V = new THREE.Vector3(), SC = new THREE.Vector3();
-  for (let i = 0; i < NT; i++) {
-    let x, z;
-    if (i < 130)      { x = -560 + (i / 130) * 1120 + (rnd() - 0.5) * 26; z = -252 - rnd() * 46; }        // north horizon
-    else if (i < 195) { x = -268 - rnd() * 40; z = -210 + ((i - 130) / 65) * 380 + (rnd() - 0.5) * 22; }  // west
-    else              { x =  268 + rnd() * 40; z = -210 + ((i - 195) / 65) * 380 + (rnd() - 0.5) * 22; }  // east
-    const s = 2.6 + rnd() * 2.6;                                  // canopy radius ~2.6-5.2 m, height ~7-13.5 m
-    E.set(0, rnd() * 6.3, 0); Q.setFromEuler(E);
-    V.set(x, 1.1 * s * 0.55 + 1.3 * s, z); SC.set(s, s, s); M.compose(V, Q, SC); canopy.setMatrixAt(i, M);
-    V.set(x, 0.7 * s, z); SC.set(s, s, s); M.compose(V, Q, SC); trunk.setMatrixAt(i, M);
+/* ROUND 4 — TREES: the single repeated cone is GONE. Four tree types,
+   each instanced separately, planted in irregular clusters + scattered
+   singles (never an even line), with per-tree non-uniform scale,
+   rotation and instance colour (several greens / brown trunks).
+   Clusters also sit ON the hill slopes and along the horizon. */
+function blobGeo(r, wobble, squashY) {
+  const geo = new THREE.SphereGeometry(r, 10, 8);
+  const pos = geo.attributes.position; const v = new THREE.Vector3();
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i);
+    const n = Math.sin(v.x * 3.1 + r) * wobble + Math.sin(v.y * 4.3 + r * 2.0) * wobble * 0.7
+            + Math.sin(v.z * 3.7 + r * 0.5) * wobble;
+    v.multiplyScalar(1 + n);
+    pos.setXYZ(i, v.x, v.y * squashY, v.z);
   }
-  canopy.instanceMatrix.needsUpdate = true; trunk.instanceMatrix.needsUpdate = true;
-  scene.add(canopy); scene.add(trunk);
+  geo.computeVertexNormals();
+  return geo;
 }
-/* scattered rocks + grass tufts (cheap instancing, outside the blocks) */
 {
-  const rock = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(0.32, 0),
-    new THREE.MeshStandardMaterial({color: 0x8a8578, roughness: 0.95, metalness: 0.05, envMapIntensity: 0.4}), 90);
-  const tuft = new THREE.InstancedMesh(new THREE.ConeGeometry(0.16, 0.5, 5),
-    new THREE.MeshStandardMaterial({color: 0x5d8f36, roughness: 1, metalness: 0, envMapIntensity: 0.4}), 700);
+  const GREENS = ['#2f5520', '#3d6b28', '#557f2e', '#6b8f3a', '#476b26', '#7d9a44', '#365e24'];
+  const BROWNS = ['#4a3823', '#5a4430', '#3c2d1b', '#66503a'];
+  const canopyMat = new THREE.MeshStandardMaterial({color: 0xffffff, roughness: 1, metalness: 0, envMapIntensity: 0.35});
+  const trunkMat = new THREE.MeshStandardMaterial({color: 0xffffff, roughness: 1, metalness: 0, envMapIntensity: 0.3});
+  const tg = (r1, r2, h, y) => { const g = new THREE.CylinderGeometry(r1, r2, h, 6); g.translate(0, y, 0); return g; };
+  const cg = (r, h, y, seg = 8) => { const g = new THREE.ConeGeometry(r, h, seg); g.translate(0, y, 0); return g; };
+  const bg = (r, y, wob, sq) => { const g = blobGeo(r, wob, sq); g.translate(0, y, 0); return g; };
+  /* type: [ [geometry, material], ... ] in unit space (~5-6 m tall) */
+  const TYPES = [
+    {n: 95,  s: [1.7, 3.1], parts: [[tg(0.13, 0.20, 1.7, 0.85), trunkMat], [cg(1.55, 2.3, 2.6), canopyMat], [cg(1.18, 2.0, 3.7), canopyMat], [cg(0.78, 1.7, 4.7), canopyMat]]}, // layered pine
+    {n: 85,  s: [1.8, 3.3], parts: [[tg(0.18, 0.28, 2.1, 1.05), trunkMat], [bg(2.0, 3.3, 0.16, 0.78), canopyMat]]},                                                              // broadleaf blob
+    {n: 55,  s: [1.7, 2.9], parts: [[tg(0.10, 0.15, 1.1, 0.55), trunkMat], [cg(0.88, 5.4, 3.6, 7), canopyMat]]},                                                                      // tall poplar
+    {n: 65,  s: [1.4, 2.5], parts: [[tg(0.13, 0.19, 1.0, 0.5), trunkMat], [bg(1.55, 1.8, 0.20, 0.8), canopyMat]]},                                                                       // round bush-tree
+  ];
+  /* cluster centres: horizon clumps, west/east clumps, mid-field, hill slopes */
+  const clusters = [];
+  for (let i = 0; i < 7; i++) clusters.push([-480 + i * 160 + (rnd() - 0.5) * 60, -238 - rnd() * 30, 26 + rnd() * 22]);
+  for (let i = 0; i < 3; i++) clusters.push([-252 - rnd() * 26, -170 + i * 130 + (rnd() - 0.5) * 40, 20 + rnd() * 14]);
+  for (let i = 0; i < 3; i++) clusters.push([252 + rnd() * 26, -150 + i * 130 + (rnd() - 0.5) * 40, 20 + rnd() * 14]);
+  clusters.push([-120, -150, 18], [130, -120, 16], [-150, 120, 15], [165, 95, 14]);
+  for (const [hx, hz, hs, hh] of HILLS) {                        // on the slopes
+    for (let k = 0; k < 2; k++) {
+      const a = rnd() * Math.PI * 2, rr = 0.45 + rnd() * 0.3;
+      const dx = Math.cos(a) * rr * hs, dz = Math.sin(a) * rr * hs * 0.7;
+      const y = -hh * 0.35 + hh * Math.sqrt(Math.max(0.05, 1 - rr * rr)) - 0.4;
+      clusters.push([hx + dx, hz + dz, 30 + rnd() * 26, y]);
+    }
+  }
+  const pickPos = () => {
+    if (rnd() < 0.74) {
+      const c = clusters[(rnd() * clusters.length) | 0];
+      const gx = (rnd() + rnd() - 1) * c[2], gz = (rnd() + rnd() - 1) * c[2] * 0.8;
+      return [c[0] + gx, c[1] + gz, c.length > 3 ? c[3] : 0];
+    }
+    let x, z; do { x = (rnd() - 0.5) * 520; z = (rnd() - 0.5) * 520; }
+    while ((Math.abs(x) > 10 && Math.abs(x) < 82 && Math.abs(z) < 60) || Math.abs(x) < 17);
+    return [x, z, 0];
+  };
   const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), V = new THREE.Vector3(), SC = new THREE.Vector3();
-  const scatter = (mesh, i, y) => {
+  const col = new THREE.Color();
+  for (const T of TYPES) {
+    const spots = [];
+    for (let i = 0; i < T.n; i++) spots.push(pickPos());
+    for (const [geo, mat] of T.parts) {
+      const isTrunk = mat === trunkMat;
+      const im = new THREE.InstancedMesh(geo, mat, T.n);
+      for (let i = 0; i < T.n; i++) {
+        const [x, y, z] = [spots[i][0], spots[i][1], spots[i][2]];
+        const s = T.s[0] + rnd() * (T.s[1] - T.s[0]);
+        E.set((rnd() - 0.5) * 0.05, rnd() * 6.3, (rnd() - 0.5) * 0.05); Q.setFromEuler(E);
+        SC.set(s * (0.85 + rnd() * 0.3), s * (0.8 + rnd() * 0.55), s * (0.85 + rnd() * 0.3));
+        V.set(x, z, y);                                        // spots stored [x, z, groundY]
+        M.compose(V, Q, SC); im.setMatrixAt(i, M);
+        col.set(isTrunk ? BROWNS[(rnd() * BROWNS.length) | 0] : GREENS[(rnd() * GREENS.length) | 0]);
+        col.multiplyScalar(0.85 + rnd() * 0.3);
+        im.setColorAt(i, col);
+      }
+      im.instanceMatrix.needsUpdate = true;
+      if (im.instanceColor) im.instanceColor.needsUpdate = true;
+      scene.add(im);
+    }
+  }
+}
+/* scattered rocks + bushes + grass tufts (cheap instancing, outside
+   the blocks). ROUND 4: rocks in TWO shapes with grey-brown instance
+   colours, bushes as noise blobs in varied greens, tufts tinted too —
+   nothing repeats in one shape/one colour. */
+{
+  const rockMat = new THREE.MeshStandardMaterial({color: 0xffffff, roughness: 0.95, metalness: 0.05, envMapIntensity: 0.4});
+  const rock1 = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(0.32, 0), rockMat, 80);
+  const rock2 = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.42, 0), rockMat, 60);
+  const bush = new THREE.InstancedMesh(blobGeo(0.75, 0.18, 0.62),
+    new THREE.MeshStandardMaterial({color: 0xffffff, roughness: 1, metalness: 0, envMapIntensity: 0.4}), 150);
+  const tuft = new THREE.InstancedMesh(new THREE.ConeGeometry(0.16, 0.5, 5),
+    new THREE.MeshStandardMaterial({color: 0xffffff, roughness: 1, metalness: 0, envMapIntensity: 0.4}), 700);
+  const stripStone = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(0.09, 0), rockMat, 130);
+  const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), V = new THREE.Vector3(), SC = new THREE.Vector3();
+  const col = new THREE.Color();
+  const GREYS = ['#8a8578', '#767264', '#9c968a', '#6e6252', '#a39a86'];
+  const GREENS = ['#3d6b28', '#557f2e', '#2f5520', '#679a3c', '#476b26'];
+  const scatter = (mesh, i, y, sMin, sMax, palette) => {
     let x, z; do { x = (rnd() - 0.5) * 420; z = (rnd() - 0.5) * 420; }
     while (Math.abs(x) > 12 && Math.abs(x) < 78 && Math.abs(z) < 58); // keep out of both blocks
     E.set((rnd() - 0.5) * 0.4, rnd() * 6.3, (rnd() - 0.5) * 0.4); Q.setFromEuler(E);
-    const s = 0.6 + rnd() * 1.1; SC.set(s, s * (0.7 + rnd() * 0.5), s);
+    const s = sMin + rnd() * (sMax - sMin); SC.set(s, s * (0.7 + rnd() * 0.5), s * (0.85 + rnd() * 0.3));
     V.set(x, y, z); M.compose(V, Q, SC); mesh.setMatrixAt(i, M);
+    col.set(palette[(rnd() * palette.length) | 0]).multiplyScalar(0.85 + rnd() * 0.3);
+    mesh.setColorAt(i, col);
   };
-  for (let i = 0; i < 90; i++) scatter(rock, i, 0.1);
-  for (let i = 0; i < 700; i++) scatter(tuft, i, 0.22);
-  rock.instanceMatrix.needsUpdate = true; tuft.instanceMatrix.needsUpdate = true;
-  scene.add(rock); scene.add(tuft);
+  for (let i = 0; i < 80; i++) scatter(rock1, i, 0.10, 0.6, 1.7, GREYS);
+  for (let i = 0; i < 60; i++) scatter(rock2, i, 0.08, 0.5, 1.3, GREYS);
+  for (let i = 0; i < 150; i++) scatter(bush, i, 0.30, 0.7, 2.1, GREENS);
+  for (let i = 0; i < 700; i++) scatter(tuft, i, 0.22, 0.6, 1.7, GREENS);
+  for (let i = 0; i < 130; i++) {                               // stones ON the dirt strip
+    E.set(rnd() * 0.6, rnd() * 6.3, rnd() * 0.6); Q.setFromEuler(E);
+    const s = 0.6 + rnd() * 1.3; SC.set(s, s * 0.7, s);
+    V.set((rnd() - 0.5) * 24, 0.05, (rnd() - 0.5) * 200); M.compose(V, Q, SC);
+    stripStone.setMatrixAt(i, M);
+    col.set(GREYS[(rnd() * GREYS.length) | 0]).multiplyScalar(0.85 + rnd() * 0.3);
+    stripStone.setColorAt(i, col);
+  }
+  for (const m of [rock1, rock2, bush, tuft, stripStone]) {
+    m.instanceMatrix.needsUpdate = true;
+    if (m.instanceColor) m.instanceColor.needsUpdate = true;
+    scene.add(m);
+  }
 }
 
 /* ---------------- camo textures (distinct per army, saturation raised) ---------------- */
@@ -357,6 +515,26 @@ function inFlagTex() {
   }, {srgb: true});
 }
 const poleMat = new THREE.MeshStandardMaterial({color: 0x3a3f45, metalness: 0.8, roughness: 0.4, envMapIntensity: 0.9});
+/* ROUND 4: bake cloth shading into a copy of the flag texture — soft
+   light/shadow bands at the same frequency as the geometry wave, plus
+   a gentle top-light gradient — so flags don't read as flat prints */
+function shadedFlagTex(tex, phase) {
+  const c = document.createElement('canvas'); c.width = 512; c.height = 288;
+  const g = c.getContext('2d');
+  g.drawImage(tex.image, 0, 0, 512, 288);
+  for (let x = 0; x < 512; x += 4) {
+    const s = Math.sin((x / 512) * 5 * 1.6 + phase) * ((x / 512) * 0.8 + 0.2);
+    g.fillStyle = s > 0 ? 'rgba(255,255,255,' + (s * 0.10).toFixed(3) + ')'
+                        : 'rgba(18,26,54,' + (-s * 0.16).toFixed(3) + ')';
+    g.fillRect(x, 0, 4, 288);
+  }
+  const gr = g.createLinearGradient(0, 0, 0, 288);
+  gr.addColorStop(0, 'rgba(255,255,255,0.07)'); gr.addColorStop(1, 'rgba(10,14,30,0.12)');
+  g.fillStyle = gr; g.fillRect(0, 0, 512, 288);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  return t;
+}
 function addFlag(tex, x, z, phase) {
   const grp = new THREE.Group();
   const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.12, 11, 8), poleMat);
@@ -368,7 +546,7 @@ function addFlag(tex, x, z, phase) {
     pos.setZ(i, Math.sin(px * 1.6 + phase) * 0.28 * ((px + 2.5) / 5.0));
   }
   geo.computeVertexNormals();
-  const flag = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({map: tex, side: THREE.DoubleSide, roughness: 0.9, metalness: 0, envMapIntensity: 0.4}));
+  const flag = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({map: shadedFlagTex(tex, phase), side: THREE.DoubleSide, roughness: 0.9, metalness: 0, envMapIntensity: 0.4}));
   flag.rotation.y = Math.PI / 2;                 // cloth runs along Z, face reads from the south cameras
   flag.position.set(0, 9.2, 2.55);
   flag.castShadow = true;
@@ -424,25 +602,33 @@ const VEST_SECTIONS = [ // loft shell over the chest section only, slightly larg
   [0.98, 0.03, 0.03], [1.03, 0.250, 0.190], [1.14, 0.268, 0.200], [1.28, 0.288, 0.205],
   [1.38, 0.278, 0.195], [1.44, 0.205, 0.150], [1.48, 0.03, 0.03]];
 
+/* ROUND 4: FIVE pose variants (was 3) — stance width, rifle height and
+   head-turn all differ, and makePose jitters every channel wider, so
+   neighbouring soldiers never strike the same silhouette */
 const POSES = [
-  {step:  1, hipTilt:  0.052, lean: 0.040, headYaw: -0.36, headPitch: 0.05, rifleTilt:  0.00},
-  {step: -1, hipTilt: -0.048, lean: 0.022, headYaw:  0.30, headPitch: 0.02, rifleTilt:  0.10},
-  {step:  0, hipTilt:  0.020, lean: 0.058, headYaw: -0.44, headPitch: 0.08, rifleTilt: -0.08},
+  {step:  1, hipTilt:  0.052, lean: 0.040, headYaw: -0.36, headPitch: 0.05, rifleTilt:  0.00, stance: 1.00, rifleDrop: 0.00},
+  {step: -1, hipTilt: -0.048, lean: 0.022, headYaw:  0.30, headPitch: 0.02, rifleTilt:  0.10, stance: 1.06, rifleDrop: 0.02},
+  {step:  0, hipTilt:  0.020, lean: 0.058, headYaw: -0.48, headPitch: 0.08, rifleTilt: -0.08, stance: 0.92, rifleDrop: 0.06},
+  {step:  0, hipTilt: -0.015, lean: 0.010, headYaw:  0.06, headPitch: 0.00, rifleTilt:  0.16, stance: 1.24, rifleDrop: -0.03},
+  {step:  1, hipTilt:  0.040, lean: 0.070, headYaw:  0.44, headPitch: 0.11, rifleTilt: -0.17, stance: 1.13, rifleDrop: 0.04},
 ];
 function makePose(variant, j1, j2, j3) {
   const P = Object.assign({}, POSES[variant % POSES.length]);
-  P.hipTilt += (j1 - 0.5) * 0.02; P.lean += (j2 - 0.5) * 0.02;
-  P.headYaw += (j3 - 0.5) * 0.12; P.rifleTilt += (j1 - 0.5) * 0.05;
+  P.hipTilt += (j1 - 0.5) * 0.03; P.lean += (j2 - 0.5) * 0.03;
+  P.headYaw += (j3 - 0.5) * 0.22; P.headPitch += (j1 - 0.5) * 0.05;
+  P.rifleTilt += (j2 - 0.5) * 0.10; P.rifleDrop += (j3 - 0.5) * 0.03;
+  P.stance *= 0.94 + j1 * 0.12;
   return P;
 }
 /* joint positions for a pose (soldier local space) */
 function joints(P) {
   const s = P.step; // +1 right leg steps, -1 left leg steps, 0 both planted (right slightly back)
-  const leg = (side) => { // side: -1 left, +1 right
-    const hip = [side * 0.11, 0.95, 0];
-    if (s === side) return {hip, knee: [side * 0.12, 0.53, 0.20], ankle: [side * 0.12, 0.10, 0.27]};
-    if (s === 0)  return {hip, knee: [side * 0.115, 0.51, 0.02], ankle: [side * 0.115, 0.07, side > 0 ? -0.05 : 0.03]};
-    return {hip, knee: [side * 0.11, 0.51, 0.01], ankle: [side * 0.11, 0.07, 0.02]}; // stance leg
+  const leg = (side) => { // side: -1 left, +1 right; hip/knee/ankle x scaled by stance width
+    const w = P.stance || 1;
+    const hip = [side * 0.11 * w, 0.95, 0];
+    if (s === side) return {hip, knee: [side * 0.12 * w, 0.53, 0.20], ankle: [side * 0.12 * w, 0.10, 0.27]};
+    if (s === 0)  return {hip, knee: [side * 0.115 * w, 0.51, 0.02], ankle: [side * 0.115 * w, 0.07, side > 0 ? -0.05 : 0.03]};
+    return {hip, knee: [side * 0.11 * w, 0.51, 0.01], ankle: [side * 0.11 * w, 0.07, 0.02]}; // stance leg
   };
   return {L: leg(-1), R: leg(1), shL: [-0.30, 1.44, 0], shR: [0.30, 1.44, 0],
           elbL: [-0.36, 1.16, 0.10], elbR: [0.35, 1.13, 0.11]};
@@ -472,7 +658,7 @@ function headM(P) { // upper body + head turn, pivoting at the neck (y=1.55)
 }
 function rifleM(P) { // diagonal across the chest, butt low-right -> muzzle high-left
   const m = upperM(P);
-  m.multiply(TM(0.03, 1.27, 0.315, 0.10, 0, 0.75 + P.rifleTilt));
+  m.multiply(TM(0.03, 1.27 - (P.rifleDrop || 0), 0.315, 0.10, 0, 0.75 + P.rifleTilt));
   return m;
 }
 const applyTo = (m, x, y, z) => new THREE.Vector3(x, y, z).applyMatrix4(m); // point through a matrix
@@ -498,7 +684,16 @@ function partMatrix(name, P) {
     case 'pouchL': return up(-0.155, 1.10, 0.205);
     case 'pouchC': return up(0, 1.09, 0.215);
     case 'pouchR': return up(0.155, 1.10, 0.205);
-    case 'pack':   return up(0, 1.24, -0.245);
+    case 'pack':   return up(0, 1.22, -0.25);
+    case 'packRoll': return up(0, 1.485, -0.26);
+    case 'packPouchL': return up(-0.205, 1.14, -0.25);
+    case 'packPouchR': return up(0.205, 1.14, -0.25);
+    case 'foldL': { const d = new THREE.Vector3().subVectors(new THREE.Vector3(...J.L.ankle), new THREE.Vector3(...J.L.knee)).normalize();
+                    const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), d);
+                    return new THREE.Matrix4().compose(new THREE.Vector3(...J.L.knee), q, new THREE.Vector3(1, 1, 1)); }
+    case 'foldR': { const d = new THREE.Vector3().subVectors(new THREE.Vector3(...J.R.ankle), new THREE.Vector3(...J.R.knee)).normalize();
+                    const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), d);
+                    return new THREE.Matrix4().compose(new THREE.Vector3(...J.R.knee), q, new THREE.Vector3(1, 1, 1)); }
     case 'neck':   return up(0, 1.545, 0);
     case 'skull':  return hd(0, 1.685, 0.005);
     case 'jaw':    return hd(0, 1.605, 0.028);
@@ -542,12 +737,22 @@ function soldierSpec({camo, vestCol, skinCol, helmetCol}) {
   const skullGeo = new THREE.SphereGeometry(0.136, 14, 12); skullGeo.scale(0.92, 1.05, 0.98);
   const jawGeo = new THREE.SphereGeometry(0.096, 12, 10); jawGeo.scale(0.85, 0.82, 0.90);
   const helmetGeo = new THREE.SphereGeometry(0.158, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.55); helmetGeo.scale(1, 0.94, 1.06);
+  /* ROUND 4 rucksack: rounded-rect LOFT (not the old sphere "ball") —
+     narrower than the shoulders, flat against the back, plus a bedroll
+     cylinder across the top and two side pouches */
+  const packGeo = loftGeo([[-0.27, 0.05, 0.03], [-0.235, 0.175, 0.105], [-0.10, 0.195, 0.118],
+    [0.08, 0.19, 0.115], [0.20, 0.165, 0.10], [0.26, 0.10, 0.065], [0.285, 0.03, 0.02]], 12);
+  const packRollGeo = new THREE.CylinderGeometry(0.072, 0.072, 0.36, 10); packRollGeo.rotateZ(Math.PI / 2);
+  const packPouchGeo = new THREE.SphereGeometry(0.075, 8, 8); packPouchGeo.scale(0.6, 1.15, 0.85);
   const parts = [
     // name, geometry, material, castShadow — transforms come from partMatrix(name, pose)
-    ['thighL', new THREE.CapsuleGeometry(0.088, 0.30, 3, 10), M.camo, false],
-    ['shinL',  new THREE.CapsuleGeometry(0.070, 0.31, 3, 10), M.camo, false],
-    ['thighR', new THREE.CapsuleGeometry(0.088, 0.30, 3, 10), M.camo, false],
-    ['shinR',  new THREE.CapsuleGeometry(0.070, 0.31, 3, 10), M.camo, false],
+    // ROUND 4: trousers get real volume — thicker thigh/shin capsules
+    ['thighL', new THREE.CapsuleGeometry(0.104, 0.28, 3, 10), M.camo, false],
+    ['shinL',  new THREE.CapsuleGeometry(0.084, 0.29, 3, 10), M.camo, false],
+    ['thighR', new THREE.CapsuleGeometry(0.104, 0.28, 3, 10), M.camo, false],
+    ['shinR',  new THREE.CapsuleGeometry(0.084, 0.29, 3, 10), M.camo, false],
+    ['foldL',  new THREE.TorusGeometry(0.092, 0.018, 6, 12), M.camo, false], // knee fold ring
+    ['foldR',  new THREE.TorusGeometry(0.092, 0.018, 6, 12), M.camo, false],
     ['bootL',  new THREE.BoxGeometry(0.19, 0.11, 0.34), M.boot, false],
     ['bootR',  new THREE.BoxGeometry(0.19, 0.11, 0.34), M.boot, false],
     ['torso',  loftGeo(TORSO_SECTIONS), M.camo, true],
@@ -555,7 +760,10 @@ function soldierSpec({camo, vestCol, skinCol, helmetCol}) {
     ['pouchL', pouchGeo, M.vest, false],
     ['pouchC', pouchGeo, M.vest, false],
     ['pouchR', pouchGeo, M.vest, false],
-    ['pack',   new THREE.SphereGeometry(0.20, 12, 10), M.vest, false], // scaled in matrix? no — geometry pre-scaled below
+    ['pack',   packGeo, M.vest, false],
+    ['packRoll', packRollGeo, M.camo, false],
+    ['packPouchL', packPouchGeo, M.vest, false],
+    ['packPouchR', packPouchGeo, M.vest, false],
     ['neck',   new THREE.CylinderGeometry(0.055, 0.064, 0.13, 8), M.skin, false],
     ['skull',  skullGeo, M.skin, true],
     ['jaw',    jawGeo, M.skin, false],
@@ -578,8 +786,6 @@ function soldierSpec({camo, vestCol, skinCol, helmetCol}) {
     ['rifleMag',   new THREE.BoxGeometry(0.05, 0.17, 0.075), M.dark, false],
     ['rifleStock', new THREE.BoxGeometry(0.075, 0.23, 0.10), M.dark, false],
   ];
-  // pack reads as a rounded rucksack, not a ball: flatten via geometry scale
-  const packPart = parts.find(p => p[0] === 'pack'); packPart[1].scale(1.15, 1.30, 0.62);
   return {M, parts};
 }
 function buildArmy(spec, count) {
@@ -588,6 +794,8 @@ function buildArmy(spec, count) {
     const m = new THREE.InstancedMesh(geo, mat, count);
     m.castShadow = !!shadow; m.receiveShadow = false;
     m.userData.name = name;
+    m.userData.cat = mat === spec.M.skin ? 'skin' : mat === spec.M.vest ? 'vest'
+      : mat === spec.M.helmet ? 'helm' : mat === spec.M.camo ? 'camo' : 'plain';
     grp.add(m);
     return m;
   });
@@ -642,6 +850,10 @@ const COLS = 40, ROWS = 25, PER_SIDE = COLS * ROWS, HEROES_PER_SIDE = 4;
 const INSTANCED_PER_SIDE = PER_SIDE - HEROES_PER_SIDE;
 const US_HERO_SLOTS = new Set(['0,18', '0,19', '0,20', '0,21']);   // front rank, mid — reads across the strip in Shot A depth
 const IN_HERO_SLOTS = new Set(['0,32', '0,33', '0,34', '0,35']);   // front rank, south end — two stand forward as colour party
+/* ROUND 4 per-part instance-colour categories: skin parts get one of
+   5 skin-tone multipliers, camo parts a shade/hue tint range, vest and
+   helmet their own slight ranges — multiplied over the spec materials */
+const SKIN_TINTS = [[1.06, 0.99, 0.93], [0.97, 0.90, 0.83], [0.89, 0.79, 0.70], [0.81, 0.69, 0.59], [0.73, 0.60, 0.50]];
 function placeArmy(army, sideSign, faceYaw, heroSlots) {
   const M = new THREE.Matrix4(), Ms = new THREE.Matrix4();
   const Q = new THREE.Quaternion();
@@ -652,18 +864,30 @@ function placeArmy(army, sideSign, faceYaw, heroSlots) {
     for (let c = 0; c < COLS; c++) {
       const x = sideSign * (15 + r * 2.0) + (rnd() - 0.5) * 0.24;
       const z = -42.9 + c * 2.2 + (rnd() - 0.5) * 0.24;
-      const yaw = faceYaw + (rnd() - 0.5) * 0.07;
-      const s = 0.97 + rnd() * 0.06;
-      const shade = 0.92 + rnd() * 0.13;
+      const yaw = faceYaw + (rnd() - 0.5) * 0.09;
+      /* ROUND 4 body variation: height 1.72-1.92 m (base build ~1.90),
+         build (shoulder/torso width) 0.92-1.08 — no two alike */
+      const sy = (1.72 + rnd() * 0.20) / 1.90;
+      const sb = 0.92 + rnd() * 0.16;
       if (heroSlots.has(r + ',' + c)) continue;   // hero fills this slot (rnd state kept identical)
-      const P = makePose((r * COLS + c) % 3, rnd(), rnd(), rnd()); // 3 pose variants + jitter
+      /* pseudo-random variant so neighbours differ (hash stride + noise) */
+      const variant = ((r * 31 + c * 17 + ((rnd() * 5) | 0)) % 5 + 5) % 5;
+      const P = makePose(variant, rnd(), rnd(), rnd());
       E.set(0, yaw, 0); Q.setFromEuler(E);
       V.set(x, 0, z);
-      M.compose(V, Q, new THREE.Vector3(s, s, s));
-      colJit.setScalar(shade);
+      M.compose(V, Q, new THREE.Vector3(sb, sy, sb));
+      const skinT = SKIN_TINTS[(rnd() * SKIN_TINTS.length) | 0];
+      const camoT = [0.88 + rnd() * 0.18, 0.88 + rnd() * 0.18, 0.88 + rnd() * 0.16];
+      const vestS = 0.90 + rnd() * 0.16, helmS = 0.92 + rnd() * 0.14;
       for (const mesh of army.meshes) {
         Ms.multiplyMatrices(M, partMatrix(mesh.userData.name, P));
         mesh.setMatrixAt(idx, Ms);
+        const cat = mesh.userData.cat;
+        if (cat === 'skin') colJit.setRGB(skinT[0], skinT[1], skinT[2]);
+        else if (cat === 'vest') colJit.setScalar(vestS);
+        else if (cat === 'helm') colJit.setScalar(helmS);
+        else if (cat === 'camo') colJit.setRGB(camoT[0], camoT[1], camoT[2]);
+        else colJit.setRGB(1, 1, 1);
         mesh.setColorAt(idx, colJit);
       }
       idx++;
@@ -688,12 +912,19 @@ const inPlaced = placeArmy(inArmy, +1, -Math.PI / 2, IN_HERO_SLOTS);   // faces 
    (south end) + two standing forward in the strip as a colour party,
    angled toward the Shot A camera so their FACES read three-quarter. */
 const heroPositions = [];
+/* ROUND 4: every hero is a DIFFERENT PERSON — his own spec (skin tone,
+   vest + helmet tint), his own height/build scale, stance variant and
+   head turn. No two heroes share a face or a silhouette. */
 function placeHeroList(list) {
   let n = 0;
   for (const h of list) {
-    const hero = buildHero(h.spec, h.patch, makePose(h.variant, 0.5, 0.5, 0.5));
+    const spec = soldierSpec({camo: h.camo, vestCol: h.vestCol, skinCol: h.skinCol, helmetCol: h.helmetCol});
+    const P = makePose(h.variant, h.j[0], h.j[1], h.j[2]);
+    P.headYaw += h.headYaw || 0;
+    const hero = buildHero(spec, h.patch, P);
     hero.position.set(h.x, 0, h.z);
     hero.rotation.y = h.yaw;
+    hero.scale.set(h.build || 1, (h.height || 1.86) / 1.90, h.build || 1);
     scene.add(hero);
     heroPositions.push([h.x, h.z]);
     n++;
@@ -704,15 +935,30 @@ const slotPos = (sideSign, key) => {
   const [r, c] = key.split(',').map(Number);
   return [sideSign * (15 + r * 2.0), -42.9 + c * 2.2];
 };
+const US_HERO_STYLE = [
+  {vestCol: 0xa8873f, skinCol: 0xb98a64, helmetCol: 0x59622f},
+  {vestCol: 0x9a7a38, skinCol: 0x9c6b42, helmetCol: 0x525e2a},
+  {vestCol: 0xb08c46, skinCol: 0x7d4f2c, helmetCol: 0x606a33},
+  {vestCol: 0xa3803c, skinCol: 0xc79a72, helmetCol: 0x565f2c},
+];
 const usHeroes = placeHeroList([...US_HERO_SLOTS].map((key, i) => {
   const [x, z] = slotPos(-1, key);
-  return {spec: usSpec, patch: US_FLAG_TEX, x, z, yaw: Math.PI / 2, variant: i % 3};
+  return {camo: US_CAMO, patch: US_FLAG_TEX, ...US_HERO_STYLE[i], x, z, yaw: Math.PI / 2,
+          variant: [0, 2, 3, 4][i], j: [0.3 + i * 0.17, 0.6 - i * 0.1, 0.4 + i * 0.13],
+          headYaw: [-0.15, 0.22, -0.3, 0.1][i], height: [1.90, 1.80, 1.86, 1.76][i], build: [1.05, 0.95, 1.0, 0.93][i]};
 }));
 const inHeroes = placeHeroList([
-  (() => { const [x, z] = slotPos(1, '0,34'); return {spec: inSpec, patch: IN_FLAG_TEX, x, z, yaw: -Math.PI / 2, variant: 1}; })(),
-  (() => { const [x, z] = slotPos(1, '0,35'); return {spec: inSpec, patch: IN_FLAG_TEX, x, z, yaw: -Math.PI / 2, variant: 2}; })(),
-  {spec: inSpec, patch: IN_FLAG_TEX, x: 1.5, z: 35.8, yaw: -2.56, variant: 0},  // colour party mid-strip, faces SW toward Shot A camera
-  {spec: inSpec, patch: IN_FLAG_TEX, x: -1.8, z: 34.2, yaw: -2.84, variant: 2},
+  {camo: IN_CAMO, patch: IN_FLAG_TEX, vestCol: 0x5a7030, skinCol: 0x9c6a42, helmetCol: 0x4c5c2a,
+   ...(() => { const [x, z] = slotPos(1, '0,34'); return {x, z}; })(), yaw: -2.30, variant: 1, j: [0.4, 0.5, 0.6], headYaw: 0.2, height: 1.84, build: 1.02},
+  {camo: IN_CAMO, patch: IN_FLAG_TEX, vestCol: 0x52652b, skinCol: 0x7a4a2a, helmetCol: 0x465826,
+   ...(() => { const [x, z] = slotPos(1, '0,35'); return {x, z}; })(), yaw: -2.42, variant: 3, j: [0.6, 0.35, 0.45], headYaw: -0.25, height: 1.78, build: 0.94},
+  /* colour party mid-strip — ROUND 4: standing on the strip's south
+     end FACING the Shot A camera (front three-quarter: faces, diagonal
+     rifles, arm patches). Projection-verified: hero1 ~470 px, hero2 ~330 px */
+  {camo: IN_CAMO, patch: IN_FLAG_TEX, vestCol: 0x62762f, skinCol: 0x8a5a38, helmetCol: 0x50602c,
+   x: -0.9, z: 36.8, yaw: 0.13, variant: 0, j: [0.55, 0.45, 0.5], headYaw: 0.38, height: 1.88, build: 1.04},
+  {camo: IN_CAMO, patch: IN_FLAG_TEX, vestCol: 0x586e2e, skinCol: 0x6b3f22, helmetCol: 0x49571f,
+   x: 1.2, z: 34.0, yaw: -0.13, variant: 4, j: [0.35, 0.65, 0.55], headYaw: -0.32, height: 1.80, build: 0.96},
 ]);
 const usCount = usPlaced + usHeroes;
 const inCount = inPlaced + inHeroes;
@@ -758,14 +1004,17 @@ if (shot === 'b') { // WIDE / COUNT — ROUND 3: lower, closer DIAGONAL oblique
                     // with the vendor three.js camera model.
   camera.position.set(-54, 44, 90);
   camera.lookAt(4, 0, -6);
-} else {           // shot a (HERO) — ROUND 3: camera low in the strip south of
-                   // the Indian colour-party heroes, looking NNW: heroes face
-                   // SW toward camera -> front three-quarter, FACES visible.
-                   // Projection-checked: hero1 501 px (ndc x 0.80), hero2
-                   // 378 px, US flag (z=-32) in centre depth, US front rank
-                   // at left edge, sun disc OUT of frame.
-  camera.position.set(1.0, 2.0, 42.5);
-  camera.lookAt(-3.2, 1.35, 18.25);
+} else {           // shot a (HERO) — ROUND 4: camera low at the strip's
+                   // south end looking north, colour-party heroes now FACE
+                   // it (round 3 showed their backs + ball packs). Front
+                   // three-quarter: faces, diagonal rifles, arm patches.
+                   // Projection-verified with the vendor three.js model:
+                   // hero1 ~470 px (ndc x -0.54), hero2 ~330 px (x 0.35),
+                   // IN strip flag centre depth (0.40, 0.51), both ranks'
+                   // far ends + US far flag inside the frame edges,
+                   // sun disc OUT of frame.
+  camera.position.set(0, 1.85, 43.5);
+  camera.lookAt(0.35, 1.2, 21);
 }
 
 /* ---------------- render + self-check (saturation gate, logged for the workflow) ---------------- */
