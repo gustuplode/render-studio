@@ -1,0 +1,1843 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>1000 US Soldiers vs 1000 Indian Soldiers — FILM</title>
+<style>html,body{margin:0;padding:0;background:#000;overflow:hidden}canvas{display:block}</style>
+<script type="importmap">
+{"imports":{"three":"./vendor/three.module.js"}}
+</script>
+</head>
+<body>
+<script type="module">
+window.addEventListener('error', e => console.error('PAGE ERROR: ' + e.message));
+import * as THREE from 'three';
+
+/* ================================================================
+   CODED REAL-3D (R3 masterkit) — LOCKED blocks copied verbatim from
+   the approved warships proof (renderer / procedural-sky PMREM /
+   three-point rig / saturation self-measure). Topic scene below.
+   Units are metres. US block faces +X, Indian block faces -X,
+   a dirt strip runs between them along Z. 1080x1920.
+   FIX ROUND 2: reworked soldier proportions + diagonal rifle,
+   4 full-detail HERO soldiers per side inside the front rank
+   (996 instanced + 4 heroes = exactly 1000 per side), closer
+   hero camera (sun pushed out of frame), oblique drone wide,
+   finer/more saturated ground + camo, noise hills + tree line.
+   ROUND 4 (variation + polish): Abid — "ped sab ek shape jaise,
+   character bhi waisa hi banaye ho" — identical repetition killed:
+   4 tree types in irregular clusters (also on hills), per-soldier
+   height/build/skin/uniform/helmet variation + 5 pose variants,
+   heroes all different people, rucksack replaces the ball pack,
+   thicker trousers, ground colour zoning, feathered dirt edges,
+   shaded flag cloth. Shot A camera re-aimed at the heroes' FACES
+   (projection-verified). Shot B camera untouched (it passed).
+   ================================================================ */
+const W = 1080, H = 1920;
+const shot = new URLSearchParams(location.search).get('shot') || 'a';
+/* FILM: ?v=1|2 selects the video (beatmap + shot list + beats) */
+const FILM_V = (new URLSearchParams(location.search).get('v') || '1') === '2' ? 2 : 1;
+
+const renderer = new THREE.WebGLRenderer({antialias: true, preserveDrawingBuffer: true});
+renderer.setSize(W, H);
+renderer.setPixelRatio(1);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.1;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+/* ROUND 7: aerial haze — fog colour matched to the sky's horizon
+   band, range pulled in so the far hills (~600-900 m) sit inside the
+   haze and distance melts like the warships demo instead of ending
+   on hard CG edges. Near end stays well past both shots' subjects
+   (Shot B camera ~110 m out), so the armies stay crisp. */
+scene.fog = new THREE.Fog(0xc9d9e8, 240, 2400);
+const camera = new THREE.PerspectiveCamera(58, W / H, 0.5, 7000);
+
+/* ---------------- procedural sky + PMREM environment ---------------- */
+const SUN_DIR = new THREE.Vector3(-0.55, 0.42, -0.72).normalize();
+const skyVert = `
+  varying vec3 vDir;
+  void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
+const skyFrag = `
+  varying vec3 vDir; uniform vec3 sunDir;
+  void main(){
+    float h = clamp(vDir.y, -0.08, 1.0);
+    vec3 zen = vec3(0.075, 0.30, 0.68);
+    vec3 mid = vec3(0.24, 0.50, 0.83);
+    vec3 hor = vec3(0.83, 0.89, 0.95);
+    vec3 col = mix(hor, mid, smoothstep(0.0, 0.22, h));
+    col = mix(col, zen, smoothstep(0.18, 0.75, h));
+    float s = max(dot(normalize(vDir), normalize(sunDir)), 0.0);
+    col += vec3(1.0, 0.82, 0.55) * pow(s, 350.0) * 3.0;   // sun disc
+    col += vec3(1.0, 0.75, 0.45) * pow(s, 18.0) * 0.28;   // warm glow
+    col += vec3(0.45, 0.55, 0.70) * pow(1.0 - abs(vDir.y), 6.0) * 0.12; // horizon sheen
+    gl_FragColor = vec4(col, 1.0);
+  }`;
+const skyMat = new THREE.ShaderMaterial({side: THREE.BackSide, depthWrite: false, fog: false,
+  uniforms: {sunDir: {value: SUN_DIR}}, vertexShader: skyVert, fragmentShader: skyFrag});
+const skyMesh = new THREE.Mesh(new THREE.SphereGeometry(3200, 40, 20), skyMat);
+scene.add(skyMesh);
+
+// PMREM the sky ALONE so PBR materials pick up sky light + sun highlight
+{
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const skyOnly = new THREE.Scene();
+  skyOnly.add(new THREE.Mesh(new THREE.SphereGeometry(50, 40, 20), skyMat));
+  const envRT = pmrem.fromScene(skyOnly, 0.04);
+  scene.environment = envRT.texture;
+  scene.environmentIntensity = 1.0;
+  pmrem.dispose();
+}
+
+/* ---------------- lights: sun + hemi + three-point (LOCKED rig) ---------------- */
+const sun = new THREE.DirectionalLight(0xffe2b0, 2.8);
+sun.position.copy(SUN_DIR).multiplyScalar(900);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+/* shadow camera fitted to THIS scene's scale (formation ~150 m wide):
+   +-190 instead of the warships +-300 (600 m fleet) — same 2048 map,
+   tighter texel density on the soldiers. All other rig values verbatim. */
+sun.shadow.camera.left = -190; sun.shadow.camera.right = 190;
+sun.shadow.camera.top = 190; sun.shadow.camera.bottom = -190;
+sun.shadow.camera.near = 200; sun.shadow.camera.far = 2000;
+sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.6; sun.shadow.radius = 4;
+scene.add(sun); scene.add(sun.target);
+scene.add(new THREE.HemisphereLight(0xbdd5ee, 0x2c4a63, 0.65));
+const fill = new THREE.DirectionalLight(0xdfe8ff, 0.55); fill.position.set(250, 300, 800); scene.add(fill);
+const rim = new THREE.DirectionalLight(0xffe0b8, 0.8); rim.position.set(-300, 400, -800); scene.add(rim);
+
+/* ---------------- canvas texture helpers ---------------- */
+function canvasTex(w, h, draw, opts = {}) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  draw(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c);
+  if (opts.repeat) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(opts.repeat[0], opts.repeat[1]); }
+  if (opts.srgb) t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  return t;
+}
+let seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+
+/* soft cloud sprites (canvas puffs, warships-style, no drawn outlines) */
+const cloudTex = canvasTex(256, 256, (g) => {
+  g.clearRect(0, 0, 256, 256);
+  for (let i = 0; i < 46; i++) {
+    const x = 40 + rnd() * 176, y = 95 + rnd() * 66, r = 18 + rnd() * 42;
+    const gr = g.createRadialGradient(x, y, 0, x, y, r);
+    gr.addColorStop(0, 'rgba(255,255,255,0.16)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
+  }
+});
+{
+  const cm = new THREE.SpriteMaterial({map: cloudTex, transparent: true, opacity: 0.9, depthWrite: false});
+  [[-500, 380, -800, 620], [300, 430, -900, 720], [800, 350, -500, 480], [-900, 400, -350, 560],
+   [0, 470, -1100, 820], [-350, 330, -650, 420], [650, 460, -1000, 680], [1000, 390, 200, 520],
+   [-1100, 420, 150, 600], [150, 360, -750, 500]].forEach(([x, y, z, s]) => {
+    const sp = new THREE.Sprite(cm); sp.position.set(x, y, z); sp.scale.set(s, s * 0.42, 1); scene.add(sp);
+  });
+}
+
+/* ---------------- ground: REAL GRASSLAND (ROUND 7) ----------------
+   Abid on v6: "Poly jaisa dikh raha hai, ghaas graphics nahi lag raha
+   hai — jo ghaas pure hare maidan me hai WAHI SAB ghaas replace karo."
+   The old ground was a 512px carpet repeated 44x: flat uniform green
+   under the tufts — two different grasses. Now ONE system: a 2048
+   canvas painted as dense grass seen from above (multi-octave soft
+   patchiness ~70% lush / 30% dry + ~55k tiny blade strokes + sparse
+   dirt show-through), repeated 14x (tile ~171 m), with the big
+   non-repeating zone overlay below as the low-frequency second layer
+   so no tiling reads. Same texture family on the hills. */
+/* ROUND 8 — REAL PHOTO PBR (Poly Haven CC0), shipped as .b64 text
+   and decoded in-page to blob URLs — the proven Burrow route (the
+   render-repo snapshot is UTF-8 only). Canvas-painted ground/bark
+   are GONE: Abid — "graphics change karo, ghaas ped real vibe de."
+   Awaited here (module top-level await), so window.__READY at the
+   end of the script still means "textures in, frame rendered" —
+   shoot.mjs needs no change. */
+async function loadB64Tex(path, srgb) {
+  const res = await fetch(path + '.b64');
+  const b64 = (await res.text()).replace(/\s+/g, '');
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const url = URL.createObjectURL(new Blob([bytes], {type: 'image/jpeg'}));
+  const t = await new THREE.TextureLoader().loadAsync(url);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.anisotropy = 8;
+  if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+const PHOTO = {};
+{
+  const [gd, gn, gr, bd, bn, br] = await Promise.all([
+    loadB64Tex('tex/ground_diff', true), loadB64Tex('tex/ground_nor', false), loadB64Tex('tex/ground_rough', false),
+    loadB64Tex('tex/bark_diff', true), loadB64Tex('tex/bark_nor', false), loadB64Tex('tex/bark_rough', false),
+  ]);
+  PHOTO.groundDiff = gd; PHOTO.groundNor = gn; PHOTO.groundRough = gr;
+  PHOTO.barkDiff = bd; PHOTO.barkNor = bn; PHOTO.barkRough = br;
+}
+/* cloned PBR set sharing the decoded images, with its own repeat */
+function photoSet(diff, nor, rough, rx, ry) {
+  const d = diff.clone(), n = nor.clone(), r = rough.clone();
+  for (const t of [d, n, r]) { t.repeat.set(rx, ry); t.needsUpdate = true; }
+  return {map: d, normalMap: n, roughnessMap: r};
+}
+/* ROUND 8: the field IS a photo now — aerial_grass_rock PBR,
+   repeat 12 over the 2400 m plane; the zone overlay below still
+   lays large-scale lush/dry variation over it. The material colour
+   carries a mild green tint: the photo leans dry-olive (avg
+   ~#716124) and Shot B's saturation gate (>= 0.45; round 7 printed
+   0.440) needs the richer green. Tuft tints were re-matched to the
+   same photo tones so grass + ground read as ONE system. */
+{
+  const gnd = photoSet(PHOTO.groundDiff, PHOTO.groundNor, PHOTO.groundRough, 12, 12);
+  const ground = new THREE.Mesh(
+    new THREE.PlaneGeometry(2400, 2400),
+    new THREE.MeshStandardMaterial({...gnd, normalScale: new THREE.Vector2(0.85, 0.85),
+      color: 0x8cc763, roughness: 1.0, metalness: 0.0, envMapIntensity: 0.45}));
+  ground.rotation.x = -Math.PI / 2;
+  ground.receiveShadow = true;
+  scene.add(ground);
+}
+/* ROUND 4: large-scale colour zoning over the fine grass texture —
+   soft dry / worn / lush patches (one huge non-repeating canvas,
+   alpha-blended) so the field is not one flat green carpet */
+{
+  const zoneTex = canvasTex(1024, 1024, (g, w, h) => {
+    g.clearRect(0, 0, w, h);
+    const zones = [['154,138,77', 26], ['93,107,47', 30], ['48,120,28', 30], ['140,118,72', 16]];   // ROUND 6: lush patch richer — Shot B sat was 0.446, just under the 0.45 gate
+    for (let i = 0; i < 110; i++) {
+      const [col, n] = zones[(rnd() * zones.length) | 0];
+      const x = rnd() * w, y = rnd() * h, r = 40 + rnd() * 150;
+      const gr = g.createRadialGradient(x, y, 0, x, y, r);
+      gr.addColorStop(0, 'rgba(' + col + ',' + (0.09 + rnd() * 0.08) + ')');
+      gr.addColorStop(1, 'rgba(' + col + ',0)');
+      g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, 6.3); g.fill();
+      void n;
+    }
+    /* ROUND 7: fine speckle so the overlay itself never reads flat,
+       plus WORN DIRT along the strip (canvas centre column = x 0):
+       elongated trampled smudges where 2000 soldiers face off */
+    for (let i = 0; i < 5200; i++) {
+      g.fillStyle = rnd() < 0.72 ? 'rgba(60,96,32,' + (0.05 + rnd() * 0.07) + ')' : 'rgba(146,134,70,' + (0.04 + rnd() * 0.06) + ')';
+      g.fillRect(rnd() * w, rnd() * h, 2 + rnd() * 5, 2 + rnd() * 4);
+    }
+    for (let i = 0; i < 30; i++) {
+      const x = w * 0.5 + (rnd() - 0.5) * w * 0.045, y = rnd() * h, rx = 9 + rnd() * 22, ry = 55 + rnd() * 150;
+      const gr = g.createRadialGradient(x, y, 0, x, y, ry);
+      gr.addColorStop(0, 'rgba(122,94,52,' + (0.05 + rnd() * 0.06) + ')');
+      gr.addColorStop(1, 'rgba(122,94,52,0)');
+      g.fillStyle = gr; g.save(); g.translate(x, y); g.scale(rx / ry, 1); g.translate(-x, -y);
+      g.beginPath(); g.arc(x, y, ry, 0, 6.3); g.fill(); g.restore();
+    }
+  }, {srgb: true});
+  const zone = new THREE.Mesh(
+    new THREE.PlaneGeometry(950, 950),
+    new THREE.MeshStandardMaterial({map: zoneTex, transparent: true, roughness: 1, metalness: 0,
+      envMapIntensity: 0.35, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1}));
+  zone.rotation.x = -Math.PI / 2; zone.position.y = 0.008;
+  zone.receiveShadow = true;
+  scene.add(zone);
+}
+/* dirt texture: rich saturated brown, trampled speckle + two dark
+   vehicle-track bands running along its length (u bands, repeat [1,N]) */
+function dirtTexture() {
+  return canvasTex(256, 256, (g, w, h) => {
+    g.fillStyle = '#7d5c31'; g.fillRect(0, 0, w, h);
+    const tones = ['#6e4f27', '#8a683a', '#63451f', '#96753f', '#75552c'];
+    for (let i = 0; i < 2400; i++) {
+      g.fillStyle = tones[(rnd() * tones.length) | 0]; g.globalAlpha = 0.25 + rnd() * 0.35;
+      g.beginPath(); g.ellipse(rnd() * w, rnd() * h, 2 + rnd() * 8, 1.5 + rnd() * 5, rnd() * 3.2, 0, 6.3); g.fill();
+    }
+    g.globalAlpha = 0.5; g.fillStyle = '#5a3f20';
+    g.fillRect(w * 0.20, 0, w * 0.11, h);                     // track band 1
+    g.fillRect(w * 0.69, 0, w * 0.11, h);                     // track band 2
+    g.globalAlpha = 0.35; g.fillStyle = '#4c3517';
+    for (let i = 0; i < 300; i++) {                           // tread dashes inside bands
+      const bx = rnd() > 0.5 ? w * 0.20 : w * 0.69;
+      g.fillRect(bx + rnd() * w * 0.09, rnd() * h, w * 0.02, 3 + rnd() * 5);
+    }
+    // ROUND 4 polish: big soft tonal patches + embedded stones, then
+    // feather the left/right edges to transparent so the strip melts
+    // into the grass instead of ending on a ruler-straight line
+    for (let i = 0; i < 26; i++) {
+      const x = rnd() * w, y = rnd() * h, r = 18 + rnd() * 46;
+      const gr = g.createRadialGradient(x, y, 0, x, y, r);
+      const dark = rnd() > 0.5;
+      gr.addColorStop(0, dark ? 'rgba(70,50,24,0.20)' : 'rgba(150,116,70,0.12)');
+      gr.addColorStop(1, 'rgba(0,0,0,0)');
+      g.globalAlpha = 1; g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, 6.3); g.fill();
+    }
+    const stoneT = ['#8a7550', '#6e5a3a', '#7e6a48', '#5d4a2c'];   // ROUND 5: browns only — near-white stones read as snow blobs in Shot A
+    for (let i = 0; i < 700; i++) {
+      g.fillStyle = stoneT[(rnd() * stoneT.length) | 0]; g.globalAlpha = 0.22 + rnd() * 0.3;
+      g.beginPath(); g.ellipse(rnd() * w, rnd() * h, 1 + rnd() * 2.6, 0.8 + rnd() * 1.8, rnd() * 3.2, 0, 6.3); g.fill();
+    }
+    g.globalAlpha = 1; g.globalCompositeOperation = 'destination-out';
+    const fe = g.createLinearGradient(0, 0, w * 0.14, 0);
+    fe.addColorStop(0, 'rgba(0,0,0,1)'); fe.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = fe; g.fillRect(0, 0, w * 0.14, h);
+    const fe2 = g.createLinearGradient(w, 0, w * 0.86, 0);
+    fe2.addColorStop(0, 'rgba(0,0,0,1)'); fe2.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = fe2; g.fillRect(w * 0.86, 0, w * 0.14, h);
+    g.globalCompositeOperation = 'source-over';
+  }, {repeat: [1, 18], srgb: true});
+}
+const DIRT_TEX = dirtTexture();
+/* middle dirt strip between the armies */
+{
+  const strip = new THREE.Mesh(
+    new THREE.PlaneGeometry(28, 210),
+    new THREE.MeshStandardMaterial({map: DIRT_TEX, transparent: true, roughness: 0.96, metalness: 0.0, envMapIntensity: 0.4}));
+  strip.rotation.x = -Math.PI / 2; strip.position.y = 0.02;
+  strip.receiveShadow = true;
+  scene.add(strip);
+}
+/* worn dirt paths along each front rank (boots/trample line) */
+{
+  const pathTex = DIRT_TEX.clone(); pathTex.needsUpdate = true;
+  pathTex.repeat.set(1, 30);
+  const pathMat = new THREE.MeshStandardMaterial({map: pathTex, transparent: true, roughness: 0.97, metalness: 0.0, envMapIntensity: 0.35});
+  [-12.4, 12.4].forEach(x => {
+    const p = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 104), pathMat);
+    p.rotation.x = -Math.PI / 2; p.position.set(x, 0.015, 0);
+    p.receiveShadow = true;
+    scene.add(p);
+  });
+}
+/* distant hills: noise-displaced ridges (NOT smooth domes), darker saturated green.
+   ROUND 4: patchy colour/scrub texture so they are not flat green slabs;
+   HILLS is shared with the tree system (clusters planted on the slopes). */
+const HILLS = [[-700, -620, 420, 60], [150, -760, 520, 80], [760, -480, 380, 52], [-820, 260, 460, 66], [820, 420, 500, 74], [0, 900, 620, 70]];
+{
+  /* ROUND 7: hills wear the SAME grassland family as the field —
+     slightly darker / desaturated (distance does the rest via fog),
+     blade-stroke speckle instead of flat tone ellipses */
+  /* ROUND 8: hills wear the SAME photo grass as the field — the
+     painted blade-stroke canvas is gone. Bigger repeat than the
+     field + a slightly darker/cooler tint; fog does the rest. */
+  const hillMat = new THREE.MeshStandardMaterial({...photoSet(PHOTO.groundDiff, PHOTO.groundNor, PHOTO.groundRough, 8, 4),
+    normalScale: new THREE.Vector2(0.7, 0.7), color: 0x86b765, roughness: 1, metalness: 0, envMapIntensity: 0.35});
+  HILLS.forEach(([x, z, s, hh]) => {
+    const geo = new THREE.SphereGeometry(1, 56, 32);
+    const pos = geo.attributes.position; const v = new THREE.Vector3();
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i);
+      /* ROUND 7: ridged octave + fine octave on top of the old broad
+         noise — crests break into spurs/gullies, no smooth dome left */
+      const ridge = Math.pow(1 - Math.abs(Math.sin(v.x * 3.4 + v.z * 2.2 + x * 0.013)), 3) * 0.055;
+      const n = Math.sin(v.x * 7.3 + x) * 0.05 + Math.sin(v.z * 11.7 + z) * 0.04
+              + Math.sin((v.x + v.z) * 17.9) * 0.03 + Math.sin(v.y * 23.1 + x * 0.5) * 0.025
+              + Math.sin(v.x * 29.7 + z) * 0.018 + Math.sin(v.z * 34.3 + x) * 0.015
+              + ridge * (v.y > 0 ? 1 : 0.3);
+      v.multiplyScalar(1 + n);
+      pos.setXYZ(i, v.x, v.y, v.z);
+    }
+    geo.computeVertexNormals();
+    const m = new THREE.Mesh(geo, hillMat);
+    m.position.set(x, -hh * 0.35, z); m.scale.set(s, hh, s * 0.7);
+    scene.add(m);
+  });
+  /* ROUND 7: rock outcrops on the slopes — craggy flat-shaded lumps
+     half-sunk into the hillside so the silhouette breaks up */
+  {
+    const outMat = new THREE.MeshStandardMaterial({color: 0xffffff, roughness: 0.97, metalness: 0.02, envMapIntensity: 0.3, flatShading: true});
+    const out = new THREE.InstancedMesh(noiseDisplace(new THREE.IcosahedronGeometry(1, 1), 0.42, 1.4), outMat, 72);
+    const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), V = new THREE.Vector3(), SC = new THREE.Vector3();
+    const col = new THREE.Color();
+    const GREYS = ['#7a6a52', '#66573f', '#87755a', '#57482f', '#6e5f45'];
+    let oi = 0;
+    for (const [hx, hz, hs, hh] of HILLS) {
+      for (let k = 0; k < 12 && oi < 72; k++, oi++) {
+        const a = rnd() * Math.PI * 2, rr = 0.25 + rnd() * 0.5;
+        const dx = Math.cos(a) * rr * hs, dz = Math.sin(a) * rr * hs * 0.7;
+        const y = -hh * 0.35 + hh * Math.sqrt(Math.max(0.05, 1 - rr * rr)) - 0.8;
+        const s = 1.6 + rnd() * 4.6;
+        E.set(rnd() * 0.5, rnd() * 6.3, rnd() * 0.5); Q.setFromEuler(E);
+        SC.set(s * (0.8 + rnd() * 0.6), s * (0.55 + rnd() * 0.4), s * (0.8 + rnd() * 0.6));
+        V.set(hx + dx, y, hz + dz); M.compose(V, Q, SC); out.setMatrixAt(oi, M);
+        col.set(GREYS[(rnd() * GREYS.length) | 0]).multiplyScalar(0.85 + rnd() * 0.3);
+        out.setColorAt(oi, col);
+      }
+    }
+    out.instanceMatrix.needsUpdate = true;
+    if (out.instanceColor) out.instanceColor.needsUpdate = true;
+    scene.add(out);
+  }
+}
+/* ROUND 5 helpers — Abid's standing rule: an object that reads as a
+   primitive SHAPE (cone / gola / dabba / smooth blob) = FAIL. Every
+   object must carry its real silhouette + surface. noiseDisplace kills
+   the clean primitive outline, mergeGeos builds multi-part silhouettes
+   (branches, boots), LEAF/NEEDLE textures give foliage a real surface. */
+function noiseDisplace(geo, amt, freq = 1) {
+  const pos = geo.attributes.position; const v = new THREE.Vector3();
+  const ph = rnd() * 20;
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i);
+    const n = Math.sin(v.x * 5.1 * freq + ph) * 0.45 + Math.sin(v.y * 6.3 * freq + ph * 1.7) * 0.35
+            + Math.sin(v.z * 4.7 * freq + ph * 0.6) * 0.45 + (rnd() - 0.5) * 0.35;
+    v.multiplyScalar(1 + n * amt);
+    pos.setXYZ(i, v.x, v.y, v.z);
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+function mergeGeos(list) { // list of [geometry, matrix] -> one merged BufferGeometry
+  const P = [], N = [], U = [];
+  const nm = new THREE.Matrix3();
+  for (const [g0, m] of list) {
+    const g = g0.index ? g0.toNonIndexed() : g0;
+    const p = g.attributes.position, n = g.attributes.normal, u = g.attributes.uv;
+    nm.getNormalMatrix(m);
+    const v = new THREE.Vector3(), w = new THREE.Vector3();
+    for (let i = 0; i < p.count; i++) {
+      v.fromBufferAttribute(p, i).applyMatrix4(m); P.push(v.x, v.y, v.z);
+      w.fromBufferAttribute(n, i).applyMatrix3(nm).normalize(); N.push(w.x, w.y, w.z);
+      U.push(u ? u.getX(i) : 0, u ? u.getY(i) : 0);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2));
+  return geo;
+}
+const M4 = (x, y, z, ex = 0, ey = 0, ez = 0, s = 1) =>
+  new THREE.Matrix4().compose(new THREE.Vector3(x, y, z),
+    new THREE.Quaternion().setFromEuler(new THREE.Euler(ex, ey, ez)),
+    Array.isArray(s) ? new THREE.Vector3(...s) : new THREE.Vector3(s, s, s));
+function cylBetween(a, b, r1, r2, seg = 7) { // tapered cylinder spanning a->b, as [geometry, matrix]
+  const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b);
+  const d = new THREE.Vector3().subVectors(B, A), len = d.length();
+  const g = new THREE.CylinderGeometry(r2, r1, len, seg);
+  const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize());
+  return [g, new THREE.Matrix4().compose(A.add(B).multiplyScalar(0.5), q, new THREE.Vector3(1, 1, 1))];
+}
+/* ROUND 8 — leaf-cluster alpha texture, the PROVEN scene3 recipe
+   (2026-11-20, Abid-passed): ~470 individually gradient-shaded
+   leaves per 512 cluster card, alphaTest 0.42 cuts the card to a
+   real leafy silhouette. Two palettes: broadleaf + a slim dark
+   needle variant for the pines. Own seed — global rnd untouched. */
+function leafClusterTexture(slim, seed0) {
+  const c = document.createElement('canvas'); c.width = c.height = 512;
+  const g = c.getContext('2d');
+  let sd = seed0; const lrnd = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 470; i++) {
+    const ang = lrnd() * Math.PI * 2, rr = Math.pow(lrnd(), 0.6) * 212;
+    const x = 256 + Math.cos(ang) * rr, y = 256 + Math.sin(ang) * rr * 0.92;
+    const L = 15 + lrnd() * 20, Wd = L * (slim ? 0.16 : 0.42), rot = lrnd() * Math.PI;
+    const hue = 96 + lrnd() * 22, li = 17 + lrnd() * 15;
+    g.save(); g.translate(x, y); g.rotate(rot);
+    const gr = g.createLinearGradient(-L / 2, 0, L / 2, 0);
+    gr.addColorStop(0, 'hsl(' + hue + ',40%,' + li + '%)');
+    gr.addColorStop(1, 'hsl(' + (hue + 16) + ',46%,' + (li + 9) + '%)');
+    g.fillStyle = gr;
+    g.beginPath(); g.moveTo(-L / 2, 0); g.quadraticCurveTo(0, -Wd, L / 2, 0); g.quadraticCurveTo(0, Wd, -L / 2, 0); g.fill();
+    g.strokeStyle = 'rgba(18,38,14,0.35)'; g.lineWidth = 1;
+    g.beginPath(); g.moveTo(-L / 2, 0); g.lineTo(L / 2, 0); g.stroke();
+    g.restore();
+  }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  return t;
+}
+const LEAF_CLUSTER_TEX = leafClusterTexture(false, 1234);
+const NEEDLE_CLUSTER_TEX = leafClusterTexture(true, 777);
+/* one cluster GROUP = 3 crossed unit planes (scene3); yOff lifts the
+   group so its base sits on the ground for scatter bushes */
+function clusterCardGeo(yOff = 0) {
+  return mergeGeos([
+    [new THREE.PlaneGeometry(1, 1), M4(0, yOff, 0)],
+    [new THREE.PlaneGeometry(1, 1), M4(0, yOff, 0, 0, Math.PI / 3)],
+    [new THREE.PlaneGeometry(1, 1), M4(0, yOff, 0, 0, 2 * Math.PI / 3)],
+  ]);
+}
+
+/* ROUND 4 — TREES: the single repeated cone is GONE. Four tree types,
+   each instanced separately, planted in irregular clusters + scattered
+   singles (never an even line), with per-tree non-uniform scale,
+   rotation and instance colour (several greens / brown trunks).
+   Clusters also sit ON the hill slopes and along the horizon. */
+function blobGeo(r, wobble, squashY) {
+  const geo = new THREE.SphereGeometry(r, 10, 8);
+  const pos = geo.attributes.position; const v = new THREE.Vector3();
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i);
+    const n = Math.sin(v.x * 3.1 + r) * wobble + Math.sin(v.y * 4.3 + r * 2.0) * wobble * 0.7
+            + Math.sin(v.z * 3.7 + r * 0.5) * wobble;
+    v.multiplyScalar(1 + n);
+    pos.setXYZ(i, v.x, v.y * squashY, v.z);
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+{
+  /* ROUND 8 — TREES REBUILT on the scene3 recipe Abid passed on
+     2026-11-20: PHOTO bark PBR (bark_brown_02) trunk + branches,
+     canopy = leaf-CLUSTER alpha cards (3 crossed planes per cluster,
+     4-10 clusters per tree). The noise-displaced blob / cone-layer
+     canopies are DELETED — they were the "green lollipop" read.
+     Four species silhouettes + cluster placement / variation kept. */
+  const barkMat = new THREE.MeshStandardMaterial({...photoSet(PHOTO.barkDiff, PHOTO.barkNor, PHOTO.barkRough, 2, 2),
+    normalScale: new THREE.Vector2(0.8, 0.8), roughness: 1, metalness: 0, envMapIntensity: 0.3});
+  const leafMatC   = new THREE.MeshStandardMaterial({map: LEAF_CLUSTER_TEX, alphaTest: 0.42, side: THREE.DoubleSide, roughness: 1, metalness: 0, envMapIntensity: 0.35});
+  const needleMatC = new THREE.MeshStandardMaterial({map: NEEDLE_CLUSTER_TEX, alphaTest: 0.42, side: THREE.DoubleSide, color: 0xa8b890, roughness: 1, metalness: 0, envMapIntensity: 0.3});
+  const TINTS = ['#ffffff', '#eef3da', '#dce8c2', '#f4efdc', '#d2e2c8', '#e6ecd2'];
+  const BARK_TINTS = ['#ffffff', '#ead9c8', '#dccbb6', '#f4e8da'];
+  const broadWood = mergeGeos([
+    cylBetween([0, 0, 0], [0.06, 1.0, 0.02], 0.21, 0.155),
+    cylBetween([0.06, 1.0, 0.02], [0.16, 1.9, 0.05], 0.15, 0.10),
+    cylBetween([0.16, 1.9, 0.05], [-0.85, 2.9, 0.30], 0.09, 0.042),
+    cylBetween([0.16, 1.9, 0.05], [0.92, 3.1, -0.22], 0.09, 0.040),
+    cylBetween([0.16, 1.9, 0.05], [0.10, 3.35, 0.78], 0.08, 0.038),
+    cylBetween([0.16, 1.9, 0.05], [0.38, 3.0, -0.82], 0.07, 0.034),
+  ]);
+  const pineWood = mergeGeos([
+    cylBetween([0, 0, 0], [0.03, 2.3, 0.01], 0.16, 0.095),
+    cylBetween([0.01, 1.95, 0], [0.52, 2.2, 0.10], 0.05, 0.024),
+    cylBetween([0.01, 1.95, 0], [-0.50, 2.18, -0.14], 0.05, 0.024),
+    cylBetween([0.02, 2.85, 0], [0.42, 3.05, -0.08], 0.04, 0.02),
+    cylBetween([0.02, 2.85, 0], [-0.40, 3.02, 0.16], 0.04, 0.02),
+  ]);
+  const poplarWood = mergeGeos([cylBetween([0, 0, 0], [0.02, 1.5, 0], 0.125, 0.085)]);
+  const bushWood = mergeGeos([
+    cylBetween([0, 0, 0], [-0.14, 0.42, 0.05], 0.055, 0.035),
+    cylBetween([0, 0, 0], [0.15, 0.48, -0.04], 0.055, 0.035),
+    cylBetween([0, 0, 0], [0.02, 0.52, 0.13], 0.05, 0.03),
+  ]);
+  /* cluster layouts: [x, y, z, card size] in unit-tree space —
+     broadleaf clusters sit on the branch tips + crown, pine clusters
+     in three drooping tiers + top, poplar stacked up the spine */
+  const broadClusters = [[-0.85, 2.95, 0.30, 2.5], [0.92, 3.15, -0.22, 2.5], [0.10, 3.40, 0.78, 2.3], [0.38, 3.05, -0.82, 2.3],
+                         [0.10, 3.75, 0, 3.1], [-0.35, 3.35, -0.40, 2.2], [0.55, 3.95, 0.30, 2.0]];
+  const pineClusters = [[0.55, 2.05, 0, 2.4], [-0.55, 2.05, 0.20, 2.4], [0, 2.05, -0.55, 2.4],
+                        [0.45, 2.95, 0.10, 2.0], [-0.45, 2.95, -0.10, 2.0], [0.10, 2.95, 0.45, 2.0],
+                        [0.35, 3.75, 0, 1.6], [-0.35, 3.75, 0.10, 1.6], [0, 3.75, -0.35, 1.6], [0, 4.45, 0, 1.35]];
+  const poplarClusters = [[0, 2.3, 0, 1.9], [0.05, 3.2, 0.02, 2.1], [-0.03, 4.1, 0, 1.8], [0, 4.9, 0, 1.45], [0.02, 2.75, 0.10, 1.6]];
+  const bushClusters = [[-0.16, 0.78, 0.06, 1.15], [0.18, 0.88, -0.05, 1.25], [0.03, 1.02, 0.14, 1.05], [0.10, 0.64, -0.28, 0.9]];
+  const SPECIES = [
+    {n: 95, s: [1.6, 2.9], wood: pineWood,   clusters: pineClusters,   mat: needleMatC},   // pine
+    {n: 85, s: [1.5, 2.8], wood: broadWood,  clusters: broadClusters,  mat: leafMatC},     // broadleaf
+    {n: 55, s: [1.6, 2.8], wood: poplarWood, clusters: poplarClusters, mat: leafMatC},     // poplar
+    {n: 65, s: [0.9, 1.7], wood: bushWood,   clusters: bushClusters,   mat: leafMatC},     // bush
+  ];
+  /* cluster centres: horizon clumps, west/east clumps, mid-field, hill slopes */
+  const clusters = [];
+  for (let i = 0; i < 7; i++) clusters.push([-480 + i * 160 + (rnd() - 0.5) * 60, -238 - rnd() * 30, 26 + rnd() * 22]);
+  for (let i = 0; i < 3; i++) clusters.push([-252 - rnd() * 26, -170 + i * 130 + (rnd() - 0.5) * 40, 20 + rnd() * 14]);
+  for (let i = 0; i < 3; i++) clusters.push([252 + rnd() * 26, -150 + i * 130 + (rnd() - 0.5) * 40, 20 + rnd() * 14]);
+  clusters.push([-120, -150, 18], [130, -120, 16], [-150, 120, 15], [165, 95, 14]);
+  clusters.push([-60, -185, 20], [70, -205, 22], [-15, -165, 15]);   // ROUND 6: denser north tree line — fills Shot B's upper frame + near-hill texture
+  for (const [hx, hz, hs, hh] of HILLS) {                        // on the slopes
+    for (let k = 0; k < 3; k++) {                                // ROUND 7: 3 clusters per hill — slopes read wooded, not bare
+      const a = rnd() * Math.PI * 2, rr = 0.45 + rnd() * 0.3;
+      const dx = Math.cos(a) * rr * hs, dz = Math.sin(a) * rr * hs * 0.7;
+      const y = -hh * 0.35 + hh * Math.sqrt(Math.max(0.05, 1 - rr * rr)) - 0.4;
+      clusters.push([hx + dx, hz + dz, 30 + rnd() * 26, y]);
+    }
+  }
+  const pickPos = () => {
+    if (rnd() < 0.74) {
+      const c = clusters[(rnd() * clusters.length) | 0];
+      const gx = (rnd() + rnd() - 1) * c[2], gz = (rnd() + rnd() - 1) * c[2] * 0.8;
+      return [c[0] + gx, c[1] + gz, c.length > 3 ? c[3] : 0];
+    }
+    let x, z; do { x = (rnd() - 0.5) * 520; z = (rnd() - 0.5) * 520; }
+    while ((Math.abs(x) > 10 && Math.abs(x) < 82 && Math.abs(z) < 60) || Math.abs(x) < 17);
+    return [x, z, 0];
+  };
+  const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), V = new THREE.Vector3(), SC = new THREE.Vector3();
+  const LM = new THREE.Matrix4(), LQ = new THREE.Quaternion(), LV = new THREE.Vector3(), LS = new THREE.Vector3();
+  const col = new THREE.Color();
+  const cardGeo = clusterCardGeo(0);
+  for (const T of SPECIES) {
+    const treeMats = [];
+    const wood = new THREE.InstancedMesh(T.wood, barkMat, T.n);
+    for (let i = 0; i < T.n; i++) {
+      const [px, pz, gy] = pickPos();
+      const s = T.s[0] + rnd() * (T.s[1] - T.s[0]);
+      E.set((rnd() - 0.5) * 0.05, rnd() * 6.3, (rnd() - 0.5) * 0.05); Q.setFromEuler(E);
+      SC.set(s * (0.85 + rnd() * 0.3), s * (0.8 + rnd() * 0.55), s * (0.85 + rnd() * 0.3));
+      V.set(px, gy, pz);
+      const tm = new THREE.Matrix4().compose(V, Q, SC);
+      treeMats.push(tm);
+      wood.setMatrixAt(i, tm);
+      col.set(BARK_TINTS[(rnd() * BARK_TINTS.length) | 0]).multiplyScalar(0.85 + rnd() * 0.3);
+      wood.setColorAt(i, col);
+    }
+    wood.instanceMatrix.needsUpdate = true;
+    if (wood.instanceColor) wood.instanceColor.needsUpdate = true;
+    scene.add(wood);
+    const canopy = new THREE.InstancedMesh(cardGeo, T.mat, T.n * T.clusters.length);
+    let ci = 0;
+    for (let i = 0; i < T.n; i++) {
+      for (const [cx, cy, cz, cs] of T.clusters) {
+        LQ.setFromEuler(new THREE.Euler((rnd() - 0.5) * 0.35, rnd() * 6.3, (rnd() - 0.5) * 0.35));
+        LV.set(cx, cy, cz);
+        const ls = cs * (0.85 + rnd() * 0.4); LS.set(ls, ls, ls);
+        LM.compose(LV, LQ, LS);
+        canopy.setMatrixAt(ci, new THREE.Matrix4().multiplyMatrices(treeMats[i], LM));
+        col.set(TINTS[(rnd() * TINTS.length) | 0]).multiplyScalar(0.82 + rnd() * 0.3);
+        canopy.setColorAt(ci, col);
+        ci++;
+      }
+    }
+    canopy.instanceMatrix.needsUpdate = true;
+    if (canopy.instanceColor) canopy.instanceColor.needsUpdate = true;
+    scene.add(canopy);
+  }
+}
+/* scattered rocks + bushes + grass tufts (cheap instancing, outside
+   the blocks). ROUND 4: rocks in TWO shapes with grey-brown instance
+   colours, bushes as noise blobs in varied greens, tufts tinted too —
+   nothing repeats in one shape/one colour. */
+{
+  /* ROUND 5: rocks are CRAGGY — icosahedron with strong noise
+     displacement + flatShading, brown-grey tones, half-buried. The
+     old smooth white blobs are gone everywhere (field + strip). */
+  const rockMat = new THREE.MeshStandardMaterial({color: 0xffffff, roughness: 0.97, metalness: 0.02, envMapIntensity: 0.35, flatShading: true});
+  const rockGeo = (r) => noiseDisplace(new THREE.IcosahedronGeometry(r, 1), 0.46, 1.6);   // ROUND 6: stronger displacement — the v5 foreground rock still read as a smooth egg
+  const rock1 = new THREE.InstancedMesh(rockGeo(0.34), rockMat, 80);
+  const rock2 = new THREE.InstancedMesh(rockGeo(0.46), rockMat, 60);
+  /* ROUND 8: scatter bushes are leaf-cluster CARDS now (same
+     scene3 texture as the tree canopies) — the noise blobs are gone */
+  const bushGeo = clusterCardGeo(0.5);
+  const bush = new THREE.InstancedMesh(bushGeo,
+    new THREE.MeshStandardMaterial({map: LEAF_CLUSTER_TEX, alphaTest: 0.42, side: THREE.DoubleSide, color: 0xa9bda2, roughness: 1, metalness: 0, envMapIntensity: 0.4}), 150);
+  /* ROUND 6: the old cone "tufts" are gone — real blade-textured grass
+     tufts live in their own block below (6000 instanced, sway-ready) */
+  const stripStone = new THREE.InstancedMesh(rockGeo(0.10), rockMat, 130);
+  const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), V = new THREE.Vector3(), SC = new THREE.Vector3();
+  const col = new THREE.Color();
+  const GREYS = ['#7a6a52', '#66573f', '#87755a', '#57482f', '#6e5f45'];   // brown-greys, no near-whites
+  const BTINTS = ['#ffffff', '#eef3da', '#dce8c2', '#f4efdc'];             // bush leaf tints (texture carries the green)
+  const GREENS = ['#3d6b28', '#557f2e', '#2f5520', '#679a3c', '#476b26'];
+  const scatter = (mesh, i, y, sMin, sMax, palette) => {
+    let x, z; do { x = (rnd() - 0.5) * 420; z = (rnd() - 0.5) * 420; }
+    while (Math.abs(x) > 12 && Math.abs(x) < 78 && Math.abs(z) < 58); // keep out of both blocks
+    E.set((rnd() - 0.5) * 0.4, rnd() * 6.3, (rnd() - 0.5) * 0.4); Q.setFromEuler(E);
+    const s = sMin + rnd() * (sMax - sMin); SC.set(s, s * (0.7 + rnd() * 0.5), s * (0.85 + rnd() * 0.3));
+    V.set(x, y, z); M.compose(V, Q, SC); mesh.setMatrixAt(i, M);
+    col.set(palette[(rnd() * palette.length) | 0]).multiplyScalar(0.85 + rnd() * 0.3);
+    mesh.setColorAt(i, col);
+  };
+  for (let i = 0; i < 80; i++) scatter(rock1, i, 0.02, 0.6, 1.7, GREYS);
+  for (let i = 0; i < 60; i++) scatter(rock2, i, 0.03, 0.5, 1.3, GREYS);
+  for (let i = 0; i < 150; i++) scatter(bush, i, 0.04, 0.7, 2.1, BTINTS);
+  for (let i = 0; i < 130; i++) {                               // stones ON the dirt strip
+    E.set(rnd() * 0.6, rnd() * 6.3, rnd() * 0.6); Q.setFromEuler(E);
+    const s = 0.6 + rnd() * 1.3; SC.set(s, s * 0.55, s);   // ROUND 6: flatter, half-buried read
+    V.set((rnd() - 0.5) * 24, 0.05, (rnd() - 0.5) * 200); M.compose(V, Q, SC);
+    stripStone.setMatrixAt(i, M);
+    col.set(GREYS[(rnd() * GREYS.length) | 0]).multiplyScalar(0.85 + rnd() * 0.3);
+    stripStone.setColorAt(i, col);
+  }
+  for (const m of [rock1, rock2, bush, stripStone]) {
+    m.instanceMatrix.needsUpdate = true;
+    if (m.instanceColor) m.instanceColor.needsUpdate = true;
+    scene.add(m);
+  }
+}
+
+/* ---------------- GHAAS: ONE grass system, WHOLE field ----------------
+   Round 6 (Abid): "ghaas ko bada karo, bilkul natural lage, thoda
+   bada, aur animation me hilte hue lage." Round 7 (Abid): the tufts
+   must BE the field's grass, not a separate planting near the ranks —
+   "jo ghaas pure hare maidan me hai wahi sab ghaas replace karo."
+   30,000 instanced tufts — each 3 crossed blade-textured planes
+   (canvas blades, alphaTest), 0.35-0.65 m tall — spread over the
+   ENTIRE field by density rejection sampling: a base carpet
+   everywhere (Shot B's drone view reads textured grassland over the
+   new blade-stroke ground texture, not lawn), boosted around both
+   blocks, along the strip edges and in Shot A's foreground, tapered
+   with distance; never ON the dirt strip / worn paths. Per-instance
+   phase is stored; window.__sway(t) (render block) re-leans every
+   tuft, and the proof calls it once at t=1.7 — so even the still
+   carries varied mid-sway bends instead of planted-uniform cones. */
+{
+  const bladeTex = canvasTex(128, 256, (g, w, h) => {
+    g.clearRect(0, 0, w, h);
+    for (let i = 0; i < 11; i++) {
+      const bx = 7 + i * 11 + rnd() * 5, tipX = bx + (rnd() - 0.5) * 46, tipY = 4 + rnd() * 48;
+      const straw = rnd() < 0.18;
+      const gr = g.createLinearGradient(0, h, 0, tipY);
+      if (straw) { gr.addColorStop(0, '#7d7038'); gr.addColorStop(1, '#cdb96e'); }
+      else { gr.addColorStop(0, '#39491e'); gr.addColorStop(0.55, '#5f7031'); gr.addColorStop(1, '#9aa65c'); }   // ROUND 8: blade gradient shifted to the photo ground's olive tones
+      g.fillStyle = gr;
+      g.beginPath();
+      g.moveTo(bx - 3.2, h);
+      g.quadraticCurveTo(bx - 1.6, h * 0.52, tipX, tipY);
+      g.quadraticCurveTo(bx + 1.8, h * 0.55, bx + 3.2, h);
+      g.closePath(); g.fill();
+    }
+  }, {srgb: true});
+  const bladePlane = () => {
+    const p = new THREE.PlaneGeometry(0.38, 1, 1, 2); p.translate(0, 0.5, 0);
+    const pa = p.attributes.position;
+    for (let i = 0; i < pa.count; i++) { const y = pa.getY(i); pa.setZ(i, y * y * 0.22); }  // pre-bent tips
+    p.computeVertexNormals(); return p;
+  };
+  const tuftGeo = mergeGeos([[bladePlane(), M4(0, 0, 0)], [bladePlane(), M4(0, 0, 0, 0, Math.PI / 3)], [bladePlane(), M4(0, 0, 0, 0, 2 * Math.PI / 3)]]);
+  const GN = 30000;
+  const gMesh = new THREE.InstancedMesh(tuftGeo,
+    new THREE.MeshStandardMaterial({map: bladeTex, alphaTest: 0.42, side: THREE.DoubleSide, roughness: 1, metalness: 0, envMapIntensity: 0.35}), GN);
+  const gx = new Float32Array(GN), gz = new Float32Array(GN), grot = new Float32Array(GN),
+        gs = new Float32Array(GN), gh = new Float32Array(GN), gph = new Float32Array(GN);
+  const GTINTS = ['#6da332', '#5c8f27', '#7fb23c', '#93b34c', '#4e7d21', '#6f9c34'];   // ROUND 8: re-tinted to the aerial_grass_rock photo tones (olive field greens + dry straw) so tufts + photo ground read as ONE grass system
+  const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), V = new THREE.Vector3(), S = new THREE.Vector3();
+  const col = new THREE.Color();
+  /* density field for rejection sampling (see header): base carpet
+     + block / strip-edge / Shot-A-foreground boosts, distance taper */
+  const dens = (x, z) => {
+    const r = Math.hypot(x, z);
+    let d = 0.13;
+    if (Math.abs(x) > 14 && Math.abs(x) < 92 && Math.abs(z) < 66) d += 0.85;        // both blocks
+    if (Math.abs(x) >= 14 && Math.abs(x) < 21 && Math.abs(z) < 112) d += 0.70;      // strip edges
+    if (z > 18 && z < 64 && x > -18 && x < 48) d += 0.85;                           // Shot A foreground / frustum
+    if (r > 190) d *= Math.max(0.10, 1 - (r - 190) / 170);                          // taper to the horizon
+    return d;
+  };
+  for (let i = 0; i < GN; i++) {
+    let x = 0, z = 0, ok = false;
+    for (let t = 0; t < 24 && !ok; t++) {
+      x = (rnd() - 0.5) * 560; z = (rnd() - 0.5) * 560;
+      if (Math.abs(x) < 14.2) continue;                                             // dirt strip + worn paths stay bare
+      ok = rnd() < dens(x, z);
+    }
+    if (!ok) { x = (rnd() < 0.5 ? -1 : 1) * (16 + rnd() * 60); z = (rnd() - 0.5) * 120; }
+    gx[i] = x; gz[i] = z;
+    grot[i] = rnd() * Math.PI; gs[i] = 0.75 + rnd() * 0.6; gh[i] = 0.35 + rnd() * 0.30; gph[i] = rnd() * 6.28;
+    E.set(Math.sin(gph[i]) * 0.13, grot[i], Math.cos(gph[i] * 1.31) * 0.13); Q.setFromEuler(E);
+    V.set(x, 0, z); S.set(gs[i], gh[i], gs[i]); M.compose(V, Q, S);
+    gMesh.setMatrixAt(i, M);
+    col.set(GTINTS[(rnd() * GTINTS.length) | 0]).multiplyScalar(0.85 + rnd() * 0.25);
+    gMesh.setColorAt(i, col);
+  }
+  gMesh.instanceMatrix.needsUpdate = true;
+  if (gMesh.instanceColor) gMesh.instanceColor.needsUpdate = true;
+  scene.add(gMesh);
+  window.__grass = {mesh: gMesh, n: GN, x: gx, z: gz, rot: grot, s: gs, h: gh, phase: gph};
+}
+
+/* ---------------- camo textures (distinct per army, saturation raised) ---------------- */
+function camoTex(base, patches, pixel) {
+  return canvasTex(256, 256, (g, w, h) => {
+    g.fillStyle = base; g.fillRect(0, 0, w, h);
+    /* ROUND 7: real camo is BLOTCHES, not stripes — the v6 crop read
+       streaky/pajama-like. Blotches are now finer, multi-lobed
+       (2-3 overlapping ellipses = organic outline) and denser, with
+       a fine micro-blotch pass; the pixel camo gets a soft blotch
+       underlay and smaller, denser pixel clusters. */
+    const blotch = (x, y, s) => {
+      const a = rnd() * 3.2;
+      for (let k = 0; k < 3; k++) {
+        g.beginPath();
+        g.ellipse(x + (rnd() - 0.5) * s * 0.9, y + (rnd() - 0.5) * s * 0.6,
+                  s * (0.45 + rnd() * 0.4), s * (0.26 + rnd() * 0.22), a + (rnd() - 0.5) * 0.7, 0, 6.3);
+        g.fill();
+      }
+    };
+    patches.forEach(p => {
+      g.fillStyle = p;
+      if (pixel) {
+        g.globalAlpha = 0.5;
+        for (let i = 0; i < 42; i++) blotch(rnd() * w, rnd() * h, 7 + rnd() * 10);
+        g.globalAlpha = 1;
+        for (let i = 0; i < 120; i++) {
+          const x = rnd() * w, y = rnd() * h, s = 4 + rnd() * 7;
+          g.fillRect(x, y, s, s * 0.7); g.fillRect(x + s * 0.5, y - s * 0.4, s * 0.6, s * 0.5);
+        }
+      } else {
+        for (let i = 0; i < 80; i++) blotch(rnd() * w, rnd() * h, 6 + rnd() * 13);
+      }
+    });
+    patches.forEach(p => {                                   // micro-blotch pass (both camos)
+      g.fillStyle = p; g.globalAlpha = 0.8;
+      for (let i = 0; i < 130; i++) blotch(rnd() * w, rnd() * h, 2 + rnd() * 4);
+      g.globalAlpha = 1;
+    });
+    // ROUND 3 cloth fold shading, ROUND 7 softened (alpha .13 -> .085,
+    // wider + fewer) — it was striping the v6 crop; seams stay, quieter
+    for (let i = 0; i < 22; i++) {
+      const x = rnd() * w, wd = 6 + rnd() * 13, col = rnd() > 0.5 ? '255,255,230' : '10,16,6';
+      const gr = g.createLinearGradient(x, 0, x + wd, 0);
+      gr.addColorStop(0, 'rgba(' + col + ',0)'); gr.addColorStop(0.5, 'rgba(' + col + ',0.085)'); gr.addColorStop(1, 'rgba(' + col + ',0)');
+      g.fillStyle = gr; g.fillRect(x, 0, wd, h);
+    }
+    g.fillStyle = 'rgba(20,26,10,0.28)';
+    g.fillRect(w * 0.25, 0, 1.5, h); g.fillRect(w * 0.62, 0, 1.5, h); g.fillRect(0, h * 0.45, w, 1.5);
+  }, {repeat: [1, 1], srgb: true});
+}
+const US_CAMO  = camoTex('#6d7a38', ['#4f5c26', '#8f7c42', '#42511d', '#a08a52'], false); // olive/tan woodland, richer
+const IN_CAMO  = camoTex('#5f7a36', ['#7d6530', '#3f5a1e', '#96793c', '#334d18'], true);  // browner/greener pixel camo, richer
+/* ROUND 3: fold NORMAL MAP (canvas) — soft vertical wrinkle stripes in the
+   R channel + a few horizontal bunching bands in G; modest strength. */
+function foldNormalTex() {
+  return canvasTex(256, 256, (g, w, h) => {
+    g.fillStyle = 'rgb(128,128,255)'; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 34; i++) {
+      const x = rnd() * w, wd = 3 + rnd() * 9, v = 104 + Math.floor(rnd() * 48);
+      const gr = g.createLinearGradient(x, 0, x + wd, 0);
+      gr.addColorStop(0, 'rgba(' + v + ',128,255,0)'); gr.addColorStop(0.5, 'rgba(' + v + ',128,255,0.55)'); gr.addColorStop(1, 'rgba(' + v + ',128,255,0)');
+      g.fillStyle = gr; g.fillRect(x, 0, wd, h);
+    }
+    for (let i = 0; i < 7; i++) { const y = rnd() * h; g.fillStyle = 'rgba(128,104,255,0.18)'; g.fillRect(0, y, w, 2 + rnd() * 3); }
+  }, {repeat: [1, 1]});
+}
+const FOLD_N = foldNormalTex();
+
+/* ROUND 6 gun textures: vented polymer handguard (M4) + wood grain (AK) */
+const VENT_TEX = canvasTex(128, 128, (g, w, h) => {
+  g.fillStyle = '#1b1d20'; g.fillRect(0, 0, w, h);
+  g.fillStyle = 'rgba(255,255,255,0.05)'; g.fillRect(0, 0, w, 10); g.fillRect(0, h - 10, w, 10);
+  g.fillStyle = '#060708';
+  for (let r = 0; r < 3; r++) for (let i = 0; i < 7; i++) {
+    g.beginPath(); g.ellipse(12 + i * 17, 30 + r * 34, 5.5, 3.4, 0, 0, 7); g.fill();
+  }
+  g.fillStyle = 'rgba(0,0,0,0.35)'; for (let i = 0; i < 5; i++) g.fillRect(0, 14 + i * 26, w, 2);
+}, {srgb: true});
+const WOOD_TEX = canvasTex(256, 128, (g, w, h) => {
+  g.fillStyle = '#7a5230'; g.fillRect(0, 0, w, h);
+  for (let i = 0; i < 46; i++) {
+    const y = rnd() * h, dark = rnd() > 0.42;
+    g.strokeStyle = dark ? 'rgba(66,40,18,0.5)' : 'rgba(196,148,92,0.45)';
+    g.lineWidth = 0.8 + rnd() * 2.2;
+    g.beginPath(); g.moveTo(-6, y);
+    g.bezierCurveTo(w * 0.3, y + (rnd() - 0.5) * 9, w * 0.7, y + (rnd() - 0.5) * 9, w + 6, y + (rnd() - 0.5) * 6);
+    g.stroke();
+  }
+  for (let i = 0; i < 3; i++) { const x = rnd() * w, y = rnd() * h;
+    g.strokeStyle = 'rgba(60,36,16,0.55)'; g.lineWidth = 1.4;
+    g.beginPath(); g.ellipse(x, y, 5 + rnd() * 5, 2.4 + rnd() * 2, 0.3, 0, 7); g.stroke(); }
+}, {srgb: true});
+
+/* ---------------- flags (canvas-drawn, waving planes) ---------------- */
+function usFlagTex() {
+  return canvasTex(512, 288, (g, w, h) => {
+    for (let i = 0; i < 13; i++) { g.fillStyle = i % 2 ? '#f2f2f2' : '#b22234'; g.fillRect(0, (h / 13) * i, w, h / 13 + 1); }
+    g.fillStyle = '#3c3b6e'; g.fillRect(0, 0, w * 0.42, (h / 13) * 7);
+    g.fillStyle = '#ffffff';
+    for (let r = 0; r < 5; r++) for (let c = 0; c < 6; c++) {
+      const x = 18 + c * 34, y = 16 + r * 30;
+      g.beginPath(); g.arc(x, y, 6.5, 0, 6.3); g.fill();
+    }
+    for (let r = 0; r < 4; r++) for (let c = 0; c < 5; c++) {
+      const x = 35 + c * 34, y = 31 + r * 30;
+      g.beginPath(); g.arc(x, y, 6.5, 0, 6.3); g.fill();
+    }
+  }, {srgb: true});
+}
+function inFlagTex() {
+  return canvasTex(512, 288, (g, w, h) => {
+    g.fillStyle = '#e07f24'; g.fillRect(0, 0, w, h / 3);            // deep saffron
+    g.fillStyle = '#f5f2ea'; g.fillRect(0, h / 3, w, h / 3);
+    g.fillStyle = '#128807'; g.fillRect(0, (2 * h) / 3, w, h / 3 + 1);
+    g.strokeStyle = '#000080'; g.lineWidth = 7;
+    g.beginPath(); g.arc(w / 2, h / 2, 34, 0, 6.3); g.stroke();     // Ashoka Chakra
+    g.lineWidth = 3;
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      g.beginPath(); g.moveTo(w / 2, h / 2);
+      g.lineTo(w / 2 + Math.cos(a) * 32, h / 2 + Math.sin(a) * 32); g.stroke();
+    }
+    g.fillStyle = '#000080'; g.beginPath(); g.arc(w / 2, h / 2, 6, 0, 6.3); g.fill();
+  }, {srgb: true});
+}
+const poleMat = new THREE.MeshStandardMaterial({color: 0x3a3f45, metalness: 0.8, roughness: 0.4, envMapIntensity: 0.9});
+/* ROUND 4: bake cloth shading into a copy of the flag texture — soft
+   light/shadow bands at the same frequency as the geometry wave, plus
+   a gentle top-light gradient — so flags don't read as flat prints */
+function shadedFlagTex(tex, phase) {
+  const c = document.createElement('canvas'); c.width = 512; c.height = 288;
+  const g = c.getContext('2d');
+  g.drawImage(tex.image, 0, 0, 512, 288);
+  for (let x = 0; x < 512; x += 4) {
+    const s = Math.sin((x / 512) * 5 * 1.6 + phase) * ((x / 512) * 0.8 + 0.2);
+    g.fillStyle = s > 0 ? 'rgba(255,255,255,' + (s * 0.10).toFixed(3) + ')'
+                        : 'rgba(18,26,54,' + (-s * 0.16).toFixed(3) + ')';
+    g.fillRect(x, 0, 4, 288);
+  }
+  const gr = g.createLinearGradient(0, 0, 0, 288);
+  gr.addColorStop(0, 'rgba(255,255,255,0.07)'); gr.addColorStop(1, 'rgba(10,14,30,0.12)');
+  g.fillStyle = gr; g.fillRect(0, 0, 512, 288);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  return t;
+}
+/* ROUND 6: flag cloths register here so window.__sway(t) can re-wave
+   them for the film stage (proof calls it once at t=1.7) */
+const FLAG_CLOTHS = [];
+const finialMat = new THREE.MeshStandardMaterial({color: 0xc9a227, metalness: 0.85, roughness: 0.32, envMapIntensity: 1.1});
+function addFlag(tex, x, z, phase) {
+  const grp = new THREE.Group();
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.12, 11, 8), poleMat);
+  pole.position.y = 5.5; pole.castShadow = true; grp.add(pole);
+  const finial = new THREE.Mesh(new THREE.SphereGeometry(0.17, 10, 8), finialMat);   // ROUND 6: brass ball on top
+  finial.position.y = 11.12; grp.add(finial);
+  const rope = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 3.4, 5), poleMat); // ROUND 6: halyard line down the pole
+  rope.position.set(0.15, 9.3, 0); grp.add(rope);
+  const geo = new THREE.PlaneGeometry(5.0, 2.9, 14, 8);
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const px = pos.getX(i);
+    pos.setZ(i, Math.sin(px * 1.6 + phase) * 0.28 * ((px + 2.5) / 5.0));
+  }
+  geo.computeVertexNormals();
+  const flag = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({map: shadedFlagTex(tex, phase), side: THREE.DoubleSide, roughness: 0.9, metalness: 0, envMapIntensity: 0.4}));
+  flag.rotation.y = Math.PI / 2;                 // cloth runs along Z, face reads from the south cameras
+  flag.position.set(0, 9.2, 2.55);
+  flag.castShadow = true;
+  grp.add(flag);
+  FLAG_CLOTHS.push({mesh: flag, phase, base: pos.array.slice()});
+  grp.position.set(x, 0, z);
+  scene.add(grp);
+}
+const US_FLAG_TEX = usFlagTex(), IN_FLAG_TEX = inFlagTex();
+[-32, 4, 38].forEach((z, i) => addFlag(US_FLAG_TEX, -20.5, z, i * 1.7));   // behind US front rank (front at x=-15)
+[-32, 4, 38].forEach((z, i) => addFlag(IN_FLAG_TEX,  20.5, z, i * 2.3));   // behind Indian front rank (front at x=+15)
+addFlag(IN_FLAG_TEX, 4, 12, 0.7);      // FIX: Indian colour-party flag planted in the dirt
+                                       // strip — projection-checked to sit inside the close
+                                       // Shot A frame (cloth centre ndc ~(0.27, 0.75)), so
+                                       // Shot A holds a big flag for BOTH sides.
+
+/* ---------------- soldier build — ROUND 3 REBUILD ----------------
+   Abid's verdict on round 2: box torso + statue limbs read as a toy.
+   Round 3: LOFTED torso (stacked elliptical sections: hips -> waist ->
+   chest -> sloped shoulders, smooth normals), vest as a slightly larger
+   loft shell with rounded (scaled-sphere) pouches, CAPSULE limbs with
+   real joints (elbow bent, knee soft), and a natural ready pose —
+   weight on one leg, other leg half-step forward, hip tilt ~3 deg,
+   shoulders counter-tilted, head turned slightly, rifle diagonal with
+   BOTH hands on grip + foregrip. 3 pose variants across the crowd.
+   Local space: faces +Z, feet y=0, height ~1.90 m. One part system
+   drives BOTH the instanced army and the full-detail heroes. */
+function loftGeo(sections, radial = 14) {
+  const posA = [], uvA = [], idxA = [];
+  const S = sections.length;
+  for (let i = 0; i < S; i++) {
+    const [y, rx, rz] = sections[i];
+    for (let j = 0; j <= radial; j++) {
+      const a = (j / radial) * Math.PI * 2;
+      posA.push(Math.cos(a) * rx, y, Math.sin(a) * rz);
+      uvA.push(j / radial, i / (S - 1));
+    }
+  }
+  for (let i = 0; i < S - 1; i++) for (let j = 0; j < radial; j++) {
+    const a = i * (radial + 1) + j, b = a + radial + 1;
+    idxA.push(a, b, a + 1, b, b + 1, a + 1);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(posA, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvA, 2));
+  geo.setIndex(idxA);
+  geo.computeVertexNormals();
+  return geo;
+}
+const TORSO_SECTIONS = [ // [y, rx, rz] — pointed tips close the loft inside pelvis/neck
+  // ROUND 5 drape: slight belly curve at 1.16 and a fuller chest, so the
+  // cloth hangs like a body in a uniform, not a stacked drum
+  [0.80, 0.03, 0.03], [0.88, 0.225, 0.145], [0.97, 0.207, 0.132], [1.08, 0.224, 0.148],
+  [1.16, 0.238, 0.157], [1.24, 0.262, 0.162], [1.36, 0.275, 0.165], [1.46, 0.238, 0.138], [1.52, 0.128, 0.094], [1.57, 0.03, 0.03]];
+const VEST_SECTIONS = [ // loft shell over the chest section only, slightly larger
+  [0.98, 0.03, 0.03], [1.03, 0.250, 0.190], [1.14, 0.268, 0.200], [1.28, 0.288, 0.205],
+  [1.38, 0.278, 0.195], [1.44, 0.205, 0.150], [1.48, 0.03, 0.03]];
+
+/* ROUND 4: FIVE pose variants (was 3) — stance width, rifle height and
+   head-turn all differ, and makePose jitters every channel wider, so
+   neighbouring soldiers never strike the same silhouette */
+const POSES = [
+  {step:  1, hipTilt:  0.052, lean: 0.040, headYaw: -0.36, headPitch: 0.05, rifleTilt:  0.00, stance: 1.00, rifleDrop: 0.00},
+  {step: -1, hipTilt: -0.048, lean: 0.022, headYaw:  0.30, headPitch: 0.02, rifleTilt:  0.10, stance: 1.06, rifleDrop: 0.02},
+  {step:  0, hipTilt:  0.020, lean: 0.058, headYaw: -0.48, headPitch: 0.08, rifleTilt: -0.08, stance: 0.92, rifleDrop: 0.06},
+  {step:  0, hipTilt: -0.015, lean: 0.010, headYaw:  0.06, headPitch: 0.00, rifleTilt:  0.16, stance: 1.24, rifleDrop: -0.03},
+  {step:  1, hipTilt:  0.040, lean: 0.070, headYaw:  0.44, headPitch: 0.11, rifleTilt: -0.17, stance: 1.13, rifleDrop: 0.04},
+];
+function makePose(variant, j1, j2, j3) {
+  const P = Object.assign({}, POSES[variant % POSES.length]);
+  P.hipTilt += (j1 - 0.5) * 0.03; P.lean += (j2 - 0.5) * 0.03;
+  P.headYaw += (j3 - 0.5) * 0.22; P.headPitch += (j1 - 0.5) * 0.05;
+  P.rifleTilt += (j2 - 0.5) * 0.10; P.rifleDrop += (j3 - 0.5) * 0.03;
+  P.stance *= 0.94 + j1 * 0.12;
+  return P;
+}
+/* joint positions for a pose (soldier local space) */
+function joints(P) {
+  const s = P.step; // +1 right leg steps, -1 left leg steps, 0 both planted (right slightly back)
+  const leg = (side) => { // side: -1 left, +1 right; hip/knee/ankle x scaled by stance width
+    const w = P.stance || 1;
+    const hip = [side * 0.11 * w, 0.95, 0];
+    if (s === side) return {hip, knee: [side * 0.12 * w, 0.53, 0.20], ankle: [side * 0.12 * w, 0.10, 0.27]};
+    if (s === 0)  return {hip, knee: [side * 0.115 * w, 0.51, 0.02], ankle: [side * 0.115 * w, 0.07, side > 0 ? -0.05 : 0.03]};
+    return {hip, knee: [side * 0.11 * w, 0.51, 0.01], ankle: [side * 0.11 * w, 0.07, 0.02]}; // stance leg
+  };
+  const J = {L: leg(-1), R: leg(1), shL: [-0.30, 1.44, 0], shR: [0.30, 1.44, 0],
+          elbL: [-0.36, 1.16, 0.10], elbR: [0.35, 1.13, 0.11]};
+  /* FILM: march/walk leg swing — ankles swing fore-aft in antiphase,
+     knees lift on the forward pass; deterministic in P.swingPhase. */
+  if (P.swingAmp) {
+    const ph = P.swingPhase || 0, A = P.swingAmp;
+    for (const [legJ, sg] of [[J.R, 1], [J.L, -1]]) {
+      const sw = Math.sin(ph) * sg;
+      legJ.ankle[2] += sw * 0.24 * A;
+      legJ.ankle[1] += Math.max(0, sw) * 0.035 * A;
+      legJ.knee[2] += Math.max(0, sw) * 0.13 * A;
+      legJ.knee[1] += Math.max(0, sw) * 0.05 * A;
+    }
+  }
+  return J;
+}
+const _e = new THREE.Euler(), _v = new THREE.Vector3();
+function TM(x, y, z, ex = 0, ey = 0, ez = 0) { // translation (+ optional euler) matrix
+  return new THREE.Matrix4().makeRotationFromEuler(_e.set(ex, ey, ez)).setPosition(x, y, z);
+}
+function segM(a, b) { // matrix placing a +Y capsule between points a and b
+  const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b);
+  const d = new THREE.Vector3().subVectors(B, A);
+  const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.clone().normalize());
+  return new THREE.Matrix4().compose(A.add(B).multiplyScalar(0.5), q, new THREE.Vector3(1, 1, 1));
+}
+function upperM(P) { // hip tilt + lean, pivoting at the pelvis (y=0.95)
+  const m = new THREE.Matrix4().makeTranslation(0, 0.95, 0);
+  m.multiply(new THREE.Matrix4().makeRotationFromEuler(_e.set(P.lean, 0, P.hipTilt)));
+  m.multiply(new THREE.Matrix4().makeTranslation(0, -0.95, 0));
+  return m;
+}
+function headM(P) { // upper body + head turn, pivoting at the neck (y=1.55)
+  const m = upperM(P);
+  m.multiply(new THREE.Matrix4().makeTranslation(0, 1.55, 0));
+  m.multiply(new THREE.Matrix4().makeRotationFromEuler(_e.set(P.headPitch, P.headYaw, P.hipTilt * -0.6)));
+  m.multiply(new THREE.Matrix4().makeTranslation(0, -1.55, 0));
+  return m;
+}
+function rifleM(P) { // diagonal across the chest, butt low-right -> muzzle high-left
+  const m = upperM(P);
+  m.multiply(TM(0.03, 1.27 - (P.rifleDrop || 0), 0.315, 0.10, 0, 0.75 + P.rifleTilt));
+  return m;
+}
+const applyTo = (m, x, y, z) => new THREE.Vector3(x, y, z).applyMatrix4(m); // point through a matrix
+
+/* ROUND 6 — SAHI PAKAD (grip by construction): the grip anchors live ON
+   the rifle, in rifle-frame space (+Y butt -> muzzle, +Z = outward face
+   where grip + magazine hang). Rear hand wraps the pistol grip, front
+   hand wraps the handguard. partMatrix COMPUTES both hand positions
+   from these anchors through rifleM(P), and the gun geometry in
+   soldierSpec is built around the same two points — so hand and grip
+   coincide by construction (distance 0.000, verified by the GRIP_OK
+   line in the render self-check). No floating or offset hands. */
+const GRIP_REAR = [0, -0.20, 0.072];   // pistol-grip centre, rifle frame
+const GRIP_FRONT = [0, 0.20, 0.052];   // handguard centre, rifle frame
+
+/* per-part local matrix for a pose — the heart of the rebuild */
+function partMatrix(name, P) {
+  const J = joints(P), U = upperM(P), Hd = headM(P), Rf = rifleM(P);
+  const up = (x, y, z, ex = 0, ey = 0, ez = 0) => new THREE.Matrix4().multiplyMatrices(U, TM(x, y, z, ex, ey, ez));
+  const hd = (x, y, z, ex = 0, ey = 0, ez = 0) => new THREE.Matrix4().multiplyMatrices(Hd, TM(x, y, z, ex, ey, ez));
+  const rf = (x, y, z, ex = 0, ey = 0, ez = 0) => new THREE.Matrix4().multiplyMatrices(Rf, TM(x, y, z, ex, ey, ez));
+  const shL = applyTo(U, ...J.shL), shR = applyTo(U, ...J.shR);
+  const elL = applyTo(U, ...J.elbL);
+  /* FILM: optional right-arm override (salute / handshake) — hand and
+     elbow targets given directly in soldier-local space; the rifle
+     stays in the left hand, GRIP construction untouched. */
+  const elR = P.elbROver ? new THREE.Vector3(...P.elbROver) : applyTo(U, ...J.elbR);
+  const handR = P.handROver ? new THREE.Vector3(...P.handROver) : applyTo(Rf, ...GRIP_REAR);
+  const handL = applyTo(Rf, ...GRIP_FRONT);
+  switch (name) {
+    case 'thighL': return segM(J.L.hip, J.L.knee);
+    case 'shinL':  return segM(J.L.knee, J.L.ankle);
+    case 'thighR': return segM(J.R.hip, J.R.knee);
+    case 'shinR':  return segM(J.R.knee, J.R.ankle);
+    case 'bootL':  return TM(J.L.ankle[0], 0.055, J.L.ankle[2] + 0.045);
+    case 'bootR':  return TM(J.R.ankle[0], 0.055, J.R.ankle[2] + 0.045);
+    case 'torso':  return U.clone();
+    case 'vest':   return U.clone();
+    case 'vestBand': return up(0, 1.0, 0);
+    case 'pouchL': return up(-0.155, 1.10, 0.205);
+    case 'pouchC': return up(0, 1.09, 0.215);
+    case 'pouchR': return up(0.155, 1.10, 0.205);
+    case 'pack':   return up(0, 1.22, -0.25);
+    case 'packRoll': return up(0, 1.485, -0.26);
+    case 'packPouchL': return up(-0.205, 1.14, -0.25);
+    case 'packPouchR': return up(0.205, 1.14, -0.25);
+    case 'foldL': { const d = new THREE.Vector3().subVectors(new THREE.Vector3(...J.L.ankle), new THREE.Vector3(...J.L.knee)).normalize();
+                    const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), d);
+                    return new THREE.Matrix4().compose(new THREE.Vector3(...J.L.knee), q, new THREE.Vector3(1, 1, 1)); }
+    case 'foldR': { const d = new THREE.Vector3().subVectors(new THREE.Vector3(...J.R.ankle), new THREE.Vector3(...J.R.knee)).normalize();
+                    const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), d);
+                    return new THREE.Matrix4().compose(new THREE.Vector3(...J.R.knee), q, new THREE.Vector3(1, 1, 1)); }
+    case 'neck':   return up(0, 1.545, 0);
+    case 'skull':  return hd(0, 1.685, 0.005);
+    case 'jaw':    return hd(0, 1.605, 0.028);
+    case 'brow':   return hd(0, 1.715, 0.118, 0.15, 0, 0);
+    case 'helmet': return hd(0, 1.715, -0.005, -0.07, 0, 0);
+    case 'brim':   return hd(0, 1.698, 0.008, -0.07, 0, 0);
+    case 'strapL': return hd(-0.148, 1.655, 0.015);
+    case 'strapR': return hd(0.148, 1.655, 0.015);
+    case 'chinStrap': return hd(0, 1.578, 0.035);
+    case 'armUpL': return segM(shL.toArray(), elL.toArray());
+    case 'armFoL': return segM(elL.toArray(), handL.toArray());
+    case 'armUpR': return segM(shR.toArray(), elR.toArray());
+    case 'armFoR': return segM(elR.toArray(), handR.toArray());
+    case 'bunchL': { const d = new THREE.Vector3().subVectors(handL, elL).normalize();
+                     const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), d);
+                     return new THREE.Matrix4().compose(elL, q, new THREE.Vector3(1, 1, 1)); }
+    case 'bunchR': { const d = new THREE.Vector3().subVectors(handR, elR).normalize();
+                     const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), d);
+                     return new THREE.Matrix4().compose(elR, q, new THREE.Vector3(1, 1, 1)); }
+    case 'handL':  return new THREE.Matrix4().setPosition(handL);
+    case 'handR':  return new THREE.Matrix4().setPosition(handR);
+    case 'gunMetal': case 'gunPoly': case 'gunWood': case 'gunVent': case 'gunSling':
+      return Rf.clone();   // ROUND 6: the whole gun is pre-built in rifle-frame space around GRIP_REAR / GRIP_FRONT
+  }
+  return new THREE.Matrix4();
+}
+
+function soldierSpec({camo, vestCol, skinCol, helmetCol, gun}) {
+  const M = {
+    camo:   new THREE.MeshStandardMaterial({map: camo, normalMap: FOLD_N, normalScale: new THREE.Vector2(0.35, 0.35), roughness: 0.92, metalness: 0.02, envMapIntensity: 0.45}),
+    vest:   new THREE.MeshStandardMaterial({color: vestCol, normalMap: FOLD_N, normalScale: new THREE.Vector2(0.22, 0.22), roughness: 0.9, metalness: 0.02, envMapIntensity: 0.4}),
+    skin:   new THREE.MeshStandardMaterial({color: skinCol, roughness: 0.65, metalness: 0.0, envMapIntensity: 0.5}),
+    helmet: new THREE.MeshStandardMaterial({color: helmetCol, roughness: 0.85, metalness: 0.05, envMapIntensity: 0.45}),
+    dark:   new THREE.MeshStandardMaterial({color: 0x1c1f22, roughness: 0.5, metalness: 0.6, envMapIntensity: 0.75}),
+    boot:   new THREE.MeshStandardMaterial({color: 0x2e2419, roughness: 0.95, metalness: 0.0, envMapIntensity: 0.3}),
+    faceDk: new THREE.MeshStandardMaterial({color: 0x2a1c12, roughness: 0.8, metalness: 0.0, envMapIntensity: 0.3}),
+    /* ROUND 6 gun materials — gunmetal / polymer / vented polymer / wood */
+    gunMetal: new THREE.MeshStandardMaterial({color: 0x1e2126, roughness: 0.38, metalness: 0.72, envMapIntensity: 1.0}),   // ROUND 8: darker + more env so edges catch light against the bright uniform
+    strap:    new THREE.MeshStandardMaterial({color: 0x23211c, roughness: 0.92, metalness: 0.0, envMapIntensity: 0.35}),
+    polymer:  new THREE.MeshStandardMaterial({color: 0x191b1e, roughness: 0.72, metalness: 0.08, envMapIntensity: 0.5}),
+    polymerVent: new THREE.MeshStandardMaterial({map: VENT_TEX, roughness: 0.7, metalness: 0.08, envMapIntensity: 0.5}),
+    wood:     new THREE.MeshStandardMaterial({map: WOOD_TEX, roughness: 0.78, metalness: 0.0, envMapIntensity: 0.45}),
+  };
+  const pouchGeo = new THREE.SphereGeometry(0.085, 10, 8); pouchGeo.scale(0.95, 1.05, 0.55);
+  /* ROUND 5 silhouette parts: boot built from heel block + toe + flared
+     boot-top (a plain box read as a brick), sleeves TAPERED shoulder ->
+     cuff (uniform capsules read as tubes), vest gets a hanging bottom
+     edge band, rifle gets a sight + handguard profile step */
+  const bootGeo = mergeGeos([
+    [new THREE.BoxGeometry(0.165, 0.10, 0.17), M4(0, -0.005, -0.055)],
+    [new THREE.SphereGeometry(0.088, 10, 8), M4(0, -0.018, 0.085, 0, 0, 0, [0.95, 0.62, 1.55])],
+    [new THREE.CylinderGeometry(0.118, 0.10, 0.10, 10), M4(0, 0.075, -0.03)],
+  ]);
+  const sleeveUpGeo = mergeGeos([
+    [new THREE.CylinderGeometry(0.058, 0.076, 0.27, 10), M4(0, 0, 0)],
+    [new THREE.SphereGeometry(0.076, 10, 8), M4(0, -0.135, 0)],
+  ]);
+  const sleeveFoGeo = mergeGeos([
+    [new THREE.CylinderGeometry(0.047, 0.058, 0.25, 10), M4(0, 0, 0)],
+    [new THREE.SphereGeometry(0.058, 10, 8), M4(0, -0.125, 0)],
+  ]);
+  const vestBandGeo = new THREE.CylinderGeometry(0.258, 0.270, 0.06, 14); vestBandGeo.scale(1, 1, 0.74);
+  const skullGeo = new THREE.SphereGeometry(0.136, 14, 12); skullGeo.scale(0.92, 1.05, 0.98);
+  const jawGeo = new THREE.SphereGeometry(0.096, 12, 10); jawGeo.scale(0.85, 0.82, 0.90);
+  const helmetGeo = new THREE.SphereGeometry(0.158, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.55); helmetGeo.scale(1, 0.94, 1.06);
+  /* ROUND 4 rucksack: rounded-rect LOFT (not the old sphere "ball") —
+     narrower than the shoulders, flat against the back, plus a bedroll
+     cylinder across the top and two side pouches */
+  const packGeo = loftGeo([[-0.27, 0.05, 0.03], [-0.235, 0.175, 0.105], [-0.10, 0.195, 0.118],
+    [0.08, 0.19, 0.115], [0.20, 0.165, 0.10], [0.26, 0.10, 0.065], [0.285, 0.03, 0.02]], 12);
+  const packRollGeo = new THREE.CylinderGeometry(0.072, 0.072, 0.36, 10); packRollGeo.rotateZ(Math.PI / 2);
+  const packPouchGeo = new THREE.SphereGeometry(0.075, 8, 8); packPouchGeo.scale(0.6, 1.15, 0.85);
+  /* ROUND 6 — REAL GUNS, one per side, built in RIFLE-FRAME space
+     (+Y butt -> muzzle, +Z = outward face where grip + magazine hang,
+     +X = top edge where sights sit) and merged per material. Both are
+     built AROUND the grip anchors: pistol grip centred on GRIP_REAR,
+     handguard centred on GRIP_FRONT, so the hands computed from those
+     anchors land exactly on the furniture. US: M4 carbine (~1.05 m).
+     India: AK/INSAS pattern (~1.14 m) — curved banana magazine and
+     warm-brown wooden stock + handguard make the silhouette unmistakably
+     different from across the strip. */
+  const GB = (w, h, d, x, y, z, ex = 0, ey = 0, ez = 0) => [new THREE.BoxGeometry(w, h, d), M4(x, y, z, ex, ey, ez)];
+  /* ROUND 8 sling: dark strap on a sagging curve under the rifle
+     (stock -> handguard, -X underside so it clears grip + magazine).
+     One part in the shared spec — heroes AND crowd both carry it. */
+  const slingGeo = new THREE.TubeGeometry(new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-0.048, -0.36, 0), new THREE.Vector3(-0.19, -0.14, 0.005),
+    new THREE.Vector3(-0.21, 0.08, 0.005), new THREE.Vector3(-0.048, 0.32, 0),
+  ]), 20, 0.0085, 5, false);
+  const GC = (r, len, x, y, z, seg = 10) => [new THREE.CylinderGeometry(r, r, len, seg), M4(x, y, z)];
+  const gripGeo = GB(0.054, 0.058, 0.140, GRIP_REAR[0], GRIP_REAR[1] - 0.005, GRIP_REAR[2] + 0.003, 0.25); // angled pistol grip, hand anchor at its centre (ROUND 8: thickened, centre/anchor unchanged)
+  const guardGeo = GB(0.018, 0.075, 0.012, 0, -0.112, 0.060);                                            // trigger guard hint
+  const gunParts = gun === 'us' ? [
+    ['gunPoly', mergeGeos([
+      GB(0.062, 0.26, 0.128, 0, -0.385, -0.002),              // buttstock (ROUND 8: ~30% thicker, clearer shoulder shape)
+      GB(0.066, 0.035, 0.142, 0, -0.522, -0.002),             // butt pad
+      GB(0.026, 0.15, 0.110, 0.036, -0.370, 0),               // cheek riser (top-edge slope)
+      gripGeo, guardGeo,
+      GB(0.050, 0.062, 0.205, 0, -0.052, 0.102, 0.16),        // STANAG magazine (ROUND 8: bigger), slight forward cant
+    ]), M.polymer, false],
+    ['gunMetal', mergeGeos([
+      GB(0.070, 0.24, 0.106, 0, -0.130, 0.004),               // receiver (ROUND 8: thicker)
+      GC(0.024, 0.09, 0, -0.265, 0),                          // buffer tube
+      GC(0.021, 0.19, 0, 0.445, 0),                           // barrel (ROUND 8: thicker)
+      GC(0.032, 0.065, 0, 0.558, 0),                          // birdcage muzzle (ROUND 8: bigger)
+      [new THREE.TorusGeometry(0.033, 0.0055, 6, 12), M4(0, 0.545, 0, Math.PI / 2)],
+      [new THREE.TorusGeometry(0.033, 0.0055, 6, 12), M4(0, 0.570, 0, Math.PI / 2)],  // muzzle slots
+      GB(0.058, 0.07, 0.062, 0, 0.400, 0),                    // gas block (ROUND 8: bigger)
+      GB(0.018, 0.08, 0.038, 0.038, 0.400, 0),                // front sight post (ROUND 8: taller)
+      GB(0.052, 0.125, 0.058, 0.064, -0.030, 0),              // optic sight (ROUND 8: bigger)
+      GB(0.034, 0.06, 0.038, 0.042, -0.030, 0),               // optic mount
+    ]), M.gunMetal, false],
+    ['gunVent', mergeGeos([
+      GB(0.084, 0.30, 0.094, 0, GRIP_FRONT[1], 0),            // vented handguard (ROUND 8: thicker), centred on the front-hand anchor
+    ]), M.polymerVent, false],
+    ['gunSling', slingGeo, M.strap, false],
+  ] : [
+    ['gunWood', mergeGeos([
+      GB(0.066, 0.27, 0.124, 0, -0.395, -0.002),              // wooden buttstock (ROUND 8: thicker, clearer shoulder shape)
+      GB(0.068, 0.030, 0.134, 0, -0.538, -0.002),             // butt plate edge
+      GB(0.082, 0.26, 0.096, 0, GRIP_FRONT[1], 0),            // wooden handguard (ROUND 8: thicker), centred on the front-hand anchor
+    ]), M.wood, false],
+    ['gunMetal', mergeGeos([
+      GB(0.068, 0.28, 0.098, 0, -0.100, 0.004),               // stamped receiver (ROUND 8: thicker)
+      GC(0.020, 0.28, 0, 0.470, 0),                           // long barrel (ROUND 8: thicker)
+      GC(0.030, 0.06, 0, 0.628, 0),                           // muzzle nut (ROUND 8: bigger)
+      GB(0.050, 0.085, 0.056, 0, 0.550, 0),                   // front sight block (ROUND 8: bigger)
+      GB(0.016, 0.07, 0.032, 0.030, 0.550, 0),                // front sight post (ROUND 8: taller)
+      GB(0.056, 0.07, 0.050, 0.046, -0.005, 0),               // rear sight block (ROUND 8: bigger)
+      GC(0.017, 0.24, 0.052, 0.280, 0),                       // gas tube (top edge)
+      GC(0.0065, 0.30, 0, 0.420, 0.042, 6),                   // cleaning rod under the barrel
+      GB(0.050, 0.068, 0.104, 0, -0.048, 0.082, 0.10),       // banana magazine (ROUND 8: 5 slabs, longer + deeper curve)
+      GB(0.050, 0.068, 0.104, 0, -0.028, 0.128, 0.32),
+      GB(0.050, 0.068, 0.104, 0, 0.002, 0.166, 0.55),
+      GB(0.050, 0.068, 0.104, 0, 0.038, 0.196, 0.78),
+      GB(0.050, 0.068, 0.104, 0, 0.078, 0.214, 1.00),
+    ]), M.gunMetal, false],
+    ['gunPoly', mergeGeos([gripGeo, guardGeo]), M.polymer, false],
+    ['gunSling', slingGeo, M.strap, false],
+  ];
+  const parts = [
+    // name, geometry, material, castShadow — transforms come from partMatrix(name, pose)
+    // ROUND 4: trousers get real volume — thicker thigh/shin capsules
+    ['thighL', new THREE.CapsuleGeometry(0.104, 0.28, 3, 10), M.camo, false],
+    ['shinL',  new THREE.CapsuleGeometry(0.084, 0.29, 3, 10), M.camo, false],
+    ['thighR', new THREE.CapsuleGeometry(0.104, 0.28, 3, 10), M.camo, false],
+    ['shinR',  new THREE.CapsuleGeometry(0.084, 0.29, 3, 10), M.camo, false],
+    ['foldL',  new THREE.TorusGeometry(0.092, 0.018, 6, 12), M.camo, false], // knee fold ring
+    ['foldR',  new THREE.TorusGeometry(0.092, 0.018, 6, 12), M.camo, false],
+    ['bootL',  bootGeo, M.boot, false],
+    ['bootR',  bootGeo, M.boot, false],
+    ['torso',  loftGeo(TORSO_SECTIONS), M.camo, true],
+    ['vest',   loftGeo(VEST_SECTIONS), M.vest, true],
+    ['vestBand', vestBandGeo, M.vest, false],
+    ['pouchL', pouchGeo, M.vest, false],
+    ['pouchC', pouchGeo, M.vest, false],
+    ['pouchR', pouchGeo, M.vest, false],
+    ['pack',   packGeo, M.vest, false],
+    ['packRoll', packRollGeo, M.camo, false],
+    ['packPouchL', packPouchGeo, M.vest, false],
+    ['packPouchR', packPouchGeo, M.vest, false],
+    ['neck',   new THREE.CylinderGeometry(0.055, 0.064, 0.13, 8), M.skin, false],
+    ['skull',  skullGeo, M.skin, true],
+    ['jaw',    jawGeo, M.skin, false],
+    ['brow',   new THREE.BoxGeometry(0.20, 0.045, 0.03), M.faceDk, false],
+    ['helmet', helmetGeo, M.helmet, true],
+    ['brim',   new THREE.CylinderGeometry(0.198, 0.212, 0.026, 16), M.helmet, false],
+    ['strapL', new THREE.BoxGeometry(0.018, 0.16, 0.018), M.dark, false],
+    ['strapR', new THREE.BoxGeometry(0.018, 0.16, 0.018), M.dark, false],
+    ['chinStrap', new THREE.BoxGeometry(0.16, 0.018, 0.018), M.dark, false],
+    ['armUpL', sleeveUpGeo, M.camo, false],
+    ['armFoL', sleeveFoGeo, M.camo, false],
+    ['armUpR', sleeveUpGeo, M.camo, false],
+    ['armFoR', sleeveFoGeo, M.camo, false],
+    ['bunchL', new THREE.TorusGeometry(0.072, 0.020, 6, 12), M.camo, false], // elbow bunching ring
+    ['bunchR', new THREE.TorusGeometry(0.072, 0.020, 6, 12), M.camo, false],
+    ['handL',  new THREE.SphereGeometry(0.052, 8, 8), M.skin, false],
+    ['handR',  new THREE.SphereGeometry(0.052, 8, 8), M.skin, false],
+    ...gunParts,
+  ];
+  return {M, parts};
+}
+function buildArmy(spec, count) {
+  const grp = new THREE.Group();
+  const meshes = spec.parts.map(([name, geo, mat, shadow]) => {
+    const m = new THREE.InstancedMesh(geo, mat, count);
+    m.castShadow = !!shadow; m.receiveShadow = false;
+    m.userData.name = name;
+    m.userData.cat = mat === spec.M.skin ? 'skin' : mat === spec.M.vest ? 'vest'
+      : mat === spec.M.helmet ? 'helm' : mat === spec.M.camo ? 'camo' : 'plain';
+    grp.add(m);
+    return m;
+  });
+  return {grp, meshes};
+}
+/* full-detail HERO: same posed parts as individual meshes + real face
+   (white+iris eyes, brows, nose, mouth), helmet band, vest straps,
+   knee pads, flag arm patches */
+function buildHero(spec, patchTex, P) {
+  const grp = new THREE.Group();
+  const tmp = new THREE.Matrix4(), pv = new THREE.Vector3(), pq = new THREE.Quaternion(), ps = new THREE.Vector3();
+  const put = (mesh, mat4) => {
+    mat4.decompose(pv, pq, ps);
+    mesh.position.copy(pv); mesh.quaternion.copy(pq);
+    grp.add(mesh); return mesh;
+  };
+  for (const [name, geo, mat, shadow] of spec.parts) {
+    const m = new THREE.Mesh(geo, mat);
+    m.userData.part = name;   // FILM: film layer re-places parts by name
+    m.castShadow = !!shadow;
+    put(m, partMatrix(name, P));
+  }
+  const M = spec.M, J = joints(P), U = upperM(P), Hd = headM(P);
+  const extra = (geo, mat, mat4) => { const m = new THREE.Mesh(geo, mat); put(m, mat4); return m; };
+  const hd = (x, y, z, ex = 0, ey = 0, ez = 0) => new THREE.Matrix4().multiplyMatrices(Hd, TM(x, y, z, ex, ey, ez));
+  const up = (x, y, z, ex = 0, ey = 0, ez = 0) => new THREE.Matrix4().multiplyMatrices(U, TM(x, y, z, ex, ey, ez));
+  const eyeW = new THREE.MeshStandardMaterial({color: 0xf2ede2, roughness: 0.35, metalness: 0, envMapIntensity: 0.5});
+  const iris = new THREE.MeshStandardMaterial({color: 0x201409, roughness: 0.3, metalness: 0, envMapIntensity: 0.5});
+  for (const sx of [-1, 1]) {
+    extra(new THREE.SphereGeometry(0.0165, 8, 8), eyeW, hd(sx * 0.050, 1.692, 0.121));       // eye white
+    extra(new THREE.SphereGeometry(0.008, 6, 6), iris, hd(sx * 0.050, 1.692, 0.136));        // iris
+    extra(new THREE.BoxGeometry(0.052, 0.011, 0.010), M.faceDk, hd(sx * 0.050, 1.728, 0.124, 0, 0, sx * -0.16)); // brow
+  }
+  extra(new THREE.SphereGeometry(0.020, 8, 8), M.skin, hd(0, 1.652, 0.138));                  // nose hint
+  extra(new THREE.BoxGeometry(0.048, 0.010, 0.010), M.faceDk, hd(0, 1.598, 0.121));           // mouth line
+  extra(new THREE.CylinderGeometry(0.163, 0.163, 0.05, 16, 1, true), M.dark, hd(0, 1.752, -0.005, -0.07, 0, 0)); // helmet band
+  extra(new THREE.BoxGeometry(0.085, 0.42, 0.02), M.vest, up(-0.135, 1.24, 0.208));           // vest straps
+  extra(new THREE.BoxGeometry(0.085, 0.42, 0.02), M.vest, up(0.135, 1.24, 0.208));
+  extra(new THREE.BoxGeometry(0.15, 0.16, 0.04), M.dark, TM(J.L.knee[0], J.L.knee[1], J.L.knee[2] + 0.085)); // knee pads
+  extra(new THREE.BoxGeometry(0.15, 0.16, 0.04), M.dark, TM(J.R.knee[0], J.R.knee[1], J.R.knee[2] + 0.085));
+  const patchMat = new THREE.MeshStandardMaterial({map: patchTex, roughness: 0.9, metalness: 0, envMapIntensity: 0.4});
+  const midL = applyTo(U, (J.shL[0] + J.elbL[0]) / 2 - 0.085, (J.shL[1] + J.elbL[1]) / 2, (J.shL[2] + J.elbL[2]) / 2);
+  const midR = applyTo(U, (J.shR[0] + J.elbR[0]) / 2 + 0.085, (J.shR[1] + J.elbR[1]) / 2, (J.shR[2] + J.elbR[2]) / 2);
+  extra(new THREE.PlaneGeometry(0.10, 0.065), patchMat, TM(midL.x, midL.y, midL.z, 0, -Math.PI / 2, 0)); // arm flag patches
+  extra(new THREE.PlaneGeometry(0.10, 0.065), patchMat, TM(midR.x, midR.y, midR.z, 0, Math.PI / 2, 0));
+  /* ROUND 6 — hero FINGERS wrapped on the grip anchors: curled torus
+     arcs (palm + 4 fingers + thumb per hand) placed in RIFLE-FRAME
+     space through rifleM(P), centred on GRIP_REAR / GRIP_FRONT, so the
+     fingers visibly close around the pistol grip and the handguard
+     exactly where the hand mitts sit. Rear arcs share the grip's own
+     tilt (ex 0.25); front arcs wrap the handguard cross-section. */
+  const Rf = rifleM(P);
+  const rfM = (x, y, z, ex = 0, ey = 0, ez = 0) => new THREE.Matrix4().multiplyMatrices(Rf, TM(x, y, z, ex, ey, ez));
+  const fingGeo = (r, arc, spin) => { const t = new THREE.TorusGeometry(r, 0.0105, 6, 10, arc); t.rotateZ(spin); return t; };
+  const gripDir = new THREE.Vector3(0, -0.247, 0.969);   // pistol-grip axis, rifle frame
+  for (let i = 0; i < 4; i++) {
+    const t = -0.021 + i * 0.014;
+    extra(fingGeo(0.037, 3.9, 2.76), M.skin,
+      rfM(GRIP_REAR[0] + gripDir.x * t, GRIP_REAR[1] + gripDir.y * t, GRIP_REAR[2] + gripDir.z * t, 0.25)); // fingers around the pistol grip, gap toward the palm
+    extra(fingGeo(0.048, 3.9, -0.379), M.skin,
+      rfM(0, GRIP_FRONT[1] - 0.030 + i * 0.020, 0.002, Math.PI / 2));                                       // fingers around the handguard
+  }
+  extra(fingGeo(0.034, 2.4, 0.4), M.skin, rfM(GRIP_REAR[0] + 0.030, GRIP_REAR[1] - 0.006, GRIP_REAR[2] - 0.012, 0.25)); // rear thumb
+  extra(fingGeo(0.046, 2.2, 2.2), M.skin, rfM(0, GRIP_FRONT[1] + 0.045, 0.002, Math.PI / 2));                          // front thumb
+  return grp;
+}
+
+/* formation: exactly 25 (depth) x 40 (along Z) = 1000 slots per side.
+   Hero slots are SKIPPED here (instanced count 996) and filled by the
+   full-detail heroes below — total per side stays exactly 1000. */
+const COLS = 40, ROWS = 25, PER_SIDE = COLS * ROWS, HEROES_PER_SIDE = 4;
+const INSTANCED_PER_SIDE = PER_SIDE - HEROES_PER_SIDE;
+const US_HERO_SLOTS = new Set(['0,18', '0,19', '0,20', '0,21']);   // front rank, mid — reads across the strip in Shot A depth
+const IN_HERO_SLOTS = new Set(['0,32', '0,33', '0,34', '0,35']);   // front rank, south end — two stand forward as colour party
+/* ROUND 4 per-part instance-colour categories: skin parts get one of
+   5 skin-tone multipliers, camo parts a shade/hue tint range, vest and
+   helmet their own slight ranges — multiplied over the spec materials */
+const SKIN_TINTS = [[1.06, 0.99, 0.93], [0.97, 0.90, 0.83], [0.89, 0.79, 0.70], [0.81, 0.69, 0.59], [0.73, 0.60, 0.50]];
+function placeArmy(army, sideSign, faceYaw, heroSlots) {
+  const M = new THREE.Matrix4(), Ms = new THREE.Matrix4();
+  const Q = new THREE.Quaternion();
+  const E = new THREE.Euler(), V = new THREE.Vector3();
+  const colJit = new THREE.Color();
+  let idx = 0;
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      const x = sideSign * (15 + r * 2.0) + (rnd() - 0.5) * 0.24;
+      const z = -42.9 + c * 2.2 + (rnd() - 0.5) * 0.24;
+      const yaw = faceYaw + (rnd() - 0.5) * 0.09;
+      /* ROUND 4 body variation: height 1.72-1.92 m (base build ~1.90),
+         build (shoulder/torso width) 0.92-1.08 — no two alike */
+      const sy = (1.72 + rnd() * 0.20) / 1.90;
+      const sb = 0.92 + rnd() * 0.16;
+      if (heroSlots.has(r + ',' + c)) continue;   // hero fills this slot (rnd state kept identical)
+      /* pseudo-random variant so neighbours differ (hash stride + noise) */
+      const variant = ((r * 31 + c * 17 + ((rnd() * 5) | 0)) % 5 + 5) % 5;
+      const P = makePose(variant, rnd(), rnd(), rnd());
+      E.set(0, yaw, 0); Q.setFromEuler(E);
+      V.set(x, 0, z);
+      M.compose(V, Q, new THREE.Vector3(sb, sy, sb));
+      const skinT = SKIN_TINTS[(rnd() * SKIN_TINTS.length) | 0];
+      const camoT = [0.88 + rnd() * 0.18, 0.88 + rnd() * 0.18, 0.88 + rnd() * 0.16];
+      const vestS = 0.90 + rnd() * 0.16, helmS = 0.92 + rnd() * 0.14;
+      for (const mesh of army.meshes) {
+        Ms.multiplyMatrices(M, partMatrix(mesh.userData.name, P));
+        mesh.setMatrixAt(idx, Ms);
+        const cat = mesh.userData.cat;
+        if (cat === 'skin') colJit.setRGB(skinT[0], skinT[1], skinT[2]);
+        else if (cat === 'vest') colJit.setScalar(vestS);
+        else if (cat === 'helm') colJit.setScalar(helmS);
+        else if (cat === 'camo') colJit.setRGB(camoT[0], camoT[1], camoT[2]);
+        else colJit.setRGB(1, 1, 1);
+        mesh.setColorAt(idx, colJit);
+      }
+      idx++;
+    }
+  }
+  for (const mesh of army.meshes) {
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    scene.add(mesh);
+  }
+  army.placed = idx;
+  return idx;
+}
+const usSpec = soldierSpec({camo: US_CAMO, vestCol: 0xa8873f, skinCol: 0xa87a56, helmetCol: 0x59622f, gun: 'us'});
+const inSpec = soldierSpec({camo: IN_CAMO, vestCol: 0x5a7030, skinCol: 0x8a5a38, helmetCol: 0x4c5c2a, gun: 'in'});
+const usArmy = buildArmy(usSpec, INSTANCED_PER_SIDE);
+const inArmy = buildArmy(inSpec, INSTANCED_PER_SIDE);
+const usPlaced = placeArmy(usArmy, -1, Math.PI / 2, US_HERO_SLOTS);    // faces +X
+const inPlaced = placeArmy(inArmy, +1, -Math.PI / 2, IN_HERO_SLOTS);   // faces -X
+/* FILM: block pivots — each army's instanced meshes re-parented under
+   a pivot at the block centre (instance matrices stay world-based;
+   the child offset cancels the pivot at rest), so the film layer can
+   march the US block in and breathe both blocks rigidly. */
+const usPivot = new THREE.Group(); usPivot.position.set(-39, 0, 0); scene.add(usPivot);
+for (const m of usArmy.meshes) { usPivot.add(m); m.position.set(39, 0, 0); }
+const inPivot = new THREE.Group(); inPivot.position.set(39, 0, 0); scene.add(inPivot);
+for (const m of inArmy.meshes) { inPivot.add(m); m.position.set(-39, 0, 0); }
+
+/* heroes: US on their front-rank slots; India — two on front-rank slots
+   (south end) + two standing forward in the strip as a colour party,
+   angled toward the Shot A camera so their FACES read three-quarter. */
+const heroPositions = [];
+/* ROUND 4: every hero is a DIFFERENT PERSON — his own spec (skin tone,
+   vest + helmet tint), his own height/build scale, stance variant and
+   head turn. No two heroes share a face or a silhouette. */
+const HEROES = [];
+function placeHeroList(list) {
+  let n = 0;
+  for (const h of list) {
+    const spec = soldierSpec({camo: h.camo, vestCol: h.vestCol, skinCol: h.skinCol, helmetCol: h.helmetCol, gun: h.patch === US_FLAG_TEX ? 'us' : 'in'});
+    const P = makePose(h.variant, h.j[0], h.j[1], h.j[2]);
+    P.headYaw += h.headYaw || 0;
+    const hero = buildHero(spec, h.patch, P);
+    hero.position.set(h.x, 0, h.z);
+    hero.rotation.y = h.yaw;
+    hero.scale.set(h.build || 1, (h.height || 1.86) / 1.90, h.build || 1);
+    scene.add(hero);
+    HEROES.push({grp: hero, P, side: h.patch === US_FLAG_TEX ? 'us' : 'in', x: h.x, z: h.z, yaw: h.yaw});
+    heroPositions.push([h.x, h.z]);
+    n++;
+  }
+  return n;
+}
+const slotPos = (sideSign, key) => {
+  const [r, c] = key.split(',').map(Number);
+  return [sideSign * (15 + r * 2.0), -42.9 + c * 2.2];
+};
+const US_HERO_STYLE = [
+  {vestCol: 0xa8873f, skinCol: 0xb98a64, helmetCol: 0x59622f},
+  {vestCol: 0x9a7a38, skinCol: 0x9c6b42, helmetCol: 0x525e2a},
+  {vestCol: 0xb08c46, skinCol: 0x7d4f2c, helmetCol: 0x606a33},
+  {vestCol: 0xa3803c, skinCol: 0xc79a72, helmetCol: 0x565f2c},
+];
+const usHeroes = placeHeroList([...US_HERO_SLOTS].map((key, i) => {
+  const [x, z] = slotPos(-1, key);
+  return {camo: US_CAMO, patch: US_FLAG_TEX, ...US_HERO_STYLE[i], x, z, yaw: Math.PI / 2,
+          variant: [0, 2, 3, 4][i], j: [0.3 + i * 0.17, 0.6 - i * 0.1, 0.4 + i * 0.13],
+          headYaw: [-0.15, 0.22, -0.3, 0.1][i], height: [1.90, 1.80, 1.86, 1.76][i], build: [1.05, 0.95, 1.0, 0.93][i]};
+}));
+const inHeroes = placeHeroList([
+  {camo: IN_CAMO, patch: IN_FLAG_TEX, vestCol: 0x5a7030, skinCol: 0x9c6a42, helmetCol: 0x4c5c2a,
+   ...(() => { const [x, z] = slotPos(1, '0,34'); return {x, z}; })(), yaw: -2.30, variant: 1, j: [0.4, 0.5, 0.6], headYaw: 0.2, height: 1.84, build: 1.02},
+  {camo: IN_CAMO, patch: IN_FLAG_TEX, vestCol: 0x52652b, skinCol: 0x7a4a2a, helmetCol: 0x465826,
+   ...(() => { const [x, z] = slotPos(1, '0,35'); return {x, z}; })(), yaw: -2.42, variant: 3, j: [0.6, 0.35, 0.45], headYaw: -0.25, height: 1.78, build: 0.94},
+  /* ROUND 5: the forward pair no longer floats mid-strip — they stand
+     at the FRONT of the Indian rank, just off its south-end face
+     (rank face x=15, last rows z~38-43), bodies turned three-quarter
+     between facing the enemy (west) and facing the Shot A camera
+     (south-west of them), heads turned further to camera. The rank's
+     own rows fill the frame directly behind/beside them. */
+  {camo: IN_CAMO, patch: IN_FLAG_TEX, vestCol: 0x62762f, skinCol: 0x8a5a38, helmetCol: 0x50602c,
+   x: 13.3, z: 40.6, yaw: -1.15, variant: 0, j: [0.55, 0.45, 0.5], headYaw: 0.30, height: 1.88, build: 1.04},
+  {camo: IN_CAMO, patch: IN_FLAG_TEX, vestCol: 0x586e2e, skinCol: 0x6b3f22, helmetCol: 0x49571f,
+   x: 13.6, z: 38.2, yaw: -1.08, variant: 4, j: [0.35, 0.65, 0.55], headYaw: -0.22, height: 1.80, build: 0.96},
+]);
+const usCount = usPlaced + usHeroes;
+const inCount = inPlaced + inHeroes;
+
+/* soft blob contact shadow under every soldier (grounding, on top of
+   real sun shadows). FILM: split per army and parented to the block
+   pivots so march-in / breathing carries the blobs with the men;
+   heroes get individual blob planes from the film layer (they walk). */
+const BLOB_TEX = canvasTex(128, 128, (g, w, h) => {
+  const gr = g.createRadialGradient(64, 64, 6, 64, 64, 62);
+  gr.addColorStop(0, 'rgba(0,0,0,0.42)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, w, h);
+});
+function armyBlobs(army, pivot, offX) {
+  const blobs = new THREE.InstancedMesh(
+    new THREE.PlaneGeometry(1.15, 1.15),
+    new THREE.MeshBasicMaterial({map: BLOB_TEX, transparent: true, depthWrite: false}),
+    army.placed);
+  const M = new THREE.Matrix4(), Q = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0));
+  const V = new THREE.Vector3(), ONE = new THREE.Vector3(1, 1, 1);
+  const tmp = new THREE.Matrix4(), p = new THREE.Vector3(), q = new THREE.Quaternion(), sc = new THREE.Vector3();
+  const torso = army.meshes.find(m => m.userData.name === 'torso');
+  for (let i = 0; i < army.placed; i++) {
+    torso.getMatrixAt(i, tmp); tmp.decompose(p, q, sc);
+    V.set(p.x, 0.03, p.z); M.compose(V, Q, ONE);
+    blobs.setMatrixAt(i, M);
+  }
+  blobs.instanceMatrix.needsUpdate = true;
+  blobs.renderOrder = 1;
+  blobs.position.set(offX, 0, 0);
+  pivot.add(blobs);
+  return blobs;
+}
+armyBlobs(usArmy, usPivot, 39);
+armyBlobs(inArmy, inPivot, -39);
+
+/* ---------------- cameras ---------------- */
+if (shot === 'b') { // WIDE / COUNT — ROUND 3: lower, closer DIAGONAL oblique
+                    // from the south-west (44 m up): blocks + strip overflow the
+                    // frame width, near soldiers ~33 px, mid ~28 px (round 2
+                    // was 15-21 px dots), flags visible. Projection-checked
+                    // with the vendor three.js camera model.
+  camera.position.set(-54, 44, 90);
+  camera.lookAt(4, 0, -6);
+} else {           // shot a (HERO) — ROUND 5: camera low in the strip,
+                   // south-west of the Indian rank's front corner,
+                   // looking north-east at the two forward heroes who
+                   // now stand AT the rank's front face (round 4 left
+                   // them isolated mid-strip over empty dirt). Front
+                   // three-quarter: faces, diagonal rifles, arm patches;
+                   // Indian rank rows fill the frame behind/beside
+                   // them (the two slot heroes at z 31.9 / 34.1 read
+                   // in the left depth), the dirt strip + worn path
+                   // cross the foreground. NOTE: at 450-600 px hero scale in a 9:16
+                   // frame the US rank (west) sits behind any camera
+                   // that can see Indian faces — the face-off mass
+                   // reads in Shot B; Shot A carries strip + rank +
+                   // flag depth instead. Projection-verified with the
+                   // vendor three.js model (see FIX_NOTES Round 5).
+  camera.position.set(8.6, 1.85, 45.2);
+  camera.lookAt(13.0, 1.3, 39.8);
+}
+
+/* ---------------- render + self-check (saturation gate, logged for the workflow) ---------------- */
+/* ROUND 6 grip verification: the hand part-matrix position vs the
+   rifle anchor it was computed from — 0.000 means the pakad is exact
+   by construction (same rifleM, same anchor, two code paths). */
+{
+  const P0 = makePose(0, 0.5, 0.5, 0.5), Rf0 = rifleM(P0);
+  const hR = new THREE.Vector3().setFromMatrixPosition(partMatrix('handR', P0));
+  const hL = new THREE.Vector3().setFromMatrixPosition(partMatrix('handL', P0));
+  console.log('GRIP_OK rear=' + hR.distanceTo(applyTo(Rf0, ...GRIP_REAR)).toFixed(3)
+    + ' front=' + hL.distanceTo(applyTo(Rf0, ...GRIP_FRONT)).toFixed(3) + ' (soldier-local m, target 0)');
+}
+/* ROUND 6 — window.__sway(t): one cheap call re-leans every grass
+   tuft (per-instance phase) and re-waves every flag cloth, so the
+   film stage can animate wind frame-by-frame. The proof calls it
+   once at t=1.7 — a mid-sway pose, never planted-uniform. */
+window.__sway = (t) => {
+  const G = window.__grass;
+  if (G) {
+    const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), V = new THREE.Vector3(), S = new THREE.Vector3();
+    for (let i = 0; i < G.n; i++) {
+      const ph = G.phase[i];
+      E.set(Math.sin(ph) * 0.13 + Math.sin(t * 1.7 + ph) * 0.085, G.rot[i],
+            Math.cos(ph * 1.31) * 0.13 + Math.cos(t * 1.35 + ph) * 0.06);
+      Q.setFromEuler(E); V.set(G.x[i], 0, G.z[i]); S.set(G.s[i], G.h[i], G.s[i]);
+      M.compose(V, Q, S); G.mesh.setMatrixAt(i, M);
+    }
+    G.mesh.instanceMatrix.needsUpdate = true;
+  }
+  for (const f of FLAG_CLOTHS) {
+    const p = f.mesh.geometry.attributes.position, b = f.base;
+    for (let i = 0; i < p.count; i++) {
+      const px = b[i * 3];
+      p.setZ(i, Math.sin(px * 1.6 + f.phase + t * 2.1) * 0.28 * ((px + 2.5) / 5.0));
+    }
+    p.needsUpdate = true;
+    f.mesh.geometry.computeVertexNormals();
+  }
+};
+window.__sway(1.7);
+renderer.render(scene, camera);
+{
+  const c2 = document.createElement('canvas'); c2.width = 135; c2.height = 240;
+  const g2 = c2.getContext('2d'); g2.drawImage(renderer.domElement, 0, 0, 135, 240);
+  const d = g2.getImageData(0, 0, 135, 240).data;
+  let sat = 0, n = 0;
+  for (let i = 0; i < d.length; i += 16) {
+    const r = d[i] / 255, gg = d[i + 1] / 255, b = d[i + 2] / 255;
+    const mx = Math.max(r, gg, b), mn = Math.min(r, gg, b);
+    sat += mx === 0 ? 0 : (mx - mn) / mx; n++;
+  }
+  console.log('SATURATION_MEAN ' + (sat / n).toFixed(3) + ' (gate >= 0.45)');
+  console.log('SCENE_OK us=' + usCount + ' in=' + inCount + ' shot=' + shot);
+  console.log('DETAIL us_instanced=' + usPlaced + ' us_heroes=' + usHeroes + ' in_instanced=' + inPlaced + ' in_heroes=' + inHeroes);
+}
+/* ================= FILM LAYER (video.html only) =================
+   The proof scene above is untouched except: richer ground/hill/tuft
+   grade (film-only, below in the scene edits), right-arm override +
+   leg-swing channels in partMatrix/joints, hero part tagging, block
+   pivots, per-army blob shadows. Everything here is a deterministic
+   function of t = frame/30 — no clocks, no Math.random (seeded rrnd
+   for the rain field). Shots are keyed to the N1 beatmap: one shot
+   per voice line, cut exactly on the line's start frame, every shot
+   moves. window.__renderFrame(n) is the driver's only entry point. */
+const BEATMAP = await (await fetch('vo/v' + FILM_V + '/beatmap.json')).json();
+const TOTAL_S = BEATMAP.total, TOTAL_F = Math.round(TOTAL_S * 30);
+window.__totalFrames = TOTAL_F;
+const lineStart = i => BEATMAP.beats[i].start;
+const lineEnd = i => (i + 1 < BEATMAP.beats.length ? BEATMAP.beats[i + 1].start : TOTAL_S);
+const lineAt = t => { let li = 0; for (let i = 0; i < BEATMAP.beats.length; i++) if (t >= BEATMAP.beats[i].start) li = i; return li; };
+const clamp01 = x => Math.min(1, Math.max(0, x));
+const sstep = x => { x = clamp01(x); return x * x * (3 - 2 * x); };
+const easeOut = x => 1 - Math.pow(1 - clamp01(x), 3);
+const lerp = (a, b, k) => a + (b - a) * k;
+const lerp3 = (a, b, k, out) => { out.set(lerp(a[0], b[0], k), lerp(a[1], b[1], k), lerp(a[2], b[2], k)); return out; };
+const lerpAngle = (a, b, k) => { let d = (b - a) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return a + d * k; };
+
+/* frustum-culling insurance for the big instanced meshes at film
+   camera angles the proof never used (top-down, macro pans) */
+scene.traverse(o => { if (o.isInstancedMesh) o.frustumCulled = false; });
+const hemi = scene.children.find(o => o.isHemisphereLight);
+
+/* ---------------- hero registry ---------------- */
+const ARM_R = ['armUpR', 'armFoR', 'handR', 'bunchR'];
+const LEGS = ['thighL', 'shinL', 'thighR', 'shinR', 'bootL', 'bootR', 'foldL', 'foldR'];
+const ALL_PARTS = Object.keys(HEROES[0] ? (function () { const o = {}; for (const m of HEROES[0].grp.children) if (m.userData.part) o[m.userData.part] = 1; return o; })() : {});
+for (const h of HEROES) {
+  h.parts = {};
+  for (const m of h.grp.children) if (m.userData.part) h.parts[m.userData.part] = m;
+  const kids = h.grp.children;   // buildHero adds the 10 finger meshes LAST: R0 F0 R1 F1 R2 F2 R3 F3 Rthumb Fthumb
+  h.finsR = [kids[kids.length - 10], kids[kids.length - 8], kids[kids.length - 6], kids[kids.length - 4], kids[kids.length - 2]];
+  const J0 = joints(h.P), U0 = upperM(h.P);
+  h.gripHand = applyTo(rifleM(h.P), ...GRIP_REAR);          // where the right hand rests at base pose
+  h.gripElb = applyTo(U0, ...J0.elbR);
+  h.shR = applyTo(U0, ...J0.shR);
+  h.saluteHand = applyTo(headM(h.P), 0.175, 1.715, 0.055);  // right brim edge, through the head matrix
+  h.saluteElb = new THREE.Vector3(0.47, 1.16, 0.09);
+  h.basePos = new THREE.Vector3(h.x, 0, h.z);
+  h.basePos = new THREE.Vector3(h.x, 0, h.z);
+  h._sw = false; h._arm = false; h._cr = false; h._finHide = false;
+}
+const US_CMD = HEROES[2], IN_CMD = HEROES[4];               // slot heroes facing across the strip
+const _sv = new THREE.Vector3();
+function rePlace(h, P, names) {
+  for (const nm of names) { const m = h.parts[nm]; if (m) partMatrix(nm, P).decompose(m.position, m.quaternion, _sv); }
+}
+/* per-hero blob shadows (heroes walk in V2 — the baked instanced
+   blobs only cover the two instanced blocks now) */
+const heroBlobs = HEROES.map(h => {
+  const b = new THREE.Mesh(new THREE.PlaneGeometry(1.15, 1.15),
+    new THREE.MeshBasicMaterial({map: BLOB_TEX, transparent: true, depthWrite: false}));
+  b.rotation.x = -Math.PI / 2; b.position.set(h.x, 0.03, h.z); b.renderOrder = 1; scene.add(b); return b;
+});
+/* V2 line 14: tiranga badge that appears on US hero 0's helmet */
+const badge = new THREE.Mesh(new THREE.PlaneGeometry(0.11, 0.075),
+  new THREE.MeshStandardMaterial({map: IN_FLAG_TEX, roughness: 0.9, metalness: 0, envMapIntensity: 0.4, side: THREE.DoubleSide}));
+badge.visible = false;
+HEROES[0].grp.add(badge);
+
+/* ---------------- rain (V2 lines 7-9) ---------------- */
+let rseed = 777; const rrnd = () => (rseed = (rseed * 16807) % 2147483647) / 2147483647;
+const RAIN_N = 900;
+const rain = new THREE.InstancedMesh(new THREE.BoxGeometry(0.012, 0.55, 0.012),
+  new THREE.MeshBasicMaterial({color: 0xb9cbdd, transparent: true, opacity: 0.5}), RAIN_N);
+rain.visible = false; rain.frustumCulled = false;
+const rainP = [];
+for (let i = 0; i < RAIN_N; i++) rainP.push([(rrnd() - 0.5) * 110, rrnd() * 42, (rrnd() - 0.5) * 110 + 6]);
+scene.add(rain);
+const rainM = new THREE.Matrix4(), rainQ = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, 0.07)),
+      rainV = new THREE.Vector3(), rainS = new THREE.Vector3(1, 1, 1);
+function rainAmt(t) {
+  if (FILM_V !== 2) return 0;
+  const s7 = lineStart(6), e9 = lineEnd(8), s10 = lineStart(9);
+  if (t < s7) return 0;
+  if (t < e9) return sstep((t - s7) / 1.6);
+  if (t < s10 + 1.4) return 1 - sstep((t - s10) / 1.4);
+  return 0;
+}
+
+/* ---------------- shot lists (one per voice line) ---------------- */
+const V3 = (x, y, z) => [x, y, z];
+const SHOTS1 = [
+  {a: V3(-70, 120, 130), b: V3(-40, 38, 70), ta: V3(0, 0, 0), tb: V3(-10, 0, 0), ez: 'out'},        // 1 hook: drone drop, both blocks
+  {a: V3(30, 30, 60), b: V3(46, 16, 34), ta: V3(28, 0, 8), tb: V3(32, 0, 12)},                      // 2 swing to the Indian side
+  {a: V3(0, 1.6, 26), b: V3(0, 1.6, -6), ta: V3(0, 1.2, -20), tb: V3(0, 1.2, -26)},                 // 3 strip dolly (28 m of dirt)
+  {a: V3(-19.5, 1.5, 4.6), b: V3(-18.6, 1.35, 3.4), ta: V3(-14.8, 1.15, 1.2), tb: V3(-14.9, 1.2, 1.1)}, // 4 M4 close on US commander
+  {a: V3(9.8, 1.5, 44.6), b: V3(10.6, 1.35, 43.2), ta: V3(13.4, 1.2, 40.2), tb: V3(13.5, 1.25, 40.4)},  // 5 AK close on forward IN hero
+  {a: V3(0, 150, 26), b: V3(0, 118, 10), ta: V3(0, 0, 4), tb: V3(0, 0, 2)},                         // 6 count-proof top drone
+  {a: V3(6, 2.0, 36), b: V3(9, 1.8, 32), ta: V3(14.5, 1.4, 28.5), tb: V3(14.8, 1.45, 27.8)},         // 7 slow push, IN heroes
+  {a: V3(-30, 3.2, 26), b: V3(-30, 3.2, -14), ta: V3(-23, 1.2, 6), tb: V3(-23, 1.2, -8)},           // 8 US block tech pan
+  {a: V3(24, 1.1, -16), b: V3(22, 1.4, 10), ta: V3(17, 1.6, -2), tb: V3(17, 1.6, 16)},              // 9 IN block low angle
+  {a: V3(0, 1.8, 9), b: V3(0, 1.7, 5), ta: V3(0, 1.4, -2), tb: V3(0, 1.4, -4)},                      // 10 face-off two-shot down the strip
+  {a: V3(11.8, 1.35, 14), b: V3(11.8, 1.3, -2), ta: V3(15.2, 1.25, 8), tb: V3(15.2, 1.2, -6)},       // 11 rifle-line macro pan
+  {a: V3(-38, 20, 64), b: V3(-34, 18, 58), ta: V3(0, 0, 4), tb: V3(2, 0, 6)},                       // 12 wide, held breath, slow creep
+  {a: V3(10.6, 1.7, 31.4), b: V3(11.4, 1.6, 30.0), ta: V3(14.8, 1.45, 27.7), tb: V3(14.9, 1.5, 27.6)}, // 13 IN commander raises (salute)
+  {a: V3(-19.6, 1.7, 5.2), b: V3(-18.8, 1.6, 4.0), ta: V3(-15.2, 1.45, 1.3), tb: V3(-15.1, 1.5, 1.2)},  // 14 US commander answers (salute)
+  {a: V3(-30, 14, 52), b: V3(-26, 12, 46), ta: V3(0, 1, 10), tb: V3(0, 1, 12)},                     // 15 full salute wide — all 8 heroes
+  {a: V3(-20, 26, 40), b: V3(-30, 60, 80), ta: V3(0, 0, 6), tb: V3(0, 0, 8)},                        // 16 end frame, drone pull-up
+];
+const SHOTS2 = [
+  {a: V3(-120, 60, 90), b: V3(-80, 36, 60), ta: V3(-70, 0, 0), tb: V3(-34, 0, 0), ez: 'out'},       // 1 march-in drone, tracking the US block
+  {a: V3(10.4, 1.75, 43.8), b: V3(11.2, 1.7, 42.6), ta: V3(13.4, 1.55, 40.4), tb: V3(13.5, 1.58, 40.5)}, // 2 IN hero face reaction
+  {a: V3(34, 10, 44), b: V3(28, 6, 30), ta: V3(18, 1, 16), tb: V3(17, 1, 14)},                      // 3 IN block reveal
+  {a: V3(0, 1.9, 10), b: V3(0, 1.8, 4), ta: V3(0, 1.4, -4), tb: V3(0, 1.4, -6)},                     // 4 face-off two-shot
+  {a: V3(-19.8, 1.8, 6.4), b: V3(-19.0, 1.7, 5.0), ta: V3(-15, 1.5, 1.6), tb: V3(-15.1, 1.5, 1.3)},  // 5 US heroes in the heat
+  {a: V3(10.2, 1.7, 34.6), b: V3(11.0, 1.6, 33.0), ta: V3(14.6, 1.35, 30.0), tb: V3(14.7, 1.4, 29.8)}, // 6 IN heroes, gear look
+  {a: V3(-36, 16, 54), b: V3(-32, 14, 48), ta: V3(0, 0, 6), tb: V3(0, 0, 8)},                       // 7 sky darkens, rain wide
+  {a: V3(-21, 1.9, 8), b: V3(-20, 1.8, 6), ta: V3(-15.2, 1.2, 1.4), tb: V3(-15.1, 1.25, 1.2)},       // 8 US heroes duck / cover gear
+  {a: V3(20, 0.9, 20), b: V3(19, 1.0, 14), ta: V3(15.5, 1.7, 8), tb: V3(15.4, 1.7, 6)},              // 9 IN block, rain, heroic low — not an inch moved
+  {a: V3(-6, 3.4, 36), b: V3(-4, 3.0, 28), ta: V3(0, 1.2, 15), tb: V3(0, 1.2, 14.5)},               // 10 commanders walk to the centre
+  {a: V3(0, 1.5, 20.6), b: V3(0, 1.45, 19.4), ta: V3(0, 1.12, 14.3), tb: V3(0, 1.12, 14.3)},         // 11 handshake close — hands meet at the centre point
+  {a: V3(-28, 12, 44), b: V3(-24, 10, 38), ta: V3(0, 0, 10), tb: V3(0, 0, 12)},                     // 12 wide golden, rain gone
+  {a: V3(0, 26, 58), b: V3(0, 22, 50), ta: V3(0, 0, 8), tb: V3(0, 0, 10)},                          // 13 both blocks relax, wide
+  {a: V3(-18.3, 1.85, 0.4), b: V3(-17.9, 1.8, -0.6), ta: V3(-15.1, 1.62, -3.2), tb: V3(-15.05, 1.64, -3.25)}, // 14 tiranga badge close on US hero
+  {a: V3(-24, 20, 44), b: V3(-36, 54, 84), ta: V3(0, 0, 6), tb: V3(0, 0, 8)},                       // 15 end hook, drone pull-up
+];
+
+/* ---------------- per-frame film update ---------------- */
+let filmAnimActive = false, lastRain = -1;
+const _v1 = new THREE.Vector3(), _v2 = new THREE.Vector3(), _wv = new THREE.Vector3();
+function heroFrame(h, ch) {
+  let P2 = null; const need = new Set();
+  const swingOn = ch.swingAmp > 0.002, armOn = ch.armS > 0.002, crOn = ch.crouch > 0.002;
+  if (swingOn || h._sw) {
+    P2 = P2 || Object.assign({}, h.P);
+    P2.swingAmp = swingOn ? ch.swingAmp : 0; P2.swingPhase = ch.swingPhase || 0;
+    LEGS.forEach(n => need.add(n));
+  }
+  if (armOn || h._arm) {
+    P2 = P2 || Object.assign({}, h.P);
+    const s = armOn ? ch.armS : 0;
+    _v1.lerpVectors(h.gripHand, ch.armHand || h.gripHand, s);
+    _v2.lerpVectors(h.gripElb, ch.armElb || h.gripElb, s);
+    P2.handROver = [_v1.x, _v1.y, _v1.z]; P2.elbROver = [_v2.x, _v2.y, _v2.z];
+    ARM_R.forEach(n => need.add(n));
+  }
+  if (crOn || h._cr) {
+    P2 = P2 || Object.assign({}, h.P);
+    P2.lean = h.P.lean + 0.17 * (crOn ? ch.crouch : 0);
+    for (const n of ALL_PARTS) need.add(n);
+  }
+  if (P2) { rePlace(h, P2, [...need]); filmAnimActive = true; }
+  const hideF = armOn && ch.armS > 0.4;
+  if (hideF !== h._finHide) { for (const m of h.finsR) m.visible = !hideF; h._finHide = hideF; }
+  h._sw = swingOn; h._arm = armOn; h._cr = crOn;
+}
+const MEET = new THREE.Vector3(0, 0, 14.3);   // strip-centre handshake point (z midway between the two commanders)
+function updateFilm(t) {
+  filmAnimActive = false;
+  /* rain grade + streaks */
+  const ra = rainAmt(t);
+  if (ra !== lastRain) {
+    scene.fog.near = lerp(240, 55, ra); scene.fog.far = lerp(2400, 650, ra);
+    sun.intensity = lerp(2.8, 1.45, ra);
+    if (hemi) hemi.intensity = lerp(0.65, 0.48, ra);
+    renderer.toneMappingExposure = lerp(1.1, 0.94, ra);
+    rain.visible = ra > 0.02;
+    if (ra > 0 && ra < 1) filmAnimActive = true;
+    lastRain = ra;
+  }
+  if (rain.visible) {
+    for (let i = 0; i < RAIN_N; i++) {
+      const y = (((rainP[i][1] - t * 23) % 42) + 42) % 42 + 0.3;
+      rainV.set(rainP[i][0], y, rainP[i][2]); rainM.compose(rainV, rainQ, rainS); rain.setMatrixAt(i, rainM);
+    }
+    rain.instanceMatrix.needsUpdate = true;
+  }
+  /* crowd life: whole-block breathing sway (pivot at block centre) */
+  usPivot.rotation.z = Math.sin(t * 0.9) * 0.0022; usPivot.rotation.x = Math.sin(t * 0.73 + 1.3) * 0.0015;
+  inPivot.rotation.z = Math.sin(t * 0.9 + 2.1) * 0.0022; inPivot.rotation.x = Math.sin(t * 0.81 + 0.4) * 0.0015;
+  /* default hero channels */
+  const CH = HEROES.map(() => ({swingAmp: 0, swingPhase: 0, armS: 0, armHand: null, armElb: null, crouch: 0}));
+  if (FILM_V === 2) {
+    /* line 1: US block marches in from x=-260 (centre) to its mark */
+    const t1 = lineStart(1), q = sstep(t / t1), dist = 221 * q;
+    const off = -221 * (1 - q), ampEnv = t < t1 ? Math.sin(Math.PI * clamp01(t / t1)) : 0;
+    const phase = dist * (Math.PI * 2 / 1.5);
+    usPivot.position.x = -39 + off;
+    usPivot.position.y = Math.abs(Math.sin(phase)) * 0.05 * ampEnv;
+    if (t < t1) filmAnimActive = true;
+    for (let i = 0; i < 4; i++) {
+      const h = HEROES[i];
+      h.grp.position.set(h.basePos.x + off, Math.abs(Math.sin(phase + i * 0.15)) * 0.045 * ampEnv, h.basePos.z);
+      CH[i].swingAmp = ampEnv * 0.9; CH[i].swingPhase = phase + i * 0.15;
+    }
+    /* line 8: US front heroes duck to cover their gear; line 9 they straighten */
+    const cIn = sstep((t - lineStart(7)) / 0.7), cOut = sstep((t - lineStart(8)) / 0.9);
+    const cr = cIn * (1 - cOut);
+    for (let i = 0; i < 4; i++) { CH[i].crouch = cr; HEROES[i].grp.position.y = -0.09 * cr; }
+    /* lines 10-11: both commanders walk to the strip centre, handshake */
+    const W0 = lineStart(9), W1 = lineStart(10) + 1.2;
+    if (t >= W0) {
+      const q2 = sstep((t - W0) / (W1 - W0));
+      const cmds = [
+        {h: US_CMD, ch: CH[2], from: US_CMD.basePos, to: new THREE.Vector3(-0.62, 0, MEET.z), face: Math.PI / 2},
+        {h: IN_CMD, ch: CH[4], from: IN_CMD.basePos, to: new THREE.Vector3(0.62, 0, MEET.z), face: -Math.PI / 2},
+      ];
+      for (const c of cmds) {
+        const dx = c.to.x - c.from.x, dz = c.to.z - c.from.z;
+        const path = Math.hypot(dx, dz), wob = Math.sin(Math.PI * clamp01((t - W0) / (W1 - W0)));
+        c.h.grp.position.set(c.from.x + dx * q2, Math.abs(Math.sin(q2 * path * Math.PI * 2 / 1.5)) * 0.04 * wob, c.from.z + dz * q2);
+        const walkYaw = Math.atan2(dx, dz);
+        c.h.grp.rotation.y = lerpAngle(walkYaw, c.face, sstep((q2 - 0.8) / 0.2));
+        c.ch.swingAmp = wob * 0.9; c.ch.swingPhase = q2 * path * (Math.PI * 2 / 1.5);
+        if (t < W1) filmAnimActive = true;
+      }
+      /* handshake: right hands extend and MEET at (0, ~1.06, 14.3) by
+         construction — commanders stand symmetric ±0.62 m, each hand
+         target converted into hero-local space through worldToLocal */
+      const hs = sstep((t - (lineStart(10) + 0.55)) / 0.8);
+      if (hs > 0) {
+        _wv.set(MEET.x, 1.06 + Math.sin(t * 8.5) * 0.018 * hs, MEET.z);
+        for (const c of cmds) {
+          c.h.grp.updateMatrixWorld();
+          c.ch.armS = hs;
+          c.ch.armHand = c.h.grp.worldToLocal(_wv.clone());
+          c.ch.armElb = c.h.shR.clone(); c.ch.armElb.x += 0.13; c.ch.armElb.y -= 0.34; c.ch.armElb.z += 0.30;
+        }
+      }
+    }
+    /* line 14: tiranga badge appears on US hero 0's helmet */
+    if (t >= lineStart(13)) {
+      badge.visible = true;
+      headM(HEROES[0].P).multiply(TM(0, 1.745, 0.150, -0.07, 0, 0)).decompose(badge.position, badge.quaternion, _sv);
+    }
+  } else {
+    /* V1 salutes: line 13 IN commander, line 14 US commander, line 15 all 8 heroes */
+    const sAll = sstep((t - lineStart(14)) / 1.2);
+    for (let i = 0; i < 8; i++) { CH[i].armS = sAll; CH[i].armHand = HEROES[i].saluteHand; CH[i].armElb = HEROES[i].saluteElb; }
+    CH[4].armS = Math.max(CH[4].armS, sstep((t - lineStart(12)) / 1.1));
+    CH[2].armS = Math.max(CH[2].armS, sstep((t - lineStart(13)) / 0.9));
+  }
+  for (let i = 0; i < 8; i++) heroFrame(HEROES[i], CH[i]);
+  for (let i = 0; i < 8; i++) heroBlobs[i].position.set(HEROES[i].grp.position.x, 0.03, HEROES[i].grp.position.z);
+}
+
+/* ---------------- deterministic frame entry ---------------- */
+renderer.shadowMap.autoUpdate = false;
+let lastShadowFrame = -100;
+const _cp = new THREE.Vector3(), _ct = new THREE.Vector3();
+window.__perfMark = () => ({lastMs: window.__lastMs || 0, totalFrames: TOTAL_F});
+window.__renderFrame = (n) => {
+  const t0 = performance.now();
+  const t = n / 30;
+  const li = lineAt(t);
+  const S = (FILM_V === 2 ? SHOTS2 : SHOTS1)[li];
+  const p = clamp01((t - lineStart(li)) / Math.max(0.01, lineEnd(li) - lineStart(li)));
+  const e = S.ez === 'out' ? easeOut(p) : sstep(p);
+  lerp3(S.a, S.b, e, _cp); lerp3(S.ta, S.tb, e, _ct);
+  camera.position.copy(_cp); camera.lookAt(_ct);
+  updateFilm(t);
+  window.__sway(t);
+  /* shadow refresh: every 15 frames, and on any frame where a hero /
+     block animation actually moved something shadow-relevant */
+  if (filmAnimActive || n - lastShadowFrame >= 15) { renderer.shadowMap.needsUpdate = true; lastShadowFrame = n; }
+  renderer.render(scene, camera);
+  window.__lastMs = performance.now() - t0;
+  return window.__lastMs;
+};
+console.log('FILM_OK v=' + FILM_V + ' total_frames=' + TOTAL_F + ' lines=' + BEATMAP.beats.length);
+
+window.__READY = true;
+</script>
+</body>
+</html>
