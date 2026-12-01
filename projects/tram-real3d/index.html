@@ -1223,6 +1223,20 @@ const INT = {passengers: [], straps: []};
       const p = m.geometry.parameters;
       if (p.width === 2.3 && p.height === 0.78 && p.depth === 10.5) tram.userData.cabinMass = m;
       if (p.width === 2.5 && p.height === 1.2 && p.depth === 11) tram.userData.bodyMass = m;
+      /* the tram build's silhouette seat backs (0.34 x 0.52 x 0.10 at
+         y 2.38) are placed for the exterior through-glass read; from
+         the interior camera they cross the sight lines to the
+         passengers' faces, so poseAll hides them while the interior
+         camera is inside (the fit-out below has its own backs,
+         placed behind each seated passenger, tops below the chin) */
+      if (p.width === 0.34 && p.height === 0.52 && p.depth === 0.1) (tram.userData.intBacks = tram.userData.intBacks || []).push(m);
+      /* the gold pinstripe (2.54 x 0.07 x 11.04 at y 2.03) is a solid
+         slab across the whole cabin at chin height: from the interior
+         camera its top face occludes every torso, bench and the
+         floor, so the frame reads as heads resting on a pale slab.
+         It is pure exterior trim — it hides with the seat backs
+         while the interior camera is inside (same list, same toggle) */
+      if (p.width === 2.54 && p.height === 0.07 && p.depth === 11.04) (tram.userData.intBacks = tram.userData.intBacks || []).push(m);
     }
   });
   const g = new THREE.Group(); tram.add(g); INT.g = g;
@@ -1249,6 +1263,13 @@ const INT = {passengers: [], straps: []};
   const rack = box(0.5, 0.04, 3.0, frameMetalMat, -0.82, 2.66, 0.3, g); rack.castShadow = false;   // luggage rack
   INT.bag = box(0.34, 0.22, 0.5, new THREE.MeshStandardMaterial({color: 0x7a4a22, roughness: 0.8}), -0.82, 2.80, -0.6, g);
   INT.bagBase = INT.bag.position.clone();
+  /* warm cabin practical: a soft point light inside the cabin group
+     so faces and clothes read. poseAll switches it on only while the
+     interior camera is inside (f 190–250): it casts no shadows, so
+     left on it would wash the tram's exterior in every other shot —
+     gated, it is visible only from inside, as a cabin light should be */
+  INT.light = new THREE.PointLight(0xffd7a8, 0, 8, 1.8);
+  INT.light.position.set(0, 2.72, 0.2); g.add(INT.light);
   const toLocal = (rigPos, rotY, pt) => {
     const dx = pt.x - rigPos.x, dy = pt.y - rigPos.y, dz = pt.z - rigPos.z;
     const c = Math.cos(rotY), s = Math.sin(rotY);
@@ -1262,6 +1283,12 @@ const INT = {passengers: [], straps: []};
     {H: 1.02, x: -0.80, z: 0.55, rotY: Math.PI / 2, skin: skinMat, top: new THREE.MeshStandardMaterial({color: 0xe89b1c, roughness: 0.75}), faceOpts: {mouthO: true, capColor: 0xb3242c}, grip: 'arm', gripPt: V3(-0.74, 1.72, 1.02), gripSgn: -1},
   ];
   pdefs.forEach((pd, i) => {
+    /* seat back behind this passenger (they face ±X, so the back is
+       thin in X, behind them against the wall); its top sits just
+       below the chin (head-group origin − 0.05) so every face reads
+       clear above it from the aisle camera */
+    const backTop = 1.42 + 0.315 * pd.H - 0.05;
+    box(0.07, backTop - 1.35, 0.58, benchMat, pd.x - Math.sign(pd.rotY) * 0.28, (backTop + 1.35) / 2, pd.z, g).castShadow = false;
     const R = buildRig({
       H: pd.H, hipY: 0.40, skin: pd.skin, topMat: pd.top, bottomMat: new THREE.MeshStandardMaterial({color: 0x3c3430, roughness: 0.85}),
       armMat: pd.top, foreMat: pd.skin, shinMat: pd.skin, faceOpts: pd.faceOpts, noShadow: true,
@@ -1361,6 +1388,7 @@ function poseHero(theta, lean, S) {
 
 function heroFace(f, pullP) {
   const blink = blinkAt(f, 7);
+  if (f >= 70 && f < 121) return {brow: 'down', browAmt: 0.6, mouth: 'line', gaze: [0.85, 0.10], blink};   // L1b intro: pupils flick up-slope to the coming tram (head-local +X maps to −Z at the intro head yaw)
   if (f < 382) return {brow: 'down', browAmt: 0.6, mouth: 'line', gaze: [0.55, 0.05], blink};
   if (f < 470) return {brow: 'up', browAmt: sstep(384, 398, f), mouth: 'open', gaze: [0.7, 0], blink};       // the snap: eyes wide on the tram
   if (f < 808) return {brow: 'angry', mouth: 'grim', gaze: [0.55, -0.1], blink};                            // decision / brace
@@ -1396,6 +1424,15 @@ function poseHeroFilm(f) {
   const bob = Math.sin(f * 0.105) * 0.005                            // grounded breathing (subtle, no wobble)
     + Math.sin((f - 900) * 0.30) * 0.016 * sstep(900, 960, f) * (1 - sstep(1180, 1245, f));   // chest heaving after the pull
   const barC = barCentre(theta);
+  /* L1b intro window (f70–121): right after the hard cut the hero
+     turns 3/4 FRONT to the camera — head yaw eased −0.27 (face
+     azimuth ~84° → ~69°, ~27° off the camera axis, both eyes clear
+     of the cap brim with a slight downward pitch toward the low
+     camera) and the hanging hands ease a touch forward + out so the
+     arms rest at his sides instead of slanting across the frame.
+     The window is exactly 0 outside f70–121: every other segment's
+     pose is bit-identical. */
+  const introW = sstep(70, 78, f) * (1 - sstep(113, 121, f));
   const letS = {1: 1245, '-1': 1258};                                // let-go: + hand first, fingers staggered
   const hands = {};
   for (const sgn of [1, -1]) {
@@ -1409,6 +1446,10 @@ function poseHeroFilm(f) {
       curls: [0, 1, 2, 3].map(i => Math.min(1, Math.max(0,
         sstep(556 + i * 2.5, 592 + i * 2.5, f) * (1 - sstep(letS[sgn] + i * 3.5, letS[sgn] + 16 + i * 3.5, f)))))};
   }
+  if (introW > 0) for (const sgn of [1, -1]) {                        // intro: hands hang at his sides, clear of the torso silhouette
+    hands[sgn].t.lerp(V3(bodyOff + 0.12, 0.78, sgn * 0.33), introW);
+    hands[sgn].C = hands[sgn].t;
+  }
   const wipe = sstep(1330, 1365, f) * (1 - sstep(1440, 1475, f));    // L14–L15: brow wipe with the + forearm
   if (wipe > 0) {
     const cl = Math.cos(lean), sl = Math.sin(lean);
@@ -1420,9 +1461,10 @@ function poseHeroFilm(f) {
   }
   let headYawOff = keyTrack(f, [[0, 0.45], [470, 0.45], [560, 0.10], [900, 0.10], [960, 0.55], [1240, 0.55], [1300, 0.30], [1505, 0.30], [1560, 0.50], [1710, 0.50]]);
   if (f >= 384 && f <= 414) headYawOff += 0.13 * Math.sin(Math.PI * sstep(384, 414, f));   // head SNAP at L5 with overshoot
+  headYawOff -= 0.27 * introW;                                       // L1b intro: 3/4 front to camera (see introW above)
   const headPitch = keyTrack(f, [[0, 0], [800, 0], [851, 0.12], [901, 0.05], [1241, 0.02], [1300, -0.04], [1710, -0.02]]);
   poseHero(theta, lean, {bodyOff, hipDip, bob, hands, ankles, toe,
-    headYaw: HEAD_Y + headYawOff, headPitch, face: heroFace(f, pullP)});
+    headYaw: HEAD_Y + headYawOff, headPitch: headPitch + 0.09 * introW, face: heroFace(f, pullP)});
   const capG = heroHead.userData.capG;                               // cap slip: lags the pull, settles after
   if (capG) {
     const slip = 0.16 * sstep(830, 880, f) * (1 - 0.45 * sstep(1300, 1420, f))
@@ -1511,7 +1553,7 @@ function poseCrowd(f) {
     const upT = C0.baseHands[-1].t.clone(); upT.y += Math.sin(Math.PI * sstep(C0.flinch, C0.flinch + 11, ff)) * 0.06;
     return {
       1: {t: caneC.clone().addScaledVector(caneT, 0.077), C: caneC, A: caneA, T: caneT, R: 0.034, curls: [0.95, 0.95, 0.95, 0.95], D: V3(0.3, -1, 0.2).normalize(), thumb: -1},
-      '-1': openHand(upT.lerp(V3(-0.12, 1.16, 0.18), ctx.rel), lerp(0.3, 0.5, ctx.rel), V3(-0.2, 0.9, 0.4).normalize()),
+      '-1': openHand(upT.lerp(V3(-0.12, 1.16, 0.18), ctx.rel), lerp(0.8, 0.55, ctx.rel), V3(-0.2, 0.9, 0.4).normalize()),   // a clenched fist: at curl 0.3 the raised hand's extended finger segments (tips at screen (695–720, 869) in the L1b framing) read as a stray skin-tan spike against the dark brick
     };
   }, (ff) => fearFace(oldman, 'o')(ff));
   crowdPose(kid, f, (ff, ctx) => {
@@ -1646,11 +1688,19 @@ function filmCamera(f) {
     pos = V3(2.7, h(tp.z + 7) + 0.55, tp.z + 7.5);
     look = V3(tp.x + 0.35, h(tp.z + 3.1) + 0.62, tp.z + 3.1); fov = 50;
   } else if (f < 246) {                 // L3a: INTERIOR — inside the tram with the passengers (camera rides the body)
+    /* camera at the REAR of the cabin, standing eye height (floor
+       1.02 + 1.45), offset toward the west row so BOTH rows' heads
+       sit inside the narrow portrait hFOV, looking down the aisle:
+       every passenger head is 5–14° off-axis, the nearest head is
+       2.39 m away and the nearest seat back 2.22 m — nothing fills
+       the frame. (The old camera at (0.1, 2.42, -4.1) left the
+       nearest passenger 37° off-axis — out of frame — and the tram
+       build's silhouette seat backs crossed the sight lines.) */
     scene.updateMatrixWorld(true);
     const spdE = Math.min(1, Math.max(0, (pathZ(f / 30 + 0.2) - pathZ(Math.max(0, f / 30 - 0.2))) / 0.4 / 7));
-    pos = tram.localToWorld(V3(0.1, 2.42, -4.1));
-    look = tram.localToWorld(V3(-0.15, 1.95, 2.5));
-    camera.position.copy(pos); camera.fov = 62; camera.updateProjectionMatrix();
+    pos = tram.localToWorld(V3(-0.25, 2.47, -5.2));
+    look = tram.localToWorld(V3(-0.05, 1.90, 2.8));
+    camera.position.copy(pos); camera.fov = 70; camera.updateProjectionMatrix();
     camera.lookAt(look);
     camera.rotateZ(tp.roll * 0.8 + Math.sin(f * 2.2) * 0.012 * spdE);
     return;
@@ -1781,6 +1831,8 @@ function poseAll(f) {
   const inInt = f >= 190 && f < 250;
   if (tram.userData.cabinMass) tram.userData.cabinMass.visible = !inInt;
   if (tram.userData.bodyMass) tram.userData.bodyMass.visible = !inInt;
+  if (tram.userData.intBacks) for (const b of tram.userData.intBacks) b.visible = !inInt;
+  if (INT.light) INT.light.intensity = inInt ? 12 : 0;
   /* environment life: foliage tremble as the tram passes, wire sway */
   for (const c of treeCrowns) {
     const prox = Math.exp(-((tp.z - c.z) * (tp.z - c.z)) / 30) * spd;
