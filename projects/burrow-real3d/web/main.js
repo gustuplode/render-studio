@@ -397,11 +397,16 @@ function buildScene1() {
   }
 
   // ---- HERO: the L1 youngman, mid-swing, both hands on the pickaxe.
-  const hero = buildL1('determined', { x: -0.4, y: 0 });
+  // Polish: warm sun rim on his right, faint warm ambient on the shaded side.
+  const hero = buildL1('determined', { x: -0.4, y: 0 },
+    { lightSide: 1, rim: '#ffd9a3', rimAmt: 0.55, tint: '#8a5a30', tintAmt: 0.10 });
   const B = new THREE.Vector3(0.46, 0.82, 0.10);            // handle butt (local)
   const D = new THREE.Vector3(-0.78, 0.55, 0).normalize();  // handle direction
   hero.setArm('R', B.x + D.x * 0.5, B.y + D.y * 0.5);
   hero.setArm('L', B.x + D.x * 0.92, B.y + D.y * 0.92);
+  const phiPick = Math.atan2(0.78, 0.55); // grip planes aligned to the handle axis
+  hero.setGrip('R', phiPick);
+  hero.setGrip('L', phiPick);
   const pick = buildPickaxeFlat();
   pick.position.copy(B);
   pick.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), D.clone());
@@ -467,9 +472,12 @@ function buildScene2() {
 
   // ---- HERO: L1 youngman fully in frame, 3/4 to camera, torch raised in his
   // right hand toward the glowing end wall, pupils on the cracks.
-  const hero = buildL1('surprised', { x: 0.55, y: 0.1 });
+  // Polish: warm torch rim on his right (torch side), deep warm ambient left.
+  const hero = buildL1('surprised', { x: 0.55, y: 0.1 },
+    { lightSide: 1, rim: '#ff9a50', rimAmt: 0.6, tint: '#5a2413', tintAmt: 0.12 });
   hero.setArm('R', 0.62, 1.98);
   hero.setArm('L', -0.66, 1.0);
+  hero.setGrip('R', -0.32); // fingers wrapped on the torch stick (its tilt)
   const torch = buildTorch();
   torch.group.position.set(0.62, 1.9, 0.1);
   torch.group.rotation.z = -0.32;
@@ -561,6 +569,9 @@ function buildScene3() {
   scene.add(rim);
   const key = new THREE.PointLight(0xffd9a8, 15, 9, 2);
   key.position.set(-0.7, 2.6, -6.8);
+  key.castShadow = true; // the hero's real contact shadow on the cavern floor
+  key.shadow.mapSize.set(1024, 1024);
+  key.shadow.bias = -0.004;
   scene.add(key);
   const haze = glowSprite(violetTex(), 0x9a5cff, 5.5, 0.14);
   haze.position.set(CAVERN.c[0], CAVERN.c[1], CAVERN.c[2]);
@@ -581,7 +592,9 @@ function buildScene3() {
   }
 
   // ---- HERO: the L1 youngman at the opening, amazed, arms out.
-  const hero = buildL1('surprised', { x: 0, y: -0.35 });
+  // Polish: faint violet rim from the crystal side (his left), violet ambient.
+  const hero = buildL1('surprised', { x: 0, y: -0.35 },
+    { lightSide: -1, rim: '#a678ff', rimAmt: 0.42, tint: '#4a2a7a', tintAmt: 0.10 });
   hero.setArm('R', 0.92, 1.18);
   hero.setArm('L', -0.92, 1.18);
   hero.group.scale.setScalar(0.92);
