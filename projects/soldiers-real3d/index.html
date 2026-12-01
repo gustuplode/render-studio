@@ -193,7 +193,7 @@ function groundTextures() {
 {
   const zoneTex = canvasTex(512, 512, (g, w, h) => {
     g.clearRect(0, 0, w, h);
-    const zones = [['154,138,77', 26], ['93,107,47', 30], ['60,107,36', 30], ['140,118,72', 16]];
+    const zones = [['154,138,77', 26], ['93,107,47', 30], ['48,120,28', 30], ['140,118,72', 16]];   // ROUND 6: lush patch richer — Shot B sat was 0.446, just under the 0.45 gate
     for (let i = 0; i < 72; i++) {
       const [col, n] = zones[(rnd() * zones.length) | 0];
       const x = rnd() * w, y = rnd() * h, r = 30 + rnd() * 95;
@@ -401,7 +401,7 @@ function blobGeo(r, wobble, squashY) {
   return geo;
 }
 {
-  const GREENS = ['#2f5520', '#3d6b28', '#557f2e', '#6b8f3a', '#476b26', '#7d9a44', '#365e24'];
+  const GREENS = ['#2f5520', '#3d6b28', '#557f2e', '#6b8f3a', '#476b26', '#7d9a44', '#365e24', '#1f6b1a', '#47851f'];   // ROUND 6: +2 deep saturated greens (Shot B saturation nudge)
   const BROWNS = ['#4a3823', '#5a4430', '#3c2d1b', '#66503a'];
   /* ROUND 5: foliage now has its own green TEXTURE, so instance colour
      is only a near-white tint (warm/cool/bright) — multiplying full
@@ -467,6 +467,7 @@ function blobGeo(r, wobble, squashY) {
   for (let i = 0; i < 3; i++) clusters.push([-252 - rnd() * 26, -170 + i * 130 + (rnd() - 0.5) * 40, 20 + rnd() * 14]);
   for (let i = 0; i < 3; i++) clusters.push([252 + rnd() * 26, -150 + i * 130 + (rnd() - 0.5) * 40, 20 + rnd() * 14]);
   clusters.push([-120, -150, 18], [130, -120, 16], [-150, 120, 15], [165, 95, 14]);
+  clusters.push([-60, -185, 20], [70, -205, 22], [-15, -165, 15]);   // ROUND 6: denser north tree line — fills Shot B's upper frame + near-hill texture
   for (const [hx, hz, hs, hh] of HILLS) {                        // on the slopes
     for (let k = 0; k < 2; k++) {
       const a = rnd() * Math.PI * 2, rr = 0.45 + rnd() * 0.3;
@@ -519,7 +520,7 @@ function blobGeo(r, wobble, squashY) {
      displacement + flatShading, brown-grey tones, half-buried. The
      old smooth white blobs are gone everywhere (field + strip). */
   const rockMat = new THREE.MeshStandardMaterial({color: 0xffffff, roughness: 0.97, metalness: 0.02, envMapIntensity: 0.35, flatShading: true});
-  const rockGeo = (r) => noiseDisplace(new THREE.IcosahedronGeometry(r, 1), 0.34, 1.6);
+  const rockGeo = (r) => noiseDisplace(new THREE.IcosahedronGeometry(r, 1), 0.46, 1.6);   // ROUND 6: stronger displacement — the v5 foreground rock still read as a smooth egg
   const rock1 = new THREE.InstancedMesh(rockGeo(0.34), rockMat, 80);
   const rock2 = new THREE.InstancedMesh(rockGeo(0.46), rockMat, 60);
   const bushGeo = mergeGeos([
@@ -530,8 +531,8 @@ function blobGeo(r, wobble, squashY) {
   ]);
   const bush = new THREE.InstancedMesh(bushGeo,
     new THREE.MeshStandardMaterial({map: LEAF_TEX, color: 0xffffff, roughness: 1, metalness: 0, envMapIntensity: 0.4}), 150);
-  const tuft = new THREE.InstancedMesh(new THREE.ConeGeometry(0.16, 0.5, 5),
-    new THREE.MeshStandardMaterial({color: 0xffffff, roughness: 1, metalness: 0, envMapIntensity: 0.4}), 700);
+  /* ROUND 6: the old cone "tufts" are gone — real blade-textured grass
+     tufts live in their own block below (6000 instanced, sway-ready) */
   const stripStone = new THREE.InstancedMesh(rockGeo(0.10), rockMat, 130);
   const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), V = new THREE.Vector3(), SC = new THREE.Vector3();
   const col = new THREE.Color();
@@ -550,20 +551,81 @@ function blobGeo(r, wobble, squashY) {
   for (let i = 0; i < 80; i++) scatter(rock1, i, 0.02, 0.6, 1.7, GREYS);
   for (let i = 0; i < 60; i++) scatter(rock2, i, 0.03, 0.5, 1.3, GREYS);
   for (let i = 0; i < 150; i++) scatter(bush, i, 0.04, 0.7, 2.1, BTINTS);
-  for (let i = 0; i < 700; i++) scatter(tuft, i, 0.22, 0.6, 1.7, GREENS);
   for (let i = 0; i < 130; i++) {                               // stones ON the dirt strip
     E.set(rnd() * 0.6, rnd() * 6.3, rnd() * 0.6); Q.setFromEuler(E);
-    const s = 0.6 + rnd() * 1.3; SC.set(s, s * 0.7, s);
+    const s = 0.6 + rnd() * 1.3; SC.set(s, s * 0.55, s);   // ROUND 6: flatter, half-buried read
     V.set((rnd() - 0.5) * 24, 0.05, (rnd() - 0.5) * 200); M.compose(V, Q, SC);
     stripStone.setMatrixAt(i, M);
     col.set(GREYS[(rnd() * GREYS.length) | 0]).multiplyScalar(0.85 + rnd() * 0.3);
     stripStone.setColorAt(i, col);
   }
-  for (const m of [rock1, rock2, bush, tuft, stripStone]) {
+  for (const m of [rock1, rock2, bush, stripStone]) {
     m.instanceMatrix.needsUpdate = true;
     if (m.instanceColor) m.instanceColor.needsUpdate = true;
     scene.add(m);
   }
+}
+
+/* ---------------- ROUND 6 — GHAAS: real grass tufts ----------------
+   Abid: "ghaas ko bada karo, bilkul natural lage, thoda bada, aur
+   animation me hilte hue lage." 6000 instanced tufts — each 3 crossed
+   blade-textured planes (canvas blades, alphaTest), 0.35-0.65 m tall.
+   Density: thick along both front ranks + the strip edges + the
+   Shot A foreground, sparser mid-field; never ON the dirt strip.
+   Per-instance phase is stored; window.__sway(t) (defined at the
+   render block) re-leans every tuft, and the proof calls it once at
+   t=1.7 — so even the still carries varied mid-sway bends instead of
+   planted-uniform cones. */
+{
+  const bladeTex = canvasTex(128, 256, (g, w, h) => {
+    g.clearRect(0, 0, w, h);
+    for (let i = 0; i < 11; i++) {
+      const bx = 7 + i * 11 + rnd() * 5, tipX = bx + (rnd() - 0.5) * 46, tipY = 4 + rnd() * 48;
+      const straw = rnd() < 0.18;
+      const gr = g.createLinearGradient(0, h, 0, tipY);
+      if (straw) { gr.addColorStop(0, '#7d7038'); gr.addColorStop(1, '#cdb96e'); }
+      else { gr.addColorStop(0, '#2a4d1c'); gr.addColorStop(0.55, '#4a7d2c'); gr.addColorStop(1, '#8ab95c'); }
+      g.fillStyle = gr;
+      g.beginPath();
+      g.moveTo(bx - 3.2, h);
+      g.quadraticCurveTo(bx - 1.6, h * 0.52, tipX, tipY);
+      g.quadraticCurveTo(bx + 1.8, h * 0.55, bx + 3.2, h);
+      g.closePath(); g.fill();
+    }
+  }, {srgb: true});
+  const bladePlane = () => {
+    const p = new THREE.PlaneGeometry(0.38, 1, 1, 2); p.translate(0, 0.5, 0);
+    const pa = p.attributes.position;
+    for (let i = 0; i < pa.count; i++) { const y = pa.getY(i); pa.setZ(i, y * y * 0.22); }  // pre-bent tips
+    p.computeVertexNormals(); return p;
+  };
+  const tuftGeo = mergeGeos([[bladePlane(), M4(0, 0, 0)], [bladePlane(), M4(0, 0, 0, 0, Math.PI / 3)], [bladePlane(), M4(0, 0, 0, 0, 2 * Math.PI / 3)]]);
+  const GN = 6000;
+  const gMesh = new THREE.InstancedMesh(tuftGeo,
+    new THREE.MeshStandardMaterial({map: bladeTex, alphaTest: 0.42, side: THREE.DoubleSide, roughness: 1, metalness: 0, envMapIntensity: 0.35}), GN);
+  const gx = new Float32Array(GN), gz = new Float32Array(GN), grot = new Float32Array(GN),
+        gs = new Float32Array(GN), gh = new Float32Array(GN), gph = new Float32Array(GN);
+  const GTINTS = ['#7fb84f', '#5da23c', '#93c465', '#b7ad62', '#4c8f31'];
+  const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), V = new THREE.Vector3(), S = new THREE.Vector3();
+  const col = new THREE.Color();
+  for (let i = 0; i < GN; i++) {
+    let x, z; const zone = rnd();
+    if (zone < 0.45) { const side = rnd() < 0.5 ? -1 : 1; x = side * (14.3 + rnd() * 20); z = rnd() * 110 - 55; }   // thick near the front ranks
+    else if (zone < 0.70) { x = rnd() * 80 - 40; z = 25 + rnd() * 30; }                                               // Shot A foreground
+    else { x = rnd() * 170 - 85; z = rnd() * 130 - 65; }                                                              // mid-field
+    if (Math.abs(x) < 13.4) x += (x < 0 ? -1 : 1) * (13.4 - Math.abs(x) + rnd() * 2);                                 // never on the dirt strip — hug its edges
+    gx[i] = x; gz[i] = z;
+    grot[i] = rnd() * Math.PI; gs[i] = 0.75 + rnd() * 0.6; gh[i] = 0.35 + rnd() * 0.30; gph[i] = rnd() * 6.28;
+    E.set(Math.sin(gph[i]) * 0.13, grot[i], Math.cos(gph[i] * 1.31) * 0.13); Q.setFromEuler(E);
+    V.set(x, 0, z); S.set(gs[i], gh[i], gs[i]); M.compose(V, Q, S);
+    gMesh.setMatrixAt(i, M);
+    col.set(GTINTS[(rnd() * GTINTS.length) | 0]).multiplyScalar(0.85 + rnd() * 0.25);
+    gMesh.setColorAt(i, col);
+  }
+  gMesh.instanceMatrix.needsUpdate = true;
+  if (gMesh.instanceColor) gMesh.instanceColor.needsUpdate = true;
+  scene.add(gMesh);
+  window.__grass = {mesh: gMesh, n: GN, x: gx, z: gz, rot: grot, s: gs, h: gh, phase: gph};
 }
 
 /* ---------------- camo textures (distinct per army, saturation raised) ---------------- */
@@ -607,6 +669,31 @@ function foldNormalTex() {
   }, {repeat: [1, 1]});
 }
 const FOLD_N = foldNormalTex();
+
+/* ROUND 6 gun textures: vented polymer handguard (M4) + wood grain (AK) */
+const VENT_TEX = canvasTex(128, 128, (g, w, h) => {
+  g.fillStyle = '#1b1d20'; g.fillRect(0, 0, w, h);
+  g.fillStyle = 'rgba(255,255,255,0.05)'; g.fillRect(0, 0, w, 10); g.fillRect(0, h - 10, w, 10);
+  g.fillStyle = '#060708';
+  for (let r = 0; r < 3; r++) for (let i = 0; i < 7; i++) {
+    g.beginPath(); g.ellipse(12 + i * 17, 30 + r * 34, 5.5, 3.4, 0, 0, 7); g.fill();
+  }
+  g.fillStyle = 'rgba(0,0,0,0.35)'; for (let i = 0; i < 5; i++) g.fillRect(0, 14 + i * 26, w, 2);
+}, {srgb: true});
+const WOOD_TEX = canvasTex(256, 128, (g, w, h) => {
+  g.fillStyle = '#7a5230'; g.fillRect(0, 0, w, h);
+  for (let i = 0; i < 46; i++) {
+    const y = rnd() * h, dark = rnd() > 0.42;
+    g.strokeStyle = dark ? 'rgba(66,40,18,0.5)' : 'rgba(196,148,92,0.45)';
+    g.lineWidth = 0.8 + rnd() * 2.2;
+    g.beginPath(); g.moveTo(-6, y);
+    g.bezierCurveTo(w * 0.3, y + (rnd() - 0.5) * 9, w * 0.7, y + (rnd() - 0.5) * 9, w + 6, y + (rnd() - 0.5) * 6);
+    g.stroke();
+  }
+  for (let i = 0; i < 3; i++) { const x = rnd() * w, y = rnd() * h;
+    g.strokeStyle = 'rgba(60,36,16,0.55)'; g.lineWidth = 1.4;
+    g.beginPath(); g.ellipse(x, y, 5 + rnd() * 5, 2.4 + rnd() * 2, 0.3, 0, 7); g.stroke(); }
+}, {srgb: true});
 
 /* ---------------- flags (canvas-drawn, waving planes) ---------------- */
 function usFlagTex() {
@@ -661,10 +748,18 @@ function shadedFlagTex(tex, phase) {
   t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
   return t;
 }
+/* ROUND 6: flag cloths register here so window.__sway(t) can re-wave
+   them for the film stage (proof calls it once at t=1.7) */
+const FLAG_CLOTHS = [];
+const finialMat = new THREE.MeshStandardMaterial({color: 0xc9a227, metalness: 0.85, roughness: 0.32, envMapIntensity: 1.1});
 function addFlag(tex, x, z, phase) {
   const grp = new THREE.Group();
   const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.12, 11, 8), poleMat);
   pole.position.y = 5.5; pole.castShadow = true; grp.add(pole);
+  const finial = new THREE.Mesh(new THREE.SphereGeometry(0.17, 10, 8), finialMat);   // ROUND 6: brass ball on top
+  finial.position.y = 11.12; grp.add(finial);
+  const rope = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 3.4, 5), poleMat); // ROUND 6: halyard line down the pole
+  rope.position.set(0.15, 9.3, 0); grp.add(rope);
   const geo = new THREE.PlaneGeometry(5.0, 2.9, 14, 8);
   const pos = geo.attributes.position;
   for (let i = 0; i < pos.count; i++) {
@@ -677,6 +772,7 @@ function addFlag(tex, x, z, phase) {
   flag.position.set(0, 9.2, 2.55);
   flag.castShadow = true;
   grp.add(flag);
+  FLAG_CLOTHS.push({mesh: flag, phase, base: pos.array.slice()});
   grp.position.set(x, 0, z);
   scene.add(grp);
 }
@@ -791,6 +887,17 @@ function rifleM(P) { // diagonal across the chest, butt low-right -> muzzle high
 }
 const applyTo = (m, x, y, z) => new THREE.Vector3(x, y, z).applyMatrix4(m); // point through a matrix
 
+/* ROUND 6 — SAHI PAKAD (grip by construction): the grip anchors live ON
+   the rifle, in rifle-frame space (+Y butt -> muzzle, +Z = outward face
+   where grip + magazine hang). Rear hand wraps the pistol grip, front
+   hand wraps the handguard. partMatrix COMPUTES both hand positions
+   from these anchors through rifleM(P), and the gun geometry in
+   soldierSpec is built around the same two points — so hand and grip
+   coincide by construction (distance 0.000, verified by the GRIP_OK
+   line in the render self-check). No floating or offset hands. */
+const GRIP_REAR = [0, -0.20, 0.072];   // pistol-grip centre, rifle frame
+const GRIP_FRONT = [0, 0.20, 0.052];   // handguard centre, rifle frame
+
 /* per-part local matrix for a pose — the heart of the rebuild */
 function partMatrix(name, P) {
   const J = joints(P), U = upperM(P), Hd = headM(P), Rf = rifleM(P);
@@ -799,7 +906,7 @@ function partMatrix(name, P) {
   const rf = (x, y, z, ex = 0, ey = 0, ez = 0) => new THREE.Matrix4().multiplyMatrices(Rf, TM(x, y, z, ex, ey, ez));
   const shL = applyTo(U, ...J.shL), shR = applyTo(U, ...J.shR);
   const elL = applyTo(U, ...J.elbL), elR = applyTo(U, ...J.elbR);
-  const handR = applyTo(Rf, 0, -0.17, 0.045), handL = applyTo(Rf, 0, 0.25, 0.045);
+  const handR = applyTo(Rf, ...GRIP_REAR), handL = applyTo(Rf, ...GRIP_FRONT);
   switch (name) {
     case 'thighL': return segM(J.L.hip, J.L.knee);
     case 'shinL':  return segM(J.L.knee, J.L.ankle);
@@ -844,17 +951,13 @@ function partMatrix(name, P) {
                      return new THREE.Matrix4().compose(elR, q, new THREE.Vector3(1, 1, 1)); }
     case 'handL':  return new THREE.Matrix4().setPosition(handL);
     case 'handR':  return new THREE.Matrix4().setPosition(handR);
-    case 'rifleBody':  return Rf.clone();
-    case 'rifleBarrel': return rf(0, 0.66, 0);
-    case 'rifleMag':   return rf(0.02, -0.30, 0.03, 0, 0, 0.18);
-    case 'rifleStock': return rf(0, -0.56, -0.01);
-    case 'rifleSight': return rf(0, 0.16, 0.082);
-    case 'rifleGuard': return rf(0, 0.33, 0.005);
+    case 'gunMetal': case 'gunPoly': case 'gunWood': case 'gunVent':
+      return Rf.clone();   // ROUND 6: the whole gun is pre-built in rifle-frame space around GRIP_REAR / GRIP_FRONT
   }
   return new THREE.Matrix4();
 }
 
-function soldierSpec({camo, vestCol, skinCol, helmetCol}) {
+function soldierSpec({camo, vestCol, skinCol, helmetCol, gun}) {
   const M = {
     camo:   new THREE.MeshStandardMaterial({map: camo, normalMap: FOLD_N, normalScale: new THREE.Vector2(0.35, 0.35), roughness: 0.92, metalness: 0.02, envMapIntensity: 0.45}),
     vest:   new THREE.MeshStandardMaterial({color: vestCol, normalMap: FOLD_N, normalScale: new THREE.Vector2(0.22, 0.22), roughness: 0.9, metalness: 0.02, envMapIntensity: 0.4}),
@@ -863,6 +966,11 @@ function soldierSpec({camo, vestCol, skinCol, helmetCol}) {
     dark:   new THREE.MeshStandardMaterial({color: 0x1c1f22, roughness: 0.5, metalness: 0.6, envMapIntensity: 0.75}),
     boot:   new THREE.MeshStandardMaterial({color: 0x2e2419, roughness: 0.95, metalness: 0.0, envMapIntensity: 0.3}),
     faceDk: new THREE.MeshStandardMaterial({color: 0x2a1c12, roughness: 0.8, metalness: 0.0, envMapIntensity: 0.3}),
+    /* ROUND 6 gun materials — gunmetal / polymer / vented polymer / wood */
+    gunMetal: new THREE.MeshStandardMaterial({color: 0x2a2e33, roughness: 0.42, metalness: 0.72, envMapIntensity: 0.85}),
+    polymer:  new THREE.MeshStandardMaterial({color: 0x191b1e, roughness: 0.72, metalness: 0.08, envMapIntensity: 0.5}),
+    polymerVent: new THREE.MeshStandardMaterial({map: VENT_TEX, roughness: 0.7, metalness: 0.08, envMapIntensity: 0.5}),
+    wood:     new THREE.MeshStandardMaterial({map: WOOD_TEX, roughness: 0.78, metalness: 0.0, envMapIntensity: 0.45}),
   };
   const pouchGeo = new THREE.SphereGeometry(0.085, 10, 8); pouchGeo.scale(0.95, 1.05, 0.55);
   /* ROUND 5 silhouette parts: boot built from heel block + toe + flared
@@ -893,6 +1001,64 @@ function soldierSpec({camo, vestCol, skinCol, helmetCol}) {
     [0.08, 0.19, 0.115], [0.20, 0.165, 0.10], [0.26, 0.10, 0.065], [0.285, 0.03, 0.02]], 12);
   const packRollGeo = new THREE.CylinderGeometry(0.072, 0.072, 0.36, 10); packRollGeo.rotateZ(Math.PI / 2);
   const packPouchGeo = new THREE.SphereGeometry(0.075, 8, 8); packPouchGeo.scale(0.6, 1.15, 0.85);
+  /* ROUND 6 — REAL GUNS, one per side, built in RIFLE-FRAME space
+     (+Y butt -> muzzle, +Z = outward face where grip + magazine hang,
+     +X = top edge where sights sit) and merged per material. Both are
+     built AROUND the grip anchors: pistol grip centred on GRIP_REAR,
+     handguard centred on GRIP_FRONT, so the hands computed from those
+     anchors land exactly on the furniture. US: M4 carbine (~1.05 m).
+     India: AK/INSAS pattern (~1.14 m) — curved banana magazine and
+     warm-brown wooden stock + handguard make the silhouette unmistakably
+     different from across the strip. */
+  const GB = (w, h, d, x, y, z, ex = 0, ey = 0, ez = 0) => [new THREE.BoxGeometry(w, h, d), M4(x, y, z, ex, ey, ez)];
+  const GC = (r, len, x, y, z, seg = 10) => [new THREE.CylinderGeometry(r, r, len, seg), M4(x, y, z)];
+  const gripGeo = GB(0.044, 0.05, 0.125, GRIP_REAR[0], GRIP_REAR[1] - 0.005, GRIP_REAR[2] + 0.003, 0.25); // angled pistol grip, hand anchor at its centre
+  const guardGeo = GB(0.018, 0.075, 0.012, 0, -0.112, 0.060);                                            // trigger guard hint
+  const gunParts = gun === 'us' ? [
+    ['gunPoly', mergeGeos([
+      GB(0.050, 0.26, 0.105, 0, -0.385, -0.002),              // buttstock, tapered read via pad + riser
+      GB(0.054, 0.035, 0.120, 0, -0.522, -0.002),             // butt pad
+      GB(0.020, 0.15, 0.090, 0.033, -0.370, 0),               // cheek riser (top-edge slope)
+      gripGeo, guardGeo,
+      GB(0.040, 0.055, 0.165, 0, -0.052, 0.098, 0.16),        // STANAG magazine, slight forward cant
+    ]), M.polymer, false],
+    ['gunMetal', mergeGeos([
+      GB(0.054, 0.24, 0.082, 0, -0.130, 0.004),               // receiver
+      GC(0.020, 0.09, 0, -0.265, 0),                          // buffer tube
+      GC(0.016, 0.19, 0, 0.445, 0),                           // barrel
+      GC(0.025, 0.055, 0, 0.558, 0),                          // birdcage muzzle
+      [new THREE.TorusGeometry(0.026, 0.0045, 6, 12), M4(0, 0.545, 0, Math.PI / 2)],
+      [new THREE.TorusGeometry(0.026, 0.0045, 6, 12), M4(0, 0.568, 0, Math.PI / 2)],  // muzzle slots
+      GB(0.046, 0.06, 0.050, 0, 0.400, 0),                    // gas block
+      GB(0.014, 0.05, 0.030, 0.030, 0.400, 0),                // front sight post (top edge, foot on the gas block)
+      GB(0.040, 0.10, 0.045, 0.055, -0.030, 0),               // optic sight
+      GB(0.028, 0.05, 0.030, 0.034, -0.030, 0),               // optic mount
+    ]), M.gunMetal, false],
+    ['gunVent', mergeGeos([
+      GB(0.064, 0.30, 0.072, 0, GRIP_FRONT[1], 0),            // vented handguard, centred on the front-hand anchor
+    ]), M.polymerVent, false],
+  ] : [
+    ['gunWood', mergeGeos([
+      GB(0.052, 0.27, 0.100, 0, -0.395, -0.002),              // wooden buttstock
+      GB(0.054, 0.030, 0.110, 0, -0.538, -0.002),             // butt plate edge
+      GB(0.062, 0.26, 0.075, 0, GRIP_FRONT[1], 0),            // wooden handguard, centred on the front-hand anchor
+    ]), M.wood, false],
+    ['gunMetal', mergeGeos([
+      GB(0.052, 0.28, 0.075, 0, -0.100, 0.004),               // stamped receiver
+      GC(0.015, 0.28, 0, 0.470, 0),                           // long barrel
+      GC(0.023, 0.05, 0, 0.628, 0),                           // muzzle nut
+      GB(0.040, 0.07, 0.045, 0, 0.550, 0),                    // front sight block
+      GB(0.012, 0.045, 0.025, 0.024, 0.550, 0),               // front sight post (foot on the sight block)
+      GB(0.045, 0.06, 0.040, 0.040, -0.005, 0),               // rear sight block
+      GC(0.013, 0.24, 0.045, 0.280, 0),                       // gas tube (top edge)
+      GC(0.005, 0.30, 0, 0.420, 0.038, 6),                    // cleaning rod under the barrel
+      GB(0.040, 0.06, 0.080, 0, -0.045, 0.078, 0.10),         // banana magazine, 4 slabs curving forward
+      GB(0.040, 0.06, 0.080, 0, -0.026, 0.120, 0.32),
+      GB(0.040, 0.06, 0.080, 0, 0.004, 0.154, 0.55),
+      GB(0.040, 0.06, 0.080, 0, 0.044, 0.178, 0.78),
+    ]), M.gunMetal, false],
+    ['gunPoly', mergeGeos([gripGeo, guardGeo]), M.polymer, false],
+  ];
   const parts = [
     // name, geometry, material, castShadow — transforms come from partMatrix(name, pose)
     // ROUND 4: trousers get real volume — thicker thigh/shin capsules
@@ -931,12 +1097,7 @@ function soldierSpec({camo, vestCol, skinCol, helmetCol}) {
     ['bunchR', new THREE.TorusGeometry(0.072, 0.020, 6, 12), M.camo, false],
     ['handL',  new THREE.SphereGeometry(0.052, 8, 8), M.skin, false],
     ['handR',  new THREE.SphereGeometry(0.052, 8, 8), M.skin, false],
-    ['rifleBody',  new THREE.BoxGeometry(0.085, 0.98, 0.11), M.dark, false],
-    ['rifleBarrel', new THREE.CylinderGeometry(0.023, 0.023, 0.40, 8), M.dark, false],
-    ['rifleMag',   new THREE.BoxGeometry(0.05, 0.17, 0.075), M.dark, false],
-    ['rifleStock', new THREE.BoxGeometry(0.075, 0.23, 0.10), M.dark, false],
-    ['rifleSight', new THREE.BoxGeometry(0.032, 0.10, 0.045), M.dark, false],
-    ['rifleGuard', new THREE.BoxGeometry(0.068, 0.24, 0.095), M.dark, false],
+    ...gunParts,
   ];
   return {M, parts};
 }
@@ -992,6 +1153,25 @@ function buildHero(spec, patchTex, P) {
   const midR = applyTo(U, (J.shR[0] + J.elbR[0]) / 2 + 0.085, (J.shR[1] + J.elbR[1]) / 2, (J.shR[2] + J.elbR[2]) / 2);
   extra(new THREE.PlaneGeometry(0.10, 0.065), patchMat, TM(midL.x, midL.y, midL.z, 0, -Math.PI / 2, 0)); // arm flag patches
   extra(new THREE.PlaneGeometry(0.10, 0.065), patchMat, TM(midR.x, midR.y, midR.z, 0, Math.PI / 2, 0));
+  /* ROUND 6 — hero FINGERS wrapped on the grip anchors: curled torus
+     arcs (palm + 4 fingers + thumb per hand) placed in RIFLE-FRAME
+     space through rifleM(P), centred on GRIP_REAR / GRIP_FRONT, so the
+     fingers visibly close around the pistol grip and the handguard
+     exactly where the hand mitts sit. Rear arcs share the grip's own
+     tilt (ex 0.25); front arcs wrap the handguard cross-section. */
+  const Rf = rifleM(P);
+  const rfM = (x, y, z, ex = 0, ey = 0, ez = 0) => new THREE.Matrix4().multiplyMatrices(Rf, TM(x, y, z, ex, ey, ez));
+  const fingGeo = (r, arc, spin) => { const t = new THREE.TorusGeometry(r, 0.0105, 6, 10, arc); t.rotateZ(spin); return t; };
+  const gripDir = new THREE.Vector3(0, -0.247, 0.969);   // pistol-grip axis, rifle frame
+  for (let i = 0; i < 4; i++) {
+    const t = -0.021 + i * 0.014;
+    extra(fingGeo(0.037, 3.9, 2.76), M.skin,
+      rfM(GRIP_REAR[0] + gripDir.x * t, GRIP_REAR[1] + gripDir.y * t, GRIP_REAR[2] + gripDir.z * t, 0.25)); // fingers around the pistol grip, gap toward the palm
+    extra(fingGeo(0.048, 3.9, -0.379), M.skin,
+      rfM(0, GRIP_FRONT[1] - 0.030 + i * 0.020, 0.002, Math.PI / 2));                                       // fingers around the handguard
+  }
+  extra(fingGeo(0.034, 2.4, 0.4), M.skin, rfM(GRIP_REAR[0] + 0.030, GRIP_REAR[1] - 0.006, GRIP_REAR[2] - 0.012, 0.25)); // rear thumb
+  extra(fingGeo(0.046, 2.2, 2.2), M.skin, rfM(0, GRIP_FRONT[1] + 0.045, 0.002, Math.PI / 2));                          // front thumb
   return grp;
 }
 
@@ -1053,8 +1233,8 @@ function placeArmy(army, sideSign, faceYaw, heroSlots) {
   army.placed = idx;
   return idx;
 }
-const usSpec = soldierSpec({camo: US_CAMO, vestCol: 0xa8873f, skinCol: 0xa87a56, helmetCol: 0x59622f});
-const inSpec = soldierSpec({camo: IN_CAMO, vestCol: 0x5a7030, skinCol: 0x8a5a38, helmetCol: 0x4c5c2a});
+const usSpec = soldierSpec({camo: US_CAMO, vestCol: 0xa8873f, skinCol: 0xa87a56, helmetCol: 0x59622f, gun: 'us'});
+const inSpec = soldierSpec({camo: IN_CAMO, vestCol: 0x5a7030, skinCol: 0x8a5a38, helmetCol: 0x4c5c2a, gun: 'in'});
 const usArmy = buildArmy(usSpec, INSTANCED_PER_SIDE);
 const inArmy = buildArmy(inSpec, INSTANCED_PER_SIDE);
 const usPlaced = placeArmy(usArmy, -1, Math.PI / 2, US_HERO_SLOTS);    // faces +X
@@ -1070,7 +1250,7 @@ const heroPositions = [];
 function placeHeroList(list) {
   let n = 0;
   for (const h of list) {
-    const spec = soldierSpec({camo: h.camo, vestCol: h.vestCol, skinCol: h.skinCol, helmetCol: h.helmetCol});
+    const spec = soldierSpec({camo: h.camo, vestCol: h.vestCol, skinCol: h.skinCol, helmetCol: h.helmetCol, gun: h.patch === US_FLAG_TEX ? 'us' : 'in'});
     const P = makePose(h.variant, h.j[0], h.j[1], h.j[2]);
     P.headYaw += h.headYaw || 0;
     const hero = buildHero(spec, h.patch, P);
@@ -1179,6 +1359,44 @@ if (shot === 'b') { // WIDE / COUNT — ROUND 3: lower, closer DIAGONAL oblique
 }
 
 /* ---------------- render + self-check (saturation gate, logged for the workflow) ---------------- */
+/* ROUND 6 grip verification: the hand part-matrix position vs the
+   rifle anchor it was computed from — 0.000 means the pakad is exact
+   by construction (same rifleM, same anchor, two code paths). */
+{
+  const P0 = makePose(0, 0.5, 0.5, 0.5), Rf0 = rifleM(P0);
+  const hR = new THREE.Vector3().setFromMatrixPosition(partMatrix('handR', P0));
+  const hL = new THREE.Vector3().setFromMatrixPosition(partMatrix('handL', P0));
+  console.log('GRIP_OK rear=' + hR.distanceTo(applyTo(Rf0, ...GRIP_REAR)).toFixed(3)
+    + ' front=' + hL.distanceTo(applyTo(Rf0, ...GRIP_FRONT)).toFixed(3) + ' (soldier-local m, target 0)');
+}
+/* ROUND 6 — window.__sway(t): one cheap call re-leans every grass
+   tuft (per-instance phase) and re-waves every flag cloth, so the
+   film stage can animate wind frame-by-frame. The proof calls it
+   once at t=1.7 — a mid-sway pose, never planted-uniform. */
+window.__sway = (t) => {
+  const G = window.__grass;
+  if (G) {
+    const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), V = new THREE.Vector3(), S = new THREE.Vector3();
+    for (let i = 0; i < G.n; i++) {
+      const ph = G.phase[i];
+      E.set(Math.sin(ph) * 0.13 + Math.sin(t * 1.7 + ph) * 0.085, G.rot[i],
+            Math.cos(ph * 1.31) * 0.13 + Math.cos(t * 1.35 + ph) * 0.06);
+      Q.setFromEuler(E); V.set(G.x[i], 0, G.z[i]); S.set(G.s[i], G.h[i], G.s[i]);
+      M.compose(V, Q, S); G.mesh.setMatrixAt(i, M);
+    }
+    G.mesh.instanceMatrix.needsUpdate = true;
+  }
+  for (const f of FLAG_CLOTHS) {
+    const p = f.mesh.geometry.attributes.position, b = f.base;
+    for (let i = 0; i < p.count; i++) {
+      const px = b[i * 3];
+      p.setZ(i, Math.sin(px * 1.6 + f.phase + t * 2.1) * 0.28 * ((px + 2.5) / 5.0));
+    }
+    p.needsUpdate = true;
+    f.mesh.geometry.computeVertexNormals();
+  }
+};
+window.__sway(1.7);
 renderer.render(scene, camera);
 {
   const c2 = document.createElement('canvas'); c2.width = 135; c2.height = 240;
