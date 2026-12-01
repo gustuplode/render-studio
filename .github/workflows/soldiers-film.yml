@@ -53,7 +53,10 @@ jobs:
           sleep 2
           mkdir -p out
           if [ "${{ inputs.mode }}" = "smoke" ]; then
-            FRAMES="0,90,300,700,1200,last" node film.mjs out "http://127.0.0.1:8077/video.html?v=${{ inputs.video }}"
+            # smoke lists include the acting peaks on top of the base six:
+            # V1 salutes at 1275/1453; V2 handshake at 1192/1215, badge at 1560
+            if [ "${{ inputs.video }}" = "2" ]; then SMOKE_FRAMES="0,90,300,700,1192,1200,1215,1560,last"; else SMOKE_FRAMES="0,90,300,700,1200,1275,1453,last"; fi
+            FRAMES="$SMOKE_FRAMES" node film.mjs out "http://127.0.0.1:8077/video.html?v=${{ inputs.video }}"
           else
             TOTAL=1707; [ "${{ inputs.video }}" = "2" ] && TOTAL=1768
             PER=$(( (TOTAL + 7) / 8 ))
