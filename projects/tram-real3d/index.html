@@ -301,9 +301,11 @@ let bladeL = null, bladeR = null;   // film: the point blades slide (L10)
   bladeR = box(0.07, 0.1, 1.6, railMat, 0.82, 0.08, 8.6, slopeG); bladeR.castShadow = false;
 }
 /* trolley wire following the gradient + hanger droppers */
+let wireMesh = null;   // film v2: the wire sways (micro-offset) as the tram passes under it
 {
   const wireMat = new THREE.MeshStandardMaterial({color: 0x3a3d40, metalness: 0.8, roughness: 0.5});
   const wire = cyl(0.02, 0.02, 150, wireMat, 0, 5.62, -22, slopeG, 6); wire.rotation.x = Math.PI / 2; wire.castShadow = false;
+  wireMesh = wire;
   for (let z = -60; z <= 25; z += 17) cyl(0.012, 0.012, 0.5, wireMat, 0, 5.85, z, slopeG, 6).castShadow = false;
 }
 
@@ -490,13 +492,15 @@ const leafTex = canvasTex(256, 256, (g, w, hgt) => {
 }, {srgb: true});
 const leafMat = new THREE.MeshStandardMaterial({map: leafTex, roughness: 0.95, envMapIntensity: 0.35});
 const barkMat = new THREE.MeshStandardMaterial({color: 0x4e3823, roughness: 0.95, envMapIntensity: 0.3});
+const treeCrowns = [];   // film v2: foliage trembles as the tram passes
 for (const [tx, tz] of [[-6.4, 1.5], [6.4, 15], [-6.4, -16]]) {
   const gy = h(tz);
   cyl(0.09, 0.14, 2.3, barkMat, tx, gy + 1.15, tz, scene, 10);
-  ball(1.35, leafMat, tx, gy + 3.1, tz, scene);
-  ball(1.0, leafMat, tx + 0.8, gy + 2.6, tz + 0.3, scene);
-  ball(0.9, leafMat, tx - 0.75, gy + 2.7, tz - 0.35, scene);
+  treeCrowns.push({m: ball(1.35, leafMat, tx, gy + 3.1, tz, scene), z: tz, ph: tx * 2.7});
+  treeCrowns.push({m: ball(1.0, leafMat, tx + 0.8, gy + 2.6, tz + 0.3, scene), z: tz, ph: tx * 3.9 + 1});
+  treeCrowns.push({m: ball(0.9, leafMat, tx - 0.75, gy + 2.7, tz - 0.35, scene), z: tz, ph: tx * 5.3 + 2});
 }
+for (const c of treeCrowns) c.base = c.m.position.clone();
 { /* newspaper stand by the bakery corner */
   const g = new THREE.Group(); g.position.set(-6.1, h(16.5), 16.5); g.rotation.y = 0.35; scene.add(g);
   const standMat = new THREE.MeshStandardMaterial({color: 0x274435, roughness: 0.6, metalness: 0.3, envMapIntensity: 0.6});
@@ -657,10 +661,12 @@ function buildTram() {
   }
   const glow = new THREE.Sprite(new THREE.SpriteMaterial({map: glowTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.9}));
   glow.scale.set(1.35, 1.35, 1); glow.position.set(-0.74, 1.64, 5.78); g.add(glow);
+  g.userData.lampGlow = glow;   // film v2: headlamp glow pulses at the smash
   const spot = new THREE.SpotLight(0xffc98a, 160, 45, 0.48, 0.9, 1.7);        // headlamp beam onto the rails ahead
   spot.position.set(-0.74, 1.64, 5.6);
   spot.target.position.set(-1.15, 0, 13.5);
   g.add(spot); g.add(spot.target);
+  g.userData.lampSpot = spot;   // film v2: beam flicker at the points / smash
   const num = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.5), numMat);
   num.position.set(0.82, 1.95, 5.51); g.add(num);                             // fleet number on the nose
   const plate = new THREE.Mesh(new THREE.PlaneGeometry(0.52, 0.16), new THREE.MeshStandardMaterial({map: plateTex, roughness: 0.5, polygonOffset: true, polygonOffsetFactor: -1}));
@@ -687,20 +693,22 @@ function buildTram() {
   box(0.8, 0.16, 1.4, tramDarkMat, 0, 3.22, -3.4, g);
   const ceramicMat = new THREE.MeshStandardMaterial({color: 0xe8e2d4, roughness: 0.35, envMapIntensity: 0.8});
   for (const ix of [-0.5, 0.5]) for (const iz of [-1.25, 0.25]) cyl(0.05, 0.07, 0.09, ceramicMat, ix, 3.26, iz, g, 10);
-  box(1.3, 0.07, 1.9, frameMetalMat, 0, 3.32, -0.5, g);                       // pantograph base frame
+  const pantoG = new THREE.Group(); g.add(pantoG); g.userData.panto = pantoG;   // film v2: the pantograph sways as one unit (build identical, just parented)
+  box(1.3, 0.07, 1.9, frameMetalMat, 0, 3.32, -0.5, pantoG);                       // pantograph base frame
   for (const sx of [-1, 1]) {
-    limb(V3(sx * 0.5, 3.36, -1.3), V3(sx * 0.3, 4.45, -0.5), 0.028, frameMetalMat, g);
-    limb(V3(sx * 0.5, 3.36, 0.3), V3(sx * 0.3, 4.45, -0.5), 0.028, frameMetalMat, g);
-    ball(0.045, frameMetalMat, sx * 0.3, 4.45, -0.5, g);
-    limb(V3(sx * 0.3, 4.45, -0.5), V3(sx * 0.44, 5.38, -1.02), 0.024, frameMetalMat, g);
-    limb(V3(sx * 0.3, 4.45, -0.5), V3(sx * 0.44, 5.38, 0.02), 0.024, frameMetalMat, g);
-    limb(V3(sx * 0.44, 5.38, -1.02), V3(sx * 0.8, 5.44, -0.5), 0.02, frameMetalMat, g);
-    limb(V3(sx * 0.44, 5.38, 0.02), V3(sx * 0.8, 5.44, -0.5), 0.02, frameMetalMat, g);
-    const horn = box(0.16, 0.04, 0.12, tramDarkMat, sx * 0.9, 5.43, -0.5, g); horn.rotation.z = -sx * 0.5;
+    limb(V3(sx * 0.5, 3.36, -1.3), V3(sx * 0.3, 4.45, -0.5), 0.028, frameMetalMat, pantoG);
+    limb(V3(sx * 0.5, 3.36, 0.3), V3(sx * 0.3, 4.45, -0.5), 0.028, frameMetalMat, pantoG);
+    ball(0.045, frameMetalMat, sx * 0.3, 4.45, -0.5, pantoG);
+    limb(V3(sx * 0.3, 4.45, -0.5), V3(sx * 0.44, 5.38, -1.02), 0.024, frameMetalMat, pantoG);
+    limb(V3(sx * 0.3, 4.45, -0.5), V3(sx * 0.44, 5.38, 0.02), 0.024, frameMetalMat, pantoG);
+    limb(V3(sx * 0.44, 5.38, -1.02), V3(sx * 0.8, 5.44, -0.5), 0.02, frameMetalMat, pantoG);
+    limb(V3(sx * 0.44, 5.38, 0.02), V3(sx * 0.8, 5.44, -0.5), 0.02, frameMetalMat, pantoG);
+    const horn = box(0.16, 0.04, 0.12, tramDarkMat, sx * 0.9, 5.43, -0.5, pantoG); horn.rotation.z = -sx * 0.5;
   }
-  box(1.7, 0.045, 0.14, tramDarkMat, 0, 5.455, -0.5, g);                      // contact strip — meets the wire (slope y ≈ 5.61 vs wire 5.62)
+  box(1.7, 0.045, 0.14, tramDarkMat, 0, 5.455, -0.5, pantoG);                      // contact strip — meets the wire (slope y ≈ 5.61 vs wire 5.62)
   /* ---- bogies: framed, sprung, flanged wheels on the rails (the black slab is gone) ---- */
   g.userData.bogies = [];
+  g.userData.wheels = [];   // film v2: wheel groups spin at true speed (v = ωr)
   for (const bz of [3.3, -3.3]) {
     const bg = new THREE.Group(); bg.position.set(0, 0, bz); bg.rotation.y = bz > 0 ? 0.09 : -0.07; g.add(bg);
     g.userData.bogies.push({g: bg, baseYaw: bg.rotation.y, front: bz > 0});   // film: bogies yaw onto the diverging rails (L11)
@@ -709,15 +717,24 @@ function buildTram() {
       box(0.12, 0.32, 2.15, frameMetalMat, sx * 0.8, 0.38, 0, bg);           // side frame
       for (const wz of [-0.78, 0.78]) {
         box(0.2, 0.22, 0.26, tramDarkMat, sx * 0.8, 0.34, wz, bg);           // axle box
-        const wh = cyl(0.34, 0.34, 0.09, ironMat, sx * 0.75, 0.34, wz, bg, 20); wh.rotation.z = Math.PI / 2;
-        const fl = cyl(0.385, 0.385, 0.03, ironMat, sx * 0.68, 0.34, wz, bg, 20); fl.rotation.z = Math.PI / 2; // flange
-        const hub = cyl(0.1, 0.1, 0.12, frameMetalMat, sx * 0.75, 0.34, wz, bg, 12); hub.rotation.z = Math.PI / 2;
+        const wg = new THREE.Group(); wg.position.set(sx * 0.75, 0.34, wz); bg.add(wg); g.userData.wheels.push(wg);
+        const wh = cyl(0.34, 0.34, 0.09, ironMat, 0, 0, 0, wg, 20); wh.rotation.z = Math.PI / 2;
+        const fl = cyl(0.385, 0.385, 0.03, ironMat, -sx * 0.07, 0, 0, wg, 20); fl.rotation.z = Math.PI / 2; // flange
+        const hub = cyl(0.1, 0.1, 0.12, frameMetalMat, 0, 0, 0, wg, 12); hub.rotation.z = Math.PI / 2;
       }
       for (let si = 0; si < 3; si++) box(0.24, 0.045, 0.52, frameMetalMat, sx * 0.8, 0.56 + si * 0.05, 0, bg); // leaf-spring stack
     }
     const ax1 = cyl(0.055, 0.055, 1.5, frameMetalMat, 0, 0.34, -0.78, bg, 10); ax1.rotation.z = Math.PI / 2;
     const ax2 = cyl(0.055, 0.055, 1.5, frameMetalMat, 0, 0.34, 0.78, bg, 10); ax2.rotation.z = Math.PI / 2;
   }
+  /* brake rigging under the front bogie (film v2, L2 insert: the rod
+     hangs from its pivot; at the snap it swings loose and dangles) */
+  const brakeG = new THREE.Group(); brakeG.position.set(0.35, 0.60, 3.1); g.add(brakeG);
+  ball(0.04, frameMetalMat, 0, 0, 0, brakeG);                                   // pivot boss
+  const brod = cyl(0.02, 0.02, 1.5, frameMetalMat, 0, -0.28, 0.32, brakeG, 8); brod.rotation.x = 0.4;  // pull rod, angled down-forward
+  limb(V3(0, -0.02, 0.02), V3(0, -0.3, -0.42), 0.016, frameMetalMat, brakeG);   // hanger link
+  box(0.3, 0.07, 0.1, tramDarkMat, 0, -0.34, -0.5, brakeG);                     // brake shoe block on the link
+  g.userData.brake = brakeG;
   return g;
 }
 const tram = buildTram();
@@ -765,6 +782,41 @@ const sparks = new THREE.Points(spkGeo, new THREE.PointsMaterial({color: 0xffb45
 sparks.frustumCulled = false;
 slopeG.add(sparks);
 
+/* film v2 set life: a dust puff at the crate smash (L12) and speed
+   streaks for the L3 track-level shot. Both closed-form in f. */
+const DUST_N = 46;
+const dustPos = new Float32Array(DUST_N * 3);
+const dustVel = [];
+for (let i = 0; i < DUST_N; i++) {
+  dustPos[i * 3 + 1] = -999;
+  dustVel.push(V3((hash1(i * 5 + 31) - 0.5) * 2.6, 0.5 + hash1(i * 5 + 32) * 1.1, (hash1(i * 5 + 33) - 0.5) * 2.6));
+}
+const dustGeo = new THREE.BufferGeometry();
+dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos, 3).setUsage(THREE.DynamicDrawUsage));
+const dustMat = new THREE.PointsMaterial({color: 0xc7a87e, size: 0.16, sizeAttenuation: true, transparent: true, opacity: 0, depthWrite: false});
+const dust = new THREE.Points(dustGeo, dustMat);
+dust.frustumCulled = false;
+slopeG.add(dust);
+const streaks = [];
+{
+  const stGeo = new THREE.BoxGeometry(0.016, 0.016, 1.9);
+  for (let i = 0; i < 14; i++) {
+    const m = new THREE.Mesh(stGeo, new THREE.MeshBasicMaterial({color: 0xf4f7fa, transparent: true, opacity: 0}));
+    m.position.set((i % 2 ? -1 : 1) * (1.7 + hash1(i * 3 + 51) * 1.1), 0.35 + hash1(i * 3 + 52) * 0.95, -20);
+    slopeG.add(m);
+    streaks.push({m, base: -34 + hash1(i * 3 + 53) * 26, sp: 26 + hash1(i * 3 + 54) * 15});
+  }
+}
+
+
+/* film v2: the snapped brake rod that DROPS to the rails at f150
+   (the L1–L2 hook drop — posed by poseRod in poseAll; hidden before) */
+const droppedRod = (() => {
+  const m = cyl(0.02, 0.02, 1.1, frameMetalMat, 0, -999, 0, slopeG, 8);
+  m.rotation.z = Math.PI / 2; m.visible = false;
+  return m;
+})();
+
 /* ================================================================
    CHARACTERS — smooth-shaded 3D cartoon, PBR-ish standard
    materials, real light/shadow. NO toon ramp, NO ink outline.
@@ -773,27 +825,236 @@ const skinMat = new THREE.MeshStandardMaterial({color: 0xf2bd8d, roughness: 0.62
 const skinMat2 = new THREE.MeshStandardMaterial({color: 0xc98a5e, roughness: 0.62, envMapIntensity: 0.5});
 const darkMat = new THREE.MeshStandardMaterial({color: 0x2a2320, roughness: 0.6, envMapIntensity: 0.4});
 
-/* head builder: face on +X (hero) or +Z (crowd) via group rotation.
-   Local frame: face toward +Z, up +Y, origin at neck base. */
+/* ================================================================
+   FILM V2 CHARACTER SYSTEM — finished 3D-cartoon rigs.
+   Faces act: eye whites + pupils with gaze, posable brows, six
+   mouth shapes, blink/squint. Hands are palm + 4 two-segment
+   fingers + thumb that WRAP a cylinder (bar, cane, pole, strap)
+   or extend open — posed per frame from (palm centre, grip point,
+   axis, approach dir, radius, per-finger curl). Limbs are solved
+   two-bone chains (constant lengths, real elbow/knee bend), so
+   feet plant and hands touch by construction.
+   ================================================================ */
+const eyeWhiteMat = new THREE.MeshStandardMaterial({color: 0xf7f3ea, roughness: 0.32, envMapIntensity: 0.6});
+const blinkAt = (f, off) => { const ph = ((f + off) % 127 + 127) % 127; return ph < 5 ? Math.sin(ph / 5 * Math.PI) : 0; };
+/* two-bone joint solver: point at distance L1 from S and L2 from T,
+   bent toward bendDir. Returns the joint (elbow/knee) position. */
+function solveJoint(S, T, L1, L2, bend) {
+  const d = new THREE.Vector3().subVectors(T, S);
+  let dist = d.length();
+  const maxD = (L1 + L2) * 0.999, minD = Math.abs(L1 - L2) * 1.05 + 0.02;
+  if (dist > maxD) { d.multiplyScalar(maxD / dist); dist = maxD; }
+  if (dist < minD) { if (dist < 1e-5) d.set(0, -1, 0); d.multiplyScalar(minD / Math.max(dist, 1e-5)); dist = minD; }
+  const dir = d.normalize();
+  const a = (L1 * L1 - L2 * L2 + dist * dist) / (2 * dist);
+  const hh = Math.sqrt(Math.max(0.0004, L1 * L1 - a * a));
+  const perp = bend.clone().addScaledVector(dir, -bend.dot(dir));
+  if (perp.lengthSq() < 1e-6) perp.set(0, 0, 1).addScaledVector(dir, -dir.z);
+  perp.normalize();
+  return S.clone().addScaledVector(dir, a).addScaledVector(perp, hh);
+}
+/* setFace(F, st): st = {brow:'angry'|'up'|'soft'|'down'|'one', browAmt,
+   gaze:[x,y] (-1..1), blink 0..1, squint 0..1,
+   mouth:'line'|'o'|'open'|'shout'|'grim'|'smile'} */
+function setFace(F, st) {
+  const r = F.r, mode = st.brow || 'soft', amt = st.browAmt !== undefined ? st.browAmt : 1;
+  for (const [brow, sx] of [[F.browL, -1], [F.browR, 1]]) {
+    let ang = -sx * 0.12, dy = 0;
+    if (mode === 'angry') { ang = sx * 0.52; dy = -0.07; }
+    else if (mode === 'up') { ang = -sx * 0.30; dy = 0.11; }
+    else if (mode === 'down') { ang = sx * 0.30; dy = -0.03; }
+    if (mode === 'one' && sx > 0) { ang = -sx * 0.32; dy = 0.12; }
+    brow.rotation.z = lerp(-sx * 0.12, ang, amt);
+    brow.position.y = brow.userData.baseY + dy * r * amt;
+  }
+  const gx = st.gaze ? st.gaze[0] : 0, gy = st.gaze ? st.gaze[1] : 0;
+  const sq = Math.max(0.08, 1 - (st.blink || 0) * 0.92 - (st.squint || 0) * 0.5);
+  for (const [w, p, sx] of [[F.whiteL, F.pupilL, -1], [F.whiteR, F.pupilR, 1]]) {
+    p.position.set(sx * r * 0.36 + gx * r * 0.17, r * 1.04 + gy * r * 0.13, r * 0.94 - Math.abs(gx) * r * 0.05);
+    w.scale.set(0.95, 1.1 * sq, 0.55);
+    p.scale.set(1, 1.15 * sq, 0.6);
+  }
+  const m = st.mouth || 'line';
+  for (const k in F.mouths) F.mouths[k].visible = (k === m);
+}
+/* head builder v2: face toward +Z, origin at neck base. Acting face
+   (whites + pupils + brows + 6 mouths), jaw/cheek volume, ears,
+   nose; optional hair+bun, cap (in a slip-able group), hat, beard —
+   all inside the head group so they follow every head turn. */
 function makeHead(r, skin, opts = {}) {
   const g = new THREE.Group();
   ball(r, skin, 0, r * 0.92, 0, g, 0.96, 1.05, 0.94);                        // skull
-  ball(r * 0.19, skin, 0, r * 0.82, r * 0.92, g);                            // nose
+  ball(r * 0.62, skin, 0, r * 0.40, r * 0.30, g, 0.92, 0.72, 0.85);          // jaw / cheek volume
+  ball(r * 0.19, skin, 0, r * 0.80, r * 0.94, g);                            // nose
+  const F = {r, mouths: {}};
+  const teethMat = new THREE.MeshStandardMaterial({color: 0xf5efe2, roughness: 0.5});
   for (const sx of [-1, 1]) {
-    ball(r * 0.115, darkMat, sx * r * 0.36, r * 1.06, r * 0.86, g);          // eyes
-    const brow = box(r * 0.34, r * 0.07, r * 0.06, darkMat, sx * r * 0.37, r * 1.28, r * 0.88, g);
-    brow.rotation.z = (opts.angry ? sx * 0.5 : -sx * 0.18);                  // angry: inner ends drop (tilt in the face plane)
-    ball(r * 0.2, skin, sx * r * 0.94, r * 0.9, 0, g);                       // ears
+    ball(r * 0.2, skin, sx * r * 0.95, r * 0.9, 0, g);                       // ears
+    const white = ball(r * 0.155, eyeWhiteMat, sx * r * 0.36, r * 1.04, r * 0.82, g, 0.95, 1.1, 0.55);
+    const pupil = ball(r * 0.082, darkMat, sx * r * 0.36, r * 1.04, r * 0.94, g, 1, 1.15, 0.6);
+    const brow = box(r * 0.36, r * 0.075, r * 0.06, darkMat, sx * r * 0.38, r * 1.30, r * 0.86, g);
+    brow.userData.baseY = r * 1.30;
+    if (sx < 0) { F.whiteL = white; F.pupilL = pupil; F.browL = brow; } else { F.whiteR = white; F.pupilR = pupil; F.browR = brow; }
   }
-  if (opts.mouthO) {
-    const m = cyl(r * 0.13, r * 0.13, 0.02, darkMat, 0, r * 0.42, r * 0.9, g, 12); m.rotation.x = Math.PI / 2;
-  } else if (opts.grimace) {
-    box(r * 0.46, r * 0.15, r * 0.05, darkMat, 0, r * 0.4, r * 0.88, g);      // gritted teeth: dark frame
-    box(r * 0.38, r * 0.09, r * 0.055, new THREE.MeshStandardMaterial({color: 0xf5efe2, roughness: 0.5}), 0, r * 0.4, r * 0.885, g);
-  } else {
-    const m = box(r * 0.34, r * 0.05, r * 0.04, darkMat, 0, r * 0.42, r * 0.9, g); m.rotation.x = 0.15;
+  const mz = r * 0.90, my = r * 0.40;
+  F.mouths.line = box(r * 0.34, r * 0.05, r * 0.04, darkMat, 0, my, mz, g); F.mouths.line.rotation.x = 0.15;
+  F.mouths.o = ball(r * 0.105, darkMat, 0, my, mz, g, 0.85, 1.15, 0.45);
+  F.mouths.open = ball(r * 0.13, darkMat, 0, my, mz, g, 1.05, 0.72, 0.45);
+  F.mouths.shout = ball(r * 0.16, darkMat, 0, my - r * 0.02, mz, g, 0.95, 1.25, 0.45);
+  const grim = new THREE.Group(); grim.position.set(0, my, mz - r * 0.02); g.add(grim);
+  box(r * 0.46, r * 0.15, r * 0.05, darkMat, 0, 0, 0, grim);
+  box(r * 0.38, r * 0.09, r * 0.055, teethMat, 0, 0, r * 0.005, grim);
+  F.mouths.grim = grim;
+  const smile = new THREE.Mesh(new THREE.TorusGeometry(r * 0.17, r * 0.038, 8, 14, Math.PI), darkMat);
+  smile.position.set(0, r * 0.46, r * 0.88); smile.rotation.z = Math.PI; smile.castShadow = true; g.add(smile);
+  F.mouths.smile = smile;
+  if (opts.hairMat) {
+    ball(r * 1.02, opts.hairMat, 0, r * 1.12, -r * 0.16, g, 0.99, 0.95, 0.99);   // hair mass, swept back
+    ball(r * 0.42, opts.hairMat, 0, r * 1.52, -r * 0.55, g);                     // bun
   }
+  if (opts.capColor) {
+    const capMat = new THREE.MeshStandardMaterial({color: opts.capColor, roughness: 0.65, envMapIntensity: 0.5});
+    const capG = new THREE.Group(); g.add(capG);
+    const ct = new THREE.Mesh(new THREE.SphereGeometry(r * 1.04, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.52), capMat);
+    ct.position.set(0, r * 0.98, 0); ct.castShadow = true; capG.add(ct);
+    const brim = cyl(r * 0.58, r * 0.58, r * 0.09, capMat, 0, r * 1.02, r * 0.72, capG, 16); brim.scale.set(1.05, 1, 0.8);
+    ball(r * 0.13, capMat, 0, r * 1.99, 0, capG);
+    g.userData.capG = capG;   // film: the hero's cap slips during the pull
+  }
+  if (opts.hatColor) {
+    const hatMat = new THREE.MeshStandardMaterial({color: opts.hatColor, roughness: 0.8, envMapIntensity: 0.35});
+    cyl(r * 1.18, r * 1.18, r * 0.10, hatMat, 0, r * 1.30, 0, g, 18);
+    cyl(r * 0.62, r * 0.72, r * 0.55, hatMat, 0, r * 1.55, 0, g, 14);
+  }
+  if (opts.beard) {
+    const beardMat = new THREE.MeshStandardMaterial({color: 0xd8d4cc, roughness: 0.9});
+    ball(r * 0.42, beardMat, 0, r * 0.30, r * 0.62, g, 1.05, 1.15, 0.75);
+    ball(r * 0.30, beardMat, -r * 0.30, r * 0.42, r * 0.55, g);
+    ball(r * 0.30, beardMat, r * 0.30, r * 0.42, r * 0.55, g);
+    g.userData.beardMat = beardMat;
+  }
+  g.userData.face = F;
+  setFace(F, {brow: opts.angry ? 'angry' : (opts.mouthO ? 'up' : 'soft'), mouth: opts.grimace ? 'grim' : (opts.mouthO ? 'o' : 'line'), gaze: [0, 0], blink: 0});
   return g;
+}
+/* hand builder: palm + 4 two-segment fingers + thumb (dynLimbs in
+   the rig's space, re-posed by poseHand every frame). */
+function makeHand(parent, skin, s) {
+  const Hd = {s};
+  Hd.palm = ball(0.075 * s, skin, 0, 0, 0, parent, 1, 0.82, 1.18);
+  Hd.fingers = [];
+  for (let i = 0; i < 4; i++) Hd.fingers.push({a: dynLimb(0.020 * s, skin, parent), b: dynLimb(0.017 * s, skin, parent), tip: ball(0.020 * s, skin, 0, 0, 0, parent)});
+  Hd.thumb = dynLimb(0.019 * s, skin, parent);
+  Hd.thumbTip = ball(0.019 * s, skin, 0, 0, 0, parent);
+  return Hd;
+}
+/* poseHand: palmC = palm centre; C = grip point ON the object's axis;
+   A = object axis (unit); T = approach dir from object to palm (unit);
+   R = wrap radius; curls = [4] per-finger 0..1; D = open-hand finger
+   direction; thumbSgn = which side the thumb sits on (along A). */
+function poseHand(Hd, palmC, C, A, T, R, curls, D, thumbSgn) {
+  const s = Hd.s;
+  const S = new THREE.Vector3().crossVectors(A, T).normalize();
+  Hd.palm.position.copy(palmC);
+  Hd.fingers.forEach((fg, i) => {
+    const curl = curls[i];
+    const w = sstep(0.15, 0.55, curl);
+    const off = (i - 1.5) * 0.037 * s;
+    const base = C.clone().addScaledVector(A, off);
+    const P = th => base.clone().addScaledVector(T, Math.cos(th) * R).addScaledVector(S, Math.sin(th) * R);
+    const wBase = P(-0.85).addScaledVector(T, 0.03 * s);
+    const wMid = P(lerp(0.4, 2.35, curl));
+    const wTip = P(lerp(0.8, 4.25, curl));
+    const eBase = palmC.clone().addScaledVector(A, off).addScaledVector(D, 0.045 * s);
+    const eMid = eBase.clone().addScaledVector(D, 0.052 * s); eMid.y -= 0.012 * s;
+    const eTip = eMid.clone().addScaledVector(D, 0.048 * s); eTip.y -= 0.02 * s;
+    const b0 = wBase.lerp(eBase, 1 - w), b1 = wMid.lerp(eMid, 1 - w), b2 = wTip.lerp(eTip, 1 - w);
+    setLimb(fg.a, b0, b1); setLimb(fg.b, b1, b2); fg.tip.position.copy(b2);
+  });
+  const tBase = palmC.clone().addScaledVector(A, thumbSgn * 0.06 * s).addScaledVector(S, -0.02 * s);
+  const tWrap = C.clone().addScaledVector(T, -R * 0.55).addScaledVector(S, R * 0.75).addScaledVector(A, thumbSgn * 0.015);
+  const tExt = tBase.clone().addScaledVector(D, 0.05 * s).addScaledVector(A, thumbSgn * 0.02 * s);
+  const tTip = tWrap.lerp(tExt, 1 - sstep(0.15, 0.55, curls[1]));
+  setLimb(Hd.thumb, tBase, tTip); Hd.thumbTip.position.copy(tTip);
+}
+/* soft contact shadow disc (grounds the character; real shadow map
+   does the rest) */
+function shadowDisc(parent, r, x = 0, z = 0) {
+  const m = new THREE.Mesh(new THREE.CircleGeometry(r, 20), new THREE.MeshBasicMaterial({color: 0x000000, transparent: true, opacity: 0.30, depthWrite: false}));
+  m.rotation.x = -Math.PI / 2; m.position.set(x, 0.02, z); parent.add(m); return m;
+}
+/* generic finished-cartoon rig. Local frame: face toward +Z (crowd /
+   passengers) or +X (hero, leanAxis 'z'). Proportions ~1:3.4 head to
+   body: hipY .47H, torsoLen .28H, headR .15H, rounded belly volume,
+   jointed arms/legs with constant bone lengths. */
+function buildRig(o) {
+  const H = o.H, R = {H, face: o.face || 'z'};
+  const g = new THREE.Group(); R.g = g;
+  R.hipY = o.hipY !== undefined ? o.hipY : 0.47 * H;
+  R.torsoLen = 0.28 * H; R.headR = 0.15 * H; R.shoulderHalf = 0.145 * H;
+  R.upperLen = 0.205 * H; R.foreLen = 0.195 * H; R.thighLen = 0.25 * H; R.shinLen = 0.24 * H; R.hipHalf = 0.062 * H;
+  const skin = o.skin || skinMat;
+  R.torsoG = new THREE.Group(); R.torsoG.position.set(0, R.hipY, 0); g.add(R.torsoG);
+  const chest = new THREE.Mesh(new THREE.CapsuleGeometry(0.125 * H, 0.13 * H, 6, 14), o.topMat);
+  chest.position.set(0, 0.14 * H, 0); chest.castShadow = true; R.torsoG.add(chest);
+  ball(0.128 * H, o.topMat, 0, 0.015 * H, 0, R.torsoG, 1, 0.82, 0.92);       // rounded belly / hip volume
+  cyl(0.045 * H, 0.05 * H, 0.07 * H, skin, 0, R.torsoLen + 0.01 * H, 0, R.torsoG, 10);   // neck
+  R.headG = makeHead(R.headR, skin, o.faceOpts || {});
+  R.headG.position.set(0, R.torsoLen + 0.035 * H, 0);
+  R.torsoG.add(R.headG); R.face = R.headG.userData.face;
+  R.arms = {}; R.legs = {};
+  for (const sgn of [1, -1]) {
+    ball(0.055 * H, o.armMat || o.topMat, 0, R.torsoLen, sgn * R.shoulderHalf, R.torsoG);   // shoulder ball (sleeve)
+    const A = {bend: (o.armBend && o.armBend[sgn]) || V3(sgn * 0.4, -1, 0.3)};
+    A.upper = dynLimb(0.042 * H, o.armMat || o.topMat, g);
+    A.elbow = ball(0.044 * H, o.armMat || o.topMat, 0, 0, 0, g);
+    A.fore = dynLimb(0.036 * H, o.foreMat || skin, g);
+    A.hand = makeHand(g, skin, H * 0.52);
+    R.arms[sgn] = A;
+    const L = {bend: o.legBend || (R.face === 'x' ? V3(1, 0.2, 0) : V3(0, 0.2, 1))};
+    L.thigh = dynLimb(0.052 * H, o.thighMat || o.bottomMat, g);
+    L.knee = ball(0.05 * H, o.thighMat || o.bottomMat, 0, 0, 0, g);
+    L.shin = dynLimb(0.042 * H, o.shinMat || o.bottomMat || skin, g);
+    L.shoe = R.face === 'x'
+      ? box(0.16 * H, 0.05 * H, 0.075 * H, o.shoeMat || darkMat, 0, -99, 0, g)
+      : box(0.075 * H, 0.05 * H, 0.16 * H, o.shoeMat || darkMat, 0, -99, 0, g);
+    const sole = R.face === 'x'
+      ? box(0.17 * H, 0.016 * H, 0.085 * H, darkMat, 0.008 * H, -0.032 * H, 0, L.shoe)
+      : box(0.085 * H, 0.016 * H, 0.17 * H, darkMat, 0, -0.032 * H, 0.008 * H, L.shoe);
+    sole.castShadow = false;
+    R.legs[sgn] = L;
+  }
+  if (!o.noShadow) R.shadow = shadowDisc(g, 0.30 * H + 0.12);
+  return R;
+}
+/* poseRig(R, P): P = {lean, leanAxis:'x'|'z', hip:V3, headYaw, headPitch,
+   face, hands:{sgn:{t,C,A,T,R,curls,D,thumb}}, ankles:{sgn:V3}, toe:{sgn}}.
+   hands[sgn].t is the PALM centre; C the grip point on the held object. */
+function poseRig(R, P) {
+  const hip = P.hip || V3(0, R.hipY, 0), lean = P.lean || 0, axis = P.leanAxis || 'x';
+  R.torsoG.position.copy(hip);
+  if (axis === 'z') R.torsoG.rotation.set(0, 0, lean); else R.torsoG.rotation.set(lean, 0, 0);
+  R.headG.rotation.set(P.headPitch || 0, P.headYaw || 0, 0);
+  if (P.face) setFace(R.face, P.face);
+  const cl = Math.cos(lean), sl = Math.sin(lean);
+  for (const sgn of [1, -1]) {
+    const A = R.arms[sgn], hp = P.hands[sgn];
+    let shoulder;
+    if (axis === 'z') shoulder = V3(hip.x - R.torsoLen * sl, hip.y + R.torsoLen * cl, sgn * R.shoulderHalf);
+    else shoulder = V3(sgn * R.shoulderHalf, hip.y + R.torsoLen * cl - sgn * R.shoulderHalf * sl, hip.z + R.torsoLen * sl + sgn * R.shoulderHalf * cl);
+    const elbow = solveJoint(shoulder, hp.t, R.upperLen, R.foreLen, A.bend);
+    setLimb(A.upper, shoulder, elbow); A.elbow.position.copy(elbow);
+    setLimb(A.fore, elbow, hp.t);
+    poseHand(A.hand, hp.t, hp.C || hp.t, hp.A || V3(1, 0, 0), hp.T || V3(0, 0, 1), hp.R !== undefined ? hp.R : 0.03, hp.curls || [0.2, 0.2, 0.2, 0.2], hp.D || V3(0, -1, 0.3), hp.thumb !== undefined ? hp.thumb : -sgn);
+    const L = R.legs[sgn], ankle = P.ankles[sgn];
+    const hipPt = axis === 'z' ? V3(hip.x, hip.y, sgn * R.hipHalf) : V3(sgn * R.hipHalf, hip.y, hip.z);
+    const knee = solveJoint(hipPt, ankle, R.thighLen, R.shinLen, L.bend);
+    setLimb(L.thigh, hipPt, knee); L.knee.position.copy(knee);
+    setLimb(L.shin, knee, ankle);
+    L.shoe.position.set(ankle.x, Math.max(0.026 * R.H, ankle.y - 0.032 * R.H), ankle.z);
+    const toe = (P.toe && P.toe[sgn]) || 0;
+    if (R.face === 'x') L.shoe.rotation.set(0, 0, -toe); else L.shoe.rotation.set(toe, 0, 0);
+  }
 }
 
 /* ---------- HERO + SWITCH STAND: one group, grip by construction ----------
@@ -804,44 +1065,43 @@ function makeHead(r, skin, opts = {}) {
    bar: hand targets are points ON the bar, palms centred on its
    axis, finger tori wrapped around it. No pose register, no IK —
    the hands are on the handle because the geometry says so. */
+/* ---------- HERO + SWITCH STAND: one group, grip by construction ----------
+   Local frame: hero at origin facing +X (toward the track). The
+   stand is built INTO the group at x=+0.58; the lever arm is
+   pulled toward the hero and its T-handle bar (along Z) sits at
+   BAR = (0.44, 1.22, 0). Hand targets are points ON the bar, palms
+   offset along the approach dir, fingers wrapped around the bar
+   cylinder — the hands hold the handle because the geometry says
+   so. V2: the hero himself is a finished rig (buildRig) inside a
+   body group, so he can STEP to the stand (feet planted in group
+   space) while the stand and lever stay registered in heroG. */
 const heroG = new THREE.Group();
-const heroDyn = {arms: {}};              // film: dynamic lever + arm meshes, re-posed by poseHero()
-let heroTorso = null, heroHead = null;   // film: lean + head-turn refs
+const heroDyn = {};              // film: dynamic lever meshes, re-posed by poseHero()
+let heroTorso = null, heroHead = null, heroRig = null, heroBodyG = null;
+const GRIP_T = V3(-0.80, 0.45, 0).normalize();   // palm approach dir from the bar (hero side, slightly above)
 {
   const overallMat = new THREE.MeshStandardMaterial({color: 0x2456a8, roughness: 0.72, envMapIntensity: 0.5});
   const shirtMat = new THREE.MeshStandardMaterial({color: 0xdcc9a3, roughness: 0.8, envMapIntensity: 0.4});
   const bootMat = new THREE.MeshStandardMaterial({color: 0x4a3220, roughness: 0.7, envMapIntensity: 0.4});
-  // braced legs: front foot planted toward the stand, back foot dug in
-  const hipL = V3(0, 0.98, 0.11), hipR = V3(0, 0.98, -0.11);
-  const kneeL = V3(0.12, 0.52, 0.14), kneeR = V3(-0.08, 0.52, -0.15);
-  const ankL = V3(0.2, 0.09, 0.15), ankR = V3(-0.18, 0.09, -0.16);
-  limb(hipL, kneeL, 0.085, overallMat, heroG); limb(kneeL, ankL, 0.068, overallMat, heroG);
-  limb(hipR, kneeR, 0.085, overallMat, heroG); limb(kneeR, ankR, 0.068, overallMat, heroG);
-  const shoeL = box(0.3, 0.09, 0.13, bootMat, 0.26, 0.045, 0.15, heroG);
-  const shoeR = box(0.3, 0.09, 0.13, bootMat, -0.22, 0.045, -0.16, heroG);
-  box(0.34, 0.03, 0.15, darkMat, 0.26, 0.015, 0.15, heroG); box(0.34, 0.03, 0.15, darkMat, -0.22, 0.015, -0.16, heroG); // boot soles
-  // torso group leaning BACK (top away from the stand: the pull)
-  const torso = new THREE.Group(); torso.position.set(0, 0.98, 0); torso.rotation.z = 0.16; heroG.add(torso);
-  heroTorso = torso;
-  const chest = new THREE.Mesh(new THREE.CapsuleGeometry(0.21, 0.34, 6, 14), overallMat);
-  chest.position.set(0, 0.3, 0); chest.castShadow = true; torso.add(chest);
-  box(0.3, 0.34, 0.06, overallMat, 0.1, 0.34, 0.14, torso);                  // bib front straps read
-  box(0.3, 0.34, 0.06, overallMat, 0.1, 0.34, -0.14, torso);
-  const collar = new THREE.Mesh(new THREE.TorusGeometry(0.13, 0.035, 8, 16), shirtMat);
-  collar.position.set(0, 0.56, 0); collar.rotation.x = Math.PI / 2; collar.castShadow = true; torso.add(collar); // shirt collar
-  for (const bz3 of [-0.14, 0.14]) ball(0.028, darkMat, 0.27, 0.44, bz3, torso);   // bib buttons
-  box(0.05, 0.15, 0.2, new THREE.MeshStandardMaterial({color: 0x1d4480, roughness: 0.75}), 0.235, 0.16, 0, torso); // chest pocket
-  ball(0.115, shirtMat, 0, 0.52, 0.235, torso); ball(0.115, shirtMat, 0, 0.52, -0.235, torso); // shirt shoulders
-  const headG = makeHead(0.235, skinMat, {angry: true, grimace: true});
-  headG.position.set(0.01, 0.6, 0); headG.rotation.y = Math.PI / 2 - 0.55;         // face +Z -> +X
-  heroHead = headG;
-  torso.add(headG);
-  const capMat = new THREE.MeshStandardMaterial({color: 0x2456a8, roughness: 0.65, envMapIntensity: 0.5});
-  const capTop = new THREE.Mesh(new THREE.SphereGeometry(0.245, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.52), capMat);
-  capTop.position.set(0.01, 0.83, 0); capTop.castShadow = true; torso.add(capTop);
-  const brim = cyl(0.15, 0.15, 0.022, capMat, 0.17, 0.86, 0, torso, 16); brim.scale.z = 0.75;
-  ball(0.035, capMat, 0.01, 1.06, 0, torso);
-  // --- the stand (cast iron, wood handle) ---
+  heroRig = buildRig({
+    H: 1.93, face: 'x', hipY: 0.86, skin: skinMat, topMat: overallMat, bottomMat: overallMat,
+    armMat: shirtMat, foreMat: skinMat, thighMat: overallMat, shinMat: overallMat, shoeMat: bootMat,
+    armBend: {1: V3(-0.6, -1, 0.12), '-1': V3(-0.6, -1, -0.12)}, noShadow: true,
+    faceOpts: {angry: true, grimace: true, capColor: 0x2456a8},
+  });
+  heroBodyG = heroRig.g; heroG.add(heroBodyG);
+  heroTorso = heroRig.torsoG; heroHead = heroRig.headG;
+  const torso = heroRig.torsoG, Hh = 1.93;
+  box(0.04, 0.30, 0.32, overallMat, 0.235, 0.22, 0, torso);   // overall bib front panel (proud of the chest capsule)
+  for (const sz of [-1, 1]) {
+    box(0.03, 0.22, 0.055, overallMat, 0.215, 0.34, sz * 0.115, torso);        // bib straps over the shoulders
+    ball(0.026, brassMat, 0.255, 0.26, sz * 0.115, torso);                     // strap buttons (brass)
+  }
+  const collar = new THREE.Mesh(new THREE.TorusGeometry(0.125, 0.032, 8, 16), shirtMat);
+  collar.position.set(0, 0.545, 0); collar.rotation.x = Math.PI / 2; collar.castShadow = true; torso.add(collar);   // shirt collar
+  box(0.04, 0.13, 0.17, new THREE.MeshStandardMaterial({color: 0x1d4480, roughness: 0.75}), 0.245, 0.10, 0, torso); // chest pocket
+  shadowDisc(heroG, 0.58, 0.05, 0);
+  // --- the stand (cast iron, wood handle) — UNCHANGED from v1/v3 ---
   const woodTex = canvasTex(256, 64, (g, w, hgt) => {
     g.fillStyle = '#8a5a30'; g.fillRect(0, 0, w, hgt);
     for (let i = 0; i < 26; i++) { g.strokeStyle = `rgba(70,40,16,${0.25 + rnd() * 0.3})`; g.lineWidth = 1 + rnd() * 1.6; g.beginPath(); const y = rnd() * hgt; g.moveTo(0, y); g.bezierCurveTo(w * 0.3, y + 4, w * 0.6, y - 4, w, y); g.stroke(); }
@@ -856,7 +1116,7 @@ let heroTorso = null, heroHead = null;   // film: lean + head-turn refs
   for (const bx of [0.4, 0.76]) for (const bz2 of [-0.18, 0.18]) cyl(0.026, 0.026, 0.045, ironMat, bx, 0.17, bz2, heroG, 6); // base-plate bolts
   const grease = new THREE.Mesh(new THREE.CircleGeometry(0.13, 16), new THREE.MeshStandardMaterial({color: 0x14151a, metalness: 0.5, roughness: 0.22, envMapIntensity: 1.2}));
   grease.position.set(0.58, 0.86, 0.156); heroG.add(grease);                     // grease sheen on the pivot face
-  ball(0.035, brassMat, 0.58, 1.0, 0.1, heroG);                                  // brass oil cap                  // base
+  ball(0.035, brassMat, 0.58, 1.0, 0.1, heroG);                                  // brass oil cap
   box(0.17, 0.68, 0.17, castIronMat, 0.58, 0.5, 0, heroG);                   // column
   const pivot = cyl(0.115, 0.115, 0.3, castIronMat, 0.58, 0.86, 0, heroG, 14); pivot.rotation.x = Math.PI / 2; // pivot housing (axis Z)
   ball(0.095, castIronMat, 0.68, 0.6, 0, heroG);                             // counterweight ball
@@ -872,120 +1132,150 @@ let heroTorso = null, heroHead = null;   // film: lean + head-turn refs
   cyl(0.03, 0.03, 1.5, castIronMat, 0.72, 0.72, -0.62, heroG, 8);
   const disc = cyl(0.17, 0.17, 0.04, new THREE.MeshPhysicalMaterial({color: 0xb3242c, roughness: 0.3, clearcoat: 0.7, envMapIntensity: 1.0}), 0.72, 1.44, -0.62, heroG, 20);
   disc.rotation.x = Math.PI / 2;
-  // --- arms: DYNAMIC chains (shoulder -> elbow -> hand), re-posed by poseHero() ---
-  for (const sgn of [1, -1]) {
-    const A = {};
-    A.upper = dynLimb(0.075, shirtMat, heroG);                            // upper arm (shirt)
-    A.elbow = ball(0.075, shirtMat, 0, 0, 0, heroG);
-    A.fore = dynLimb(0.06, skinMat, heroG);                               // forearm (rolled sleeves)
-    A.palm = ball(0.082, skinMat, 0, 0, 0, heroG, 1, 0.85, 1.15);         // palm centred on the bar axis when gripping
-    A.fingers = [];
-    for (const fz of [-0.048, 0, 0.048]) {                                // fingers: torus arcs wrapping the bar
-      const fm = new THREE.Mesh(new THREE.TorusGeometry(0.052, 0.02, 8, 14, Math.PI * 1.3), skinMat);
-      fm.rotation.z = Math.PI * 0.85; fm.castShadow = true; heroG.add(fm);
-      A.fingers.push(fm);
-    }
-    A.thumb = dynLimb(0.019, skinMat, heroG);                             // thumb under the bar
-    heroDyn.arms[sgn] = A;
-  }
 }
 heroG.position.set(-1.55, h(9.7), 9.7); // down-slope at the crossing's up-slope edge, beside the west rail
 scene.add(heroG);
 
-/* ---------- CROWD: frozen at the street's west edge up-slope of the hero, turned front-side to the down-slope cameras ---------- */
-function figure(opts) {
-  const g = new THREE.Group();
-  const s = opts.scale || 1;
-  const top = opts.top, bottom = opts.bottom, skin = opts.skin || skinMat;
-  const hipY = 0.92 * s;
-  // legs mid-step (face = +Z: hips spread on X, step reaches +Z)
-  const hipL = V3(0.1 * s, hipY, 0), hipR = V3(-0.1 * s, hipY, 0);
-  const kneeL = V3(0.12 * s, 0.48 * s, 0.14 * s), kneeR = V3(-0.12 * s, 0.5 * s, -0.1 * s);
-  const ankL = V3(0.13 * s, 0.06, 0.3 * s), ankR = V3(-0.13 * s, 0.1, -0.24 * s);
-  if (opts.dress) {
-    const d = new THREE.Mesh(new THREE.CylinderGeometry(0.17 * s, 0.31 * s, 0.88 * s, 14), opts.dress);
-    d.position.set(0, 0.52 * s, 0); d.castShadow = true; g.add(d);
-    const hem = new THREE.Mesh(new THREE.CylinderGeometry(0.315 * s, 0.36 * s, 0.09 * s, 14), opts.dress);
-    hem.position.set(0, 0.1 * s, 0); hem.castShadow = true; g.add(hem);       // flared dress hem
-    limb(kneeL, ankL, 0.05 * s, skin, g); limb(kneeR, ankR, 0.05 * s, skin, g);
-  } else {
-    limb(hipL, kneeL, 0.07 * s, bottom, g); limb(kneeL, ankL, 0.055 * s, bottom, g);
-    limb(hipR, kneeR, 0.07 * s, bottom, g); limb(kneeR, ankR, 0.055 * s, bottom, g);
-  }
-  box(0.11 * s, 0.08 * s, 0.24 * s, darkMat, 0.13 * s, 0.04, 0.36 * s, g);
-  box(0.11 * s, 0.08 * s, 0.24 * s, darkMat, -0.13 * s, 0.06, -0.3 * s, g);
-  const torsoG = new THREE.Group(); torsoG.position.set(0, hipY, 0); torsoG.rotation.x = opts.stoop || 0; g.add(torsoG);
-  const chest = new THREE.Mesh(new THREE.CapsuleGeometry(0.19 * s, 0.3 * s, 6, 14), top);
-  chest.position.set(0, 0.28 * s, 0); chest.castShadow = true; torsoG.add(chest);
-  if (opts.collar) { const c = new THREE.Mesh(new THREE.TorusGeometry(0.115 * s, 0.03 * s, 8, 16), opts.collar); c.position.set(0, 0.52 * s, 0); c.rotation.x = Math.PI / 2; torsoG.add(c); }
-  if (opts.buttons) for (let bi = 0; bi < 3; bi++) ball(0.02 * s, darkMat, 0, (0.4 - bi * 0.1) * s, 0.185 * s, torsoG);
-  const headG = makeHead(0.21 * s, skin, opts.face || {});
-  headG.position.set(0, 0.52 * s, 0); headG.rotation.y = opts.headYaw || 0; headG.rotation.x = opts.headPitch || 0;
-  torsoG.add(headG);
-  if (opts.hair) {
-    ball(0.2 * s, opts.hair, 0, (0.52 + 0.16) * s, -0.045 * s, torsoG, 0.95, 0.8, 0.95);
-    ball(0.085 * s, opts.hair, 0, (0.52 + 0.3) * s, -0.13 * s, torsoG);      // bun
-  }
-  if (opts.cap) {
-    const capMat = new THREE.MeshStandardMaterial({color: opts.cap, roughness: 0.7, envMapIntensity: 0.4});
-    const ct = new THREE.Mesh(new THREE.SphereGeometry(0.215 * s, 16, 8, 0, Math.PI * 2, 0, Math.PI * 0.5), capMat);
-    ct.position.set(0, (0.52 + 0.13) * s, 0); ct.castShadow = true; torsoG.add(ct);
-    const br = cyl(0.13 * s, 0.13 * s, 0.02, capMat, 0, (0.52 + 0.15) * s, 0.15 * s, torsoG, 12); br.scale.z = 0.8;
-  }
-  if (opts.hat) {
-    const hatMat = new THREE.MeshStandardMaterial({color: opts.hat, roughness: 0.8, envMapIntensity: 0.35});
-    cyl(0.27 * s, 0.27 * s, 0.025, hatMat, 0, (0.52 + 0.17) * s, 0, torsoG, 18);          // brim
-    cyl(0.145 * s, 0.165 * s, 0.15 * s, hatMat, 0, (0.52 + 0.24) * s, 0, torsoG, 14);     // crown
-  }
-  if (opts.beard) ball(0.11 * s, new THREE.MeshStandardMaterial({color: 0xd8d4cc, roughness: 0.9}), 0, (0.52 + 0.05) * s, 0.13 * s, torsoG, 1, 1.1, 0.7);
-  // arms from explicit points (local, face = +Z): [shoulder, elbow, hand]
-  for (const [sh, el, ha] of opts.arms) {
-    limb(sh, el, 0.06 * s, top, g); ball(0.06 * s, top, el.x, el.y, el.z, g);
-    limb(el, ha, 0.05 * s, skin, g); ball(0.062 * s, skin, ha.x, ha.y, ha.z, g);
-  }
-  if (opts.cane) limb(opts.cane[0], opts.cane[1], 0.018, darkMat, g);
-  g.position.copy(opts.pos);
-  g.rotation.y = opts.rotY || 0;
-  g.userData.torsoG = torsoG; g.userData.headG = headG;               // film: group-level recoil/relief poses
-  g.userData.basePos = opts.pos.clone();
-  g.userData.baseStoop = opts.stoop || 0;
-  g.userData.baseHeadPitch = opts.headPitch || 0;
-  scene.add(g);
-  return g;
-}
+
+/* ---------- CROWD (V2 rigs): woman, old man, kid at the street's
+   west edge up-slope of the hero, front-side to the cameras. Each
+   rig carries its crowd data (base ankles/hands, flinch timing,
+   signature gear) for poseCrowd. ---------- */
 const dressMat = new THREE.MeshStandardMaterial({color: 0xa31640, roughness: 0.75, envMapIntensity: 0.45});
 const hairMat = new THREE.MeshStandardMaterial({color: 0x4a2c17, roughness: 0.8, envMapIntensity: 0.35});
-const woman = figure({ // woman: hands flying to her face, frozen at the street's west edge up-slope of the hero, front-side to the cameras
-  pos: V3(-2.45, h(7.3), 7.3), rotY: 0.62, scale: 0.93, dress: dressMat, top: dressMat, hair: hairMat,
-  collar: new THREE.MeshStandardMaterial({color: 0xf2ead8, roughness: 0.8}), buttons: true,
-  face: {mouthO: true}, headYaw: -0.1, headPitch: -0.12,
-  arms: [
-    [V3(0.2, 1.3, 0), V3(0.3, 1.1, 0.28), V3(0.16, 1.42, 0.15)],
-    [V3(-0.2, 1.3, 0), V3(-0.3, 1.1, 0.28), V3(-0.16, 1.42, 0.15)],
-  ],
+function dressExtras(R, mat, collarMat) {
+  const H = R.H;
+  const dress = new THREE.Mesh(new THREE.CylinderGeometry(0.105 * H, 0.20 * H, 0.52 * H, 14), mat);
+  dress.position.set(0, -0.20 * H, 0); dress.castShadow = true; R.torsoG.add(dress);
+  const hem = new THREE.Mesh(new THREE.CylinderGeometry(0.205 * H, 0.225 * H, 0.05 * H, 14), mat);
+  hem.position.set(0, -0.44 * H, 0); hem.castShadow = true; R.torsoG.add(hem); R.hem = hem;
+  if (collarMat) { const c = new THREE.Mesh(new THREE.TorusGeometry(0.075 * H, 0.02 * H, 8, 16), collarMat); c.position.set(0, 0.26 * H, 0); c.rotation.x = Math.PI / 2; R.torsoG.add(c); }
+  for (let bi = 0; bi < 3; bi++) ball(0.013 * H, darkMat, 0, (0.20 - bi * 0.07) * H, 0.125 * H, R.torsoG);
+}
+const woman = buildRig({
+  H: 1.58, skin: skinMat, topMat: dressMat, bottomMat: dressMat, armMat: dressMat, foreMat: skinMat,
+  thighMat: dressMat, shinMat: skinMat, faceOpts: {mouthO: true, hairMat},
+  armBend: {1: V3(0.45, -1, 0.3), '-1': V3(-0.45, -1, 0.3)},
 });
-const oldman = figure({ // old man: stooped, cane, cap, beard, one arm thrown up — beside the woman, front-side to the cameras
-  pos: V3(-2.05, h(7.95), 7.95), rotY: 0.78, scale: 0.95, stoop: 0.17,
-  top: new THREE.MeshStandardMaterial({color: 0x6b4a33, roughness: 0.85, envMapIntensity: 0.35}),
-  bottom: new THREE.MeshStandardMaterial({color: 0x4a3628, roughness: 0.85, envMapIntensity: 0.35}),
-  skin: skinMat2, hat: 0x5a4632, beard: true, buttons: true, face: {mouthO: true}, headYaw: 0.15, headPitch: -0.1,
-  arms: [
-    [V3(0.2, 1.28, 0), V3(0.3, 1.02, 0.26), V3(0.36, 0.76, 0.3)],
-    [V3(-0.2, 1.28, 0), V3(-0.26, 1.52, 0.3), V3(-0.22, 1.76, 0.34)],
-  ],
-  cane: [V3(0.36, 0.76, 0.3), V3(0.44, 0.02, 0.42)],
+dressExtras(woman, dressMat, new THREE.MeshStandardMaterial({color: 0xf2ead8, roughness: 0.8}));
+woman.g.position.set(-2.45, h(7.3), 7.3); woman.g.rotation.y = 0.62; scene.add(woman.g);
+woman.crowd = {
+  flinch: 297, stepStart: 303,
+  baseAnkles: {1: V3(0.12, 0.079, 0.26), '-1': V3(-0.12, 0.079, -0.20)},
+  baseHands: {1: {t: V3(0.155, 1.36, 0.20), curls: [0.25, 0.25, 0.25, 0.25], D: V3(0.1, -0.3, 1).normalize()},
+              '-1': {t: V3(-0.155, 1.36, 0.20), curls: [0.25, 0.25, 0.25, 0.25], D: V3(-0.1, -0.3, 1).normalize()}},
+  baseStoop: 0.02, baseHeadYaw: -0.10, baseHeadPitch: -0.12, blinkOff: 23,
+};
+const oldman = buildRig({
+  H: 1.62, skin: skinMat2,
+  topMat: new THREE.MeshStandardMaterial({color: 0x6b4a33, roughness: 0.85, envMapIntensity: 0.35}),
+  bottomMat: new THREE.MeshStandardMaterial({color: 0x4a3628, roughness: 0.85, envMapIntensity: 0.35}),
+  foreMat: skinMat2, shinMat: new THREE.MeshStandardMaterial({color: 0x4a3628, roughness: 0.85, envMapIntensity: 0.35}),
+  faceOpts: {mouthO: true, hatColor: 0x5a4632, beard: true},
+  armBend: {1: V3(0.35, -1, 0.25), '-1': V3(-0.3, -0.5, 0.6)},
 });
-const kid = figure({ // kid: small, both arms up, frozen mid-step — far side of the group, front-side to the cameras
-  pos: V3(-2.95, h(6.7), 6.7), rotY: 0.5, scale: 0.56,
-  top: new THREE.MeshStandardMaterial({color: 0xe89b1c, roughness: 0.75, envMapIntensity: 0.45}),
-  bottom: new THREE.MeshStandardMaterial({color: 0x1f5f66, roughness: 0.8, envMapIntensity: 0.4}),
-  cap: 0x2456a8, face: {mouthO: true}, headPitch: -0.15,
-  arms: [
-    [V3(0.13, 0.82, 0), V3(0.22, 1.0, 0.18), V3(0.18, 1.2, 0.22)],
-    [V3(-0.13, 0.82, 0), V3(-0.22, 1.0, 0.18), V3(-0.18, 1.2, 0.22)],
-  ],
+{ // coat tails (follow-through) + coat buttons
+  const H = oldman.H, coatMat = oldman.torsoG.children[0].material;
+  oldman.tails = [];
+  for (const sx of [-1, 1]) {
+    const tail = box(0.09 * H, 0.17 * H, 0.02 * H, coatMat, sx * 0.07 * H, -0.10 * H, -0.125 * H, oldman.torsoG);
+    oldman.tails.push(tail);
+  }
+  for (let bi = 0; bi < 3; bi++) ball(0.013 * H, darkMat, 0, (0.20 - bi * 0.07) * H, 0.125 * H, oldman.torsoG);
+}
+oldman.g.position.set(-2.05, h(7.95), 7.95); oldman.g.rotation.y = 0.78; scene.add(oldman.g);
+oldman.cane = dynLimb(0.018, darkMat, oldman.g);
+oldman.crowd = {
+  flinch: 306, stepStart: 312,
+  baseAnkles: {1: V3(0.12, 0.081, 0.22), '-1': V3(-0.12, 0.081, -0.16)},
+  baseHands: {1: null,   // cane hand — computed from the cane in poseCrowd
+              '-1': {t: V3(-0.24, 1.70, 0.28), curls: [0.3, 0.3, 0.3, 0.3], D: V3(-0.2, 0.9, 0.4).normalize()}},
+  baseStoop: 0.17, baseHeadYaw: 0.15, baseHeadPitch: -0.10, blinkOff: 47,
+  canePlant0: V3(0.44, 0.02, 0.42), caneTop0: V3(0.36, 0.80, 0.30),
+};
+const kid = buildRig({
+  H: 1.05, skin: skinMat,
+  topMat: new THREE.MeshStandardMaterial({color: 0xe89b1c, roughness: 0.75, envMapIntensity: 0.45}),
+  bottomMat: new THREE.MeshStandardMaterial({color: 0x1f5f66, roughness: 0.8, envMapIntensity: 0.4}),
+  thighMat: new THREE.MeshStandardMaterial({color: 0x1f5f66, roughness: 0.8, envMapIntensity: 0.4}), shinMat: skinMat,
+  faceOpts: {mouthO: true, capColor: 0x2456a8},
+  armBend: {1: V3(0.5, -0.4, 0.5), '-1': V3(-0.5, -0.4, 0.5)},
 });
+kid.g.position.set(-2.95, h(6.7), 6.7); kid.g.rotation.y = 0.5; scene.add(kid.g);
+kid.crowd = {
+  flinch: 289, stepStart: 295,
+  baseAnkles: {1: V3(0.08, 0.053, 0.16), '-1': V3(-0.08, 0.053, -0.12)},
+  baseHands: {1: {t: V3(0.16, 1.02, 0.18), curls: [0.35, 0.35, 0.35, 0.35], D: V3(0.2, 1, 0.3).normalize()},
+              '-1': {t: V3(-0.16, 1.02, 0.18), curls: [0.35, 0.35, 0.35, 0.35], D: V3(-0.2, 1, 0.3).normalize()}},
+  baseStoop: 0.0, baseHeadYaw: 0, baseHeadPitch: -0.15, blinkOff: 5,
+};
 
+/* ================================================================
+   TRAM INTERIOR (film V2, L3–L4 terror beat): cabin fit-out +
+   5 passengers on the same rig system, seated, gripping poles /
+   straps / seat backs. The tram's solid cabin mass + lower body
+   are hidden only while the interior camera is inside (f 190–250).
+   ================================================================ */
+const INT = {passengers: [], straps: []};
+{
+  tram.traverse(m => {
+    if (m.isMesh && m.geometry && m.geometry.parameters) {
+      const p = m.geometry.parameters;
+      if (p.width === 2.3 && p.height === 0.78 && p.depth === 10.5) tram.userData.cabinMass = m;
+      if (p.width === 2.5 && p.height === 1.2 && p.depth === 11) tram.userData.bodyMass = m;
+    }
+  });
+  const g = new THREE.Group(); tram.add(g); INT.g = g;
+  const floorMat = new THREE.MeshStandardMaterial({color: 0x3d2c1c, roughness: 0.9});
+  const wallMat = new THREE.MeshStandardMaterial({color: 0x6e1420, roughness: 0.7, envMapIntensity: 0.5});
+  const ceilMat = new THREE.MeshStandardMaterial({color: 0xd9cbaa, roughness: 0.85});
+  box(2.35, 0.05, 10.7, floorMat, 0, 1.02, 0, g).castShadow = false;                       // cabin floor
+  for (const sx of [-1, 1]) {
+    box(0.05, 1.15, 10.6, wallMat, sx * 1.19, 1.55, 0, g).castShadow = false;              // wall below the window band
+    box(0.05, 0.24, 10.6, wallMat, sx * 1.19, 2.95, 0, g).castShadow = false;              // wall above the band
+  }
+  box(2.35, 0.05, 10.7, ceilMat, 0, 3.06, 0, g).castShadow = false;                       // ceiling
+  const benchMat = new THREE.MeshStandardMaterial({color: 0x74342a, roughness: 0.9});
+  for (const [bx, bz] of [[-0.80, -2.9], [-0.80, 1.15], [-0.80, 0.55], [0.80, -1.0], [0.80, 2.8]])
+    box(0.55, 0.10, 0.52, benchMat, bx, 1.30, bz, g).castShadow = false;                  // bench under each passenger
+  for (const [px, pz] of [[-0.30, -2.9], [0.30, 2.8]]) { const pole = cyl(0.021, 0.021, 2.04, brassMat, px, 2.04, pz, g, 10); pole.castShadow = false; }
+  for (let i = 0; i < 4; i++) {                                                            // hanging straps
+    const pivot = new THREE.Group(); pivot.position.set(i % 2 ? 0.42 : -0.42, 3.04, -2.8 + i * 1.6); g.add(pivot);
+    box(0.05, 0.55, 0.015, new THREE.MeshStandardMaterial({color: 0x5a4028, roughness: 0.85}), 0, -0.28, 0, pivot).castShadow = false;
+    const loop = new THREE.Mesh(new THREE.TorusGeometry(0.09, 0.018, 8, 16), brassMat);
+    loop.position.set(0, -0.64, 0); pivot.add(loop);
+    INT.straps.push({pivot, x: pivot.position.x, z: pivot.position.z});
+  }
+  const rack = box(0.5, 0.04, 3.0, frameMetalMat, -0.82, 2.66, 0.3, g); rack.castShadow = false;   // luggage rack
+  INT.bag = box(0.34, 0.22, 0.5, new THREE.MeshStandardMaterial({color: 0x7a4a22, roughness: 0.8}), -0.82, 2.80, -0.6, g);
+  INT.bagBase = INT.bag.position.clone();
+  const toLocal = (rigPos, rotY, pt) => {
+    const dx = pt.x - rigPos.x, dy = pt.y - rigPos.y, dz = pt.z - rigPos.z;
+    const c = Math.cos(rotY), s = Math.sin(rotY);
+    return V3(dx * c - dz * s, dy, dx * s + dz * c);
+  };
+  const pdefs = [
+    {H: 1.52, x: -0.80, z: -2.9, rotY: Math.PI / 2, skin: skinMat, top: dressMat, faceOpts: {mouthO: true, hairMat}, grip: 'pole', gripPt: V3(-0.30, 1.95, -2.9), gripSgn: 1},
+    {H: 1.55, x: 0.80, z: -1.0, rotY: -Math.PI / 2, skin: skinMat2, top: new THREE.MeshStandardMaterial({color: 0x2f5d50, roughness: 0.8}), faceOpts: {mouthO: true}, grip: 'strap', strapIdx: 1, gripSgn: -1},
+    {H: 1.48, x: -0.80, z: 1.15, rotY: Math.PI / 2, skin: skinMat, top: new THREE.MeshStandardMaterial({color: 0x74552a, roughness: 0.85}), faceOpts: {mouthO: true, hairMat: new THREE.MeshStandardMaterial({color: 0xb9b2a4, roughness: 0.85})}, grip: 'brace', gripSgn: 1},
+    {H: 1.56, x: 0.80, z: 2.8, rotY: -Math.PI / 2, skin: skinMat2, top: new THREE.MeshStandardMaterial({color: 0x33549e, roughness: 0.8}), faceOpts: {mouthO: true, capColor: 0x8a2f23}, grip: 'pole', gripPt: V3(0.30, 1.95, 2.8), gripSgn: 1},
+    {H: 1.02, x: -0.80, z: 0.55, rotY: Math.PI / 2, skin: skinMat, top: new THREE.MeshStandardMaterial({color: 0xe89b1c, roughness: 0.75}), faceOpts: {mouthO: true, capColor: 0xb3242c}, grip: 'arm', gripPt: V3(-0.74, 1.72, 1.02), gripSgn: -1},
+  ];
+  pdefs.forEach((pd, i) => {
+    const R = buildRig({
+      H: pd.H, hipY: 0.40, skin: pd.skin, topMat: pd.top, bottomMat: new THREE.MeshStandardMaterial({color: 0x3c3430, roughness: 0.85}),
+      armMat: pd.top, foreMat: pd.skin, shinMat: pd.skin, faceOpts: pd.faceOpts, noShadow: true,
+      armBend: {1: V3(0.4, -1, 0.35), '-1': V3(-0.4, -1, 0.35)},
+    });
+    R.g.position.set(pd.x, 1.02, pd.z); R.g.rotation.y = pd.rotY; g.add(R.g);
+    const rec = {R, def: pd, blinkOff: 13 + i * 31, ankles: {1: V3(0.09, 0.06, 0.34), '-1': V3(-0.09, 0.06, 0.30)}};
+    if (pd.grip === 'pole' || pd.grip === 'arm') {
+      rec.gripLocal = toLocal(R.g.position, pd.rotY, pd.gripPt);
+      rec.gripAxis = V3(0, 1, 0);   // pole is vertical in tram space; arm grip approximates vertical too
+    }
+    INT.passengers.push(rec);
+  });
+}
 /* ================================================================
    FILM POSE ENGINE — everything below is a pure function of the
    frame number f (30 fps, 1710 frames for the 57.0s stem). No rAF,
@@ -1009,34 +1299,10 @@ const barCentre = th => V3(PIVOT.x + LEVER_LEN * Math.cos(th), PIVOT.y + LEVER_L
    palm is centred on the bar axis and the finger tori wrap it — so
    during the pull the hands ride the handle through its arc because
    the geometry is recomputed from the moving handle every frame. */
-function poseHero(theta, lean, hands, grips, pullP) {
-  const barC = barCentre(theta);
-  setLimb(heroDyn.leverArm, PIVOT, barC);
-  heroDyn.bar.position.copy(barC);
-  heroDyn.knobs[0].position.set(barC.x, barC.y, barC.z - 0.29);
-  heroDyn.knobs[1].position.set(barC.x, barC.y, barC.z + 0.29);
-  heroTorso.rotation.z = lean;
-  const sl = Math.sin(lean), cl = Math.cos(lean);
-  for (const sgn of [1, -1]) {
-    const A = heroDyn.arms[sgn], hand = hands[sgn], g = grips[sgn];
-    const shoulder = V3(-0.52 * sl, 0.98 + 0.52 * cl, sgn * 0.235);          // torso-local (0,0.52,±0.235) leaned
-    const gripOff = V3(lerp(-0.05, -0.03, pullP), lerp(-0.30, -0.17, pullP), sgn * lerp(0.13, 0.11, pullP));
-    const hangOff = V3(0.03, -0.04, sgn * 0.15);
-    const off = hangOff.lerp(gripOff, g);
-    const elbow = shoulder.clone().add(hand).multiplyScalar(0.5).add(off);
-    setLimb(A.upper, shoulder, elbow);
-    A.elbow.position.copy(elbow);
-    setLimb(A.fore, elbow, hand);
-    A.palm.position.copy(hand);
-    const fz = [-0.048, 0, 0.048];
-    A.fingers.forEach((fm, i) => fm.position.set(hand.x, hand.y, hand.z + fz[i]));
-    setLimb(A.thumb, V3(hand.x + 0.045, hand.y - 0.03, hand.z - sgn * 0.055), V3(hand.x - 0.01, hand.y - 0.062, hand.z - sgn * 0.012));
-  }
-}
-
 /* tram path: z keys on line boundaries (linear), x/heading follow the
    diverging centreline xc(z) = 2.6*((z-8)/15)^2 once the points are
-   crossed; shake grows with speed, body roll through the curve. */
+   crossed; shake grows with speed, body roll through the curve.
+   (UNCHANGED from v1 — including the lateral tail-shift clearance fix.) */
 const PATH = [[0, -38], [9.5, -24], [12.6, -19.5], [20.5, -10], [26.7, -3.4], [29.9, 0.6], [32.4, 3.0], [33.6, 4.7], [35.8, 7.0], [37.2, 9.54], [40.2, 12.6], [41.2, 13.2], [57, 13.2]];
 function pathZ(t) {
   if (t <= PATH[0][0]) return PATH[0][1];
@@ -1067,56 +1333,248 @@ function tramPoseAt(t, f) {
   return {x: xc * k + tailShift, z, rotY: 0.11 + Math.atan(0.02311 * (zc - 8)) * k * 0.9, roll, shakeY: Math.sin(f * 1.93) * shakeAmp};
 }
 
+/* poseHero(theta, lean, S): lever + hero rig from the frame state S
+   (all targets in heroG space; converted to body space here).
+   THE GRIP, per frame: hand targets are points ON the bar (bar
+   centre ± 0.15 along Z); the palm sits offset along GRIP_T and the
+   fingers wrap the bar cylinder — during the pull the hands ride
+   the handle because everything is recomputed from θ(f). */
+function poseHero(theta, lean, S) {
+  const barC = barCentre(theta);
+  setLimb(heroDyn.leverArm, PIVOT, barC);
+  heroDyn.bar.position.copy(barC);
+  heroDyn.knobs[0].position.set(barC.x, barC.y, barC.z - 0.29);
+  heroDyn.knobs[1].position.set(barC.x, barC.y, barC.z + 0.29);
+  const bo = S.bodyOff || 0;
+  heroBodyG.position.x = bo;
+  const hands = {}, ankles = {};
+  for (const sgn of [1, -1]) {
+    const hs = S.hands[sgn];
+    hands[sgn] = {t: hs.t.clone().add(V3(-bo, 0, 0)), C: (hs.C || hs.t).clone().add(V3(-bo, 0, 0)),
+      A: hs.A || V3(0, 0, 1), T: hs.T || GRIP_T, R: hs.R !== undefined ? hs.R : 0.037,
+      curls: hs.curls, D: hs.D || V3(0.3, -1, 0), thumb: hs.thumb !== undefined ? hs.thumb : -sgn};
+    ankles[sgn] = S.ankles[sgn].clone().add(V3(-bo, 0, 0));
+  }
+  poseRig(heroRig, {lean, leanAxis: 'z', hip: V3(0, heroRig.hipY - (S.hipDip || 0) + (S.bob || 0), 0),
+    headYaw: S.headYaw || 0, headPitch: S.headPitch || 0, face: S.face, hands, ankles, toe: S.toe});
+}
+
+function heroFace(f, pullP) {
+  const blink = blinkAt(f, 7);
+  if (f < 382) return {brow: 'down', browAmt: 0.6, mouth: 'line', gaze: [0.55, 0.05], blink};
+  if (f < 470) return {brow: 'up', browAmt: sstep(384, 398, f), mouth: 'open', gaze: [0.7, 0], blink};       // the snap: eyes wide on the tram
+  if (f < 808) return {brow: 'angry', mouth: 'grim', gaze: [0.55, -0.1], blink};                            // decision / brace
+  if (f < 901) return {brow: 'angry', mouth: 'grim', squint: 0.55 * pullP, gaze: [0.3, -0.2], blink: 0};    // THE PULL
+  if (f < 1241) return {brow: 'angry', browAmt: 0.7, mouth: 'grim', gaze: [0.6, 0], blink};                  // watching it stop
+  if (f < 1300) return {brow: 'up', mouth: 'open', gaze: [0.2, 0.1], blink};                                 // relief gasp
+  if (f < 1511) return {brow: 'soft', mouth: 'smile', gaze: [0.1, 0], blink};                                // calm two-shot
+  return {brow: 'one', mouth: 'line', gaze: [0.15, 0], blink};                                              // L16: the strange part
+}
+
 function poseHeroFilm(f) {
+  /* steps to the stand (L5): feet planted in GROUP space, the body
+     advances only while a foot swings — no sliding. */
+  const uP = sstep(398, 430, f), uM = sstep(436, 468, f);
+  const bodyOff = -0.30 + 0.30 * (uP + uM) / 2;
+  const ankles = {
+    1: V3(lerp(-0.16, 0.24, uP), 0.096 + Math.sin(Math.PI * uP) * 0.10 * (uP > 0 && uP < 1 ? 1 : 0), lerp(0.14, 0.17, uP)),
+    '-1': V3(lerp(-0.44, -0.22, uM), 0.096 + Math.sin(Math.PI * uM) * 0.10 * (uM > 0 && uM < 1 ? 1 : 0), lerp(-0.14, -0.18, uM)),
+  };
+  const toe = {1: Math.sin(Math.PI * uP) * 0.5, '-1': Math.sin(Math.PI * uM) * 0.5};
   const reach = sstep(470, 590, f);                                  // L5–L6: hands come up onto the bar
   let lean = lerp(0.05, 0.16, reach);
   lean = lerp(lean, 0.21, sstep(620, 700, f));                       // L7: brace
   const pullP = sstep(815, 851, f);                                  // L9: THE PULL (~1.2s sweep)
-  const theta = lerp(THETA_REST, THETA_PULLED, pullP);
+  lean = lerp(lean, 0.14, sstep(798, 815, f) * (1 - pullP));        // anticipation dip (leans in, crouches)
   lean = lerp(lean, 0.30, pullP);                                    // heaves back with the pull
   lean = lerp(lean, 0.26, sstep(860, 900, f));                       // settle, still holding
   const letgo = sstep(1245, 1285, f);                                // L13: lets go
   lean = lerp(lean, 0.10, letgo);
   lean = lerp(lean, 0.07, sstep(1511, 1560, f));                     // L16: standing easy
-  const g = reach * (1 - letgo);
+  const theta = lerp(THETA_REST, THETA_PULLED, pullP);
+  const hipDip = keyTrack(f, [[0, 0], [620, 0], [700, 0.03], [798, 0.03], [815, 0.08], [851, 0.11], [900, 0.05], [1100, 0.03], [1241, 0.03], [1290, 0.01], [1710, 0.01]]);
+  const bob = Math.sin(f * 0.105) * 0.005                            // grounded breathing (subtle, no wobble)
+    + Math.sin((f - 900) * 0.30) * 0.016 * sstep(900, 960, f) * (1 - sstep(1180, 1245, f));   // chest heaving after the pull
   const barC = barCentre(theta);
-  const hang = sgn => V3(0.10, 0.72, sgn * 0.30);
-  const hands = {}, grips = {};
+  const letS = {1: 1245, '-1': 1258};                                // let-go: + hand first, fingers staggered
+  const hands = {};
   for (const sgn of [1, -1]) {
-    hands[sgn] = hang(sgn).lerp(V3(barC.x, barC.y, sgn * 0.15), g);
-    grips[sgn] = g;
+    const letU = sstep(letS[sgn], letS[sgn] + (sgn > 0 ? 17 : 27), f);
+    const g = reach * (1 - letU);
+    const gripPt = V3(barC.x, barC.y, sgn * 0.15);
+    const palmGrip = gripPt.clone().addScaledVector(GRIP_T, 0.089);
+    const hang = V3(bodyOff + 0.05, 0.80, sgn * 0.29);
+    hands[sgn] = {t: hang.lerp(palmGrip, g), C: gripPt, A: V3(0, 0, 1), T: GRIP_T, R: 0.037,
+      D: V3(0.3, -1, sgn * 0.05).normalize(), thumb: -sgn,
+      curls: [0, 1, 2, 3].map(i => Math.min(1, Math.max(0,
+        sstep(556 + i * 2.5, 592 + i * 2.5, f) * (1 - sstep(letS[sgn] + i * 3.5, letS[sgn] + 16 + i * 3.5, f)))))};
   }
-  const wipe = sstep(1330, 1365, f) * (1 - sstep(1440, 1475, f));    // L14–L15: brow wipe, sgn +1 hand
+  const wipe = sstep(1330, 1365, f) * (1 - sstep(1440, 1475, f));    // L14–L15: brow wipe with the + forearm
   if (wipe > 0) {
     const cl = Math.cos(lean), sl = Math.sin(lean);
-    const fh = V3(0.16 * cl - 0.82 * sl + 0.03, 0.98 + 0.16 * sl + 0.82 * cl + 0.01, 0.09);   // forehead, lean-corrected
-    if (f > 1365 && f < 1440) fh.x += Math.sin((f - 1365) * 0.35) * 0.025;
-    hands[1] = hang(1).lerp(fh, wipe);
-    grips[1] = g * (1 - wipe);
+    const hc = V3(bodyOff - 0.875 * sl, heroRig.hipY - hipDip + 0.875 * cl, 0);   // head centre (group space)
+    const fh = V3(hc.x + 0.20, hc.y + 0.13, 0.10);
+    if (f > 1365 && f < 1440) fh.z += Math.sin((f - 1365) * 0.35) * 0.03;
+    hands[1].t = V3(bodyOff + 0.05, 0.80, 0.29).lerp(fh, wipe);
+    hands[1].C = hands[1].t; hands[1].curls = [0.15, 0.15, 0.15, 0.15];
   }
-  poseHero(theta, lean, hands, grips, pullP);
+  let headYawOff = keyTrack(f, [[0, 0.45], [470, 0.45], [560, 0.10], [900, 0.10], [960, 0.55], [1240, 0.55], [1300, 0.30], [1505, 0.30], [1560, 0.50], [1710, 0.50]]);
+  if (f >= 384 && f <= 414) headYawOff += 0.13 * Math.sin(Math.PI * sstep(384, 414, f));   // head SNAP at L5 with overshoot
+  const headPitch = keyTrack(f, [[0, 0], [800, 0], [851, 0.12], [901, 0.05], [1241, 0.02], [1300, -0.04], [1710, -0.02]]);
+  poseHero(theta, lean, {bodyOff, hipDip, bob, hands, ankles, toe,
+    headYaw: HEAD_Y + headYawOff, headPitch, face: heroFace(f, pullP)});
+  const capG = heroHead.userData.capG;                               // cap slip: lags the pull, settles after
+  if (capG) {
+    const slip = 0.16 * sstep(830, 880, f) * (1 - 0.45 * sstep(1300, 1420, f))
+      + (pullP - sstep(815, 851, Math.max(0, f - 4))) * 1.6
+      + (f > 880 ? Math.sin((f - 880) * 0.30) * 0.03 * Math.exp(-(f - 880) / 45) : 0);
+    capG.rotation.x = slip; capG.position.z = slip * 0.3;
+  }
   const sh = sstep(810, 822, f) * (1 - sstep(1225, 1245, f)) * (f < 895 ? 1 : 0.35);   // stand shudder under the load
   heroG.position.set(HERO_BASE.x + Math.sin(f * 12.9) * 0.005 * sh, HERO_BASE.y, HERO_BASE.z + Math.sin(f * 15.7) * 0.004 * sh);
-  heroHead.rotation.y = HEAD_Y + keyTrack(f, [[0, 0.45], [470, 0.45], [560, 0.10], [900, 0.10], [960, 0.55], [1240, 0.55], [1300, 0.30], [1505, 0.30], [1560, 0.50], [1710, 0.50]]);
 }
 
+/* ---- crowd: staggered flinch + real step-backs, heads tracking the
+   tram, signature grips (woman→kid's shoulder, kid→woman's dress,
+   old man's cane with a lagging re-plant), then relief. ---- */
+function stepAnkle(rest, dz, f, w0, w1) {
+  const u = sstep(w0, w1, f);
+  const p = rest.clone(); p.z += dz * u;
+  if (u > 0 && u < 1) p.y += Math.sin(Math.PI * u) * 0.085;
+  return {p, u};
+}
+function trackHead(R, f, rel, heroBlend) {
+  const tp = tramPoseAt(f / 30, f);
+  const tw = V3(tp.x, h(tp.z) + 1.7, tp.z);
+  const heroW = V3(HERO_BASE.x, HERO_BASE.y + 1.5, HERO_BASE.z);
+  const tgt = tw.lerp(heroW, rel * (heroBlend !== undefined ? heroBlend : 0.85));
+  const fw = tgt.clone().sub(R.g.position);
+  let ly = Math.atan2(fw.x, fw.z) - R.g.rotation.y;
+  while (ly > Math.PI) ly -= 2 * Math.PI; while (ly < -Math.PI) ly += 2 * Math.PI;
+  const headY = R.g.position.y + R.hipY + R.torsoLen + 0.2;
+  const pitch = -Math.atan2(tgt.y - headY, Math.hypot(fw.x, fw.z));
+  return {yaw: Math.max(-0.75, Math.min(0.75, ly)), pitch: Math.max(-0.42, Math.min(0.35, pitch))};
+}
+function crowdPose(R, f, handsFn, faceFn) {
+  const C = R.crowd;
+  const pitchAt = ff => C.baseStoop
+    + 0.10 * sstep(C.stepStart, C.stepStart + 40, ff) * (1 - 0.55 * sstep(1245, 1340, ff))
+    + Math.sin(Math.PI * sstep(C.flinch, C.flinch + 11, ff)) * (1 - sstep(C.flinch + 11, C.flinch + 26, ff)) * 0.14
+    - 0.02 * sstep(1245, 1340, ff) + Math.sin(ff * 0.09 + C.blinkOff) * 0.006;
+  const rel = sstep(1245, 1340, f);
+  const a1 = stepAnkle(C.baseAnkles[1], -0.30 * (1 - 0.35 * rel), f, C.stepStart, C.stepStart + 24);
+  const a2 = stepAnkle(C.baseAnkles[-1], -0.30 * (1 - 0.35 * rel), f, C.stepStart + 14, C.stepStart + 38);
+  const ankles = {1: a1.p, '-1': a2.p};
+  const prog = (a1.u + a2.u) / 2 * (1 - 0.35 * rel);
+  const hip = V3(0, R.hipY - 0.02 * prog - 0.03 * rel, -0.15 * prog);
+  const tr = trackHead(R, f, rel);
+  const hands = handsFn(f, {rel, prog, ankles});
+  poseRig(R, {lean: pitchAt(f), leanAxis: 'x', hip,
+    headYaw: lerp(C.baseHeadYaw, tr.yaw, 0.85), headPitch: lerp(C.baseHeadPitch, tr.pitch, 0.8),
+    face: faceFn(f, rel), hands, ankles,
+    toe: {1: Math.sin(Math.PI * a1.u) * 0.45, '-1': Math.sin(Math.PI * a2.u) * 0.45}});
+  if (R.hem) R.hem.rotation.x = Math.max(-0.3, Math.min(0.3, (pitchAt(f) - pitchAt(f - 4)) * 2.0));        // dress hem follow-through
+  if (R.tails) for (const t of R.tails) t.rotation.x = Math.max(-0.35, Math.min(0.35, (pitchAt(f) - pitchAt(f - 4)) * 2.4));   // coat tails lag
+  return {rel, prog};
+}
+function openHand(t, curl, D) { return {t, C: t, A: V3(1, 0, 0), T: V3(0, 0, 1), R: 0.03, curls: [curl, curl, curl, curl], D}; }
 function poseCrowd(f) {
-  const rec = sstep(289, 335, f);                                    // L4: the freeze / step back
-  const rel = sstep(1245, 1340, f);                                  // L13: relief
-  const recEff = rec * (1 - 0.55 * rel);
-  [[woman, 0], [oldman, 1], [kid, 2]].forEach(([fig, i]) => {
-    const b = fig.userData.basePos;
-    const px = b.x - 0.38 * recEff, pz = b.z - 0.10 * recEff;
-    fig.position.set(px, h(pz), pz);
-    fig.userData.torsoG.rotation.x = fig.userData.baseStoop - 0.10 * rec + (fig === oldman ? 0.18 : 0.12) * rel;
-    fig.userData.headG.rotation.x = fig.userData.baseHeadPitch - 0.16 * rec + 0.14 * rel;
-    fig.rotation.z = (f > 382 && f < 1241) ? Math.sin(f * 1.7 + i * 2.1) * 0.004 : 0;
-  });
-  const clutch = sstep(300, 365, f) * (1 - 0.4 * rel);               // kid clutches the woman (L4)
-  if (clutch > 0) {
-    const target = V3(woman.position.x + 0.55, 0, woman.position.z + 0.35);
-    target.y = h(target.z);
-    kid.position.lerp(target, clutch * 0.55);
+  const fearFace = (R, mouth) => f2 => f2 < 1241
+    ? {brow: 'up', mouth, gaze: [0.1, 0.12], blink: blinkAt(f2, R.crowd.blinkOff)}
+    : {brow: 'soft', mouth: 'smile', gaze: [0, 0], blink: blinkAt(f2, R.crowd.blinkOff)};
+  crowdPose(woman, f, (ff, ctx) => {
+    const gripU = sstep(330, 365, ff) * (1 - sstep(1245, 1290, ff));       // her − hand flies to the kid's shoulder
+    const kidRec = sstep(295, 340, ff);
+    const C = V3(-0.06 - 0.07 * kidRec, 0.84, -0.72 - 0.13 * kidRec);      // kid's shoulder, in her space (kid steps back too)
+    const T = V3(0, 0.35, -0.94).normalize();
+    const gripPalm = C.clone().addScaledVector(T, 0.093);
+    const chestM = V3(-0.10, 1.13, 0.20), chestP = V3(0.10, 1.13, 0.20);
+    const hands = {};
+    hands[-1] = gripU > 0
+      ? {t: woman.crowd.baseHands[-1].t.clone().lerp(gripPalm, gripU).lerp(chestM, ctx.rel * (1 - gripU)), C, A: V3(1, 0, 0), T, R: 0.05,
+         curls: [0.25, 0.25, 0.25, 0.25].map(c => lerp(c, 0.9, gripU)), D: V3(-0.1, -0.3, 1).normalize(), thumb: 1}
+      : openHand(woman.crowd.baseHands[-1].t.clone().lerp(chestM, ctx.rel), lerp(0.25, 0.5, ctx.rel), V3(-0.1, -0.3, 1).normalize());
+    hands[1] = openHand(woman.crowd.baseHands[1].t.clone().lerp(chestP, ctx.rel), lerp(0.25, 0.5, ctx.rel), V3(0.1, -0.3, 1).normalize());
+    if (gripU <= 0) hands[-1] = openHand(woman.crowd.baseHands[-1].t.clone().lerp(chestM, ctx.rel), lerp(0.25, 0.5, ctx.rel), V3(-0.1, -0.3, 1).normalize());
+    return hands;
+  }, (ff) => fearFace(woman, 'o')(ff));
+  crowdPose(oldman, f, (ff, ctx) => {
+    const C0 = oldman.crowd;
+    const plantU = sstep(318, 342, ff);                                    // cane re-plants ~6 frames after his step starts (lag)
+    const plant = C0.canePlant0.clone(); plant.z -= 0.26 * plantU;
+    if (plantU > 0 && plantU < 1) plant.y += Math.sin(Math.PI * plantU) * 0.07;
+    const top = C0.caneTop0.clone(); top.z -= 0.15 * ctx.prog;
+    const caneC = plant.clone().lerp(top, 0.88);
+    const caneA = top.clone().sub(plant).normalize();
+    const caneT = V3(0.45, 0.25, 0.4).normalize();
+    setLimb(oldman.cane, plant, top.clone().addScaledVector(caneA, 0.05));
+    const upT = C0.baseHands[-1].t.clone(); upT.y += Math.sin(Math.PI * sstep(C0.flinch, C0.flinch + 11, ff)) * 0.06;
+    return {
+      1: {t: caneC.clone().addScaledVector(caneT, 0.077), C: caneC, A: caneA, T: caneT, R: 0.034, curls: [0.95, 0.95, 0.95, 0.95], D: V3(0.3, -1, 0.2).normalize(), thumb: -1},
+      '-1': openHand(upT.lerp(V3(-0.12, 1.16, 0.18), ctx.rel), lerp(0.3, 0.5, ctx.rel), V3(-0.2, 0.9, 0.4).normalize()),
+    };
+  }, (ff) => fearFace(oldman, 'o')(ff));
+  crowdPose(kid, f, (ff, ctx) => {
+    const clutchU = sstep(340, 375, ff) * (1 - sstep(1300, 1360, ff));     // both hands clutch the woman's dress
+    const downU = sstep(1300, 1360, ff);
+    const mk = sgn => {
+      const C = sgn > 0 ? V3(0.20, 0.60, 0.53) : V3(0.05, 0.66, 0.56);     // two grab points on her dress (kid space)
+      const T = V3(0, 0.15, -1).normalize();
+      const palm = C.clone().addScaledVector(T, 0.069);
+      const base = kid.crowd.baseHands[sgn];
+      const t = base.t.clone().lerp(palm, clutchU).lerp(V3(sgn * 0.15, 0.52, 0.06), downU);
+      return {t, C, A: V3(1, 0, 0), T, R: 0.04, curls: base.curls.map(c => lerp(c, 0.92, clutchU)), D: base.D, thumb: -sgn};
+    };
+    const hands = {1: mk(1), '-1': mk(-1)};
+    const s1 = sstep(345, 370, ff), s2 = sstep(358, 383, ff);              // two small steps toward her as he clutches
+    ctx.ankles[1].z += 0.14 * s1; ctx.ankles[-1].z += 0.14 * s2;
+    if (s1 > 0 && s1 < 1) ctx.ankles[1].y += Math.sin(Math.PI * s1) * 0.06;
+    if (s2 > 0 && s2 < 1) ctx.ankles[-1].y += Math.sin(Math.PI * s2) * 0.06;
+    return hands;
+  }, (ff) => ff < 1300 ? {brow: 'up', mouth: 'shout', gaze: [0.1, 0.12], blink: blinkAt(ff, 5)}
+                       : {brow: 'soft', mouth: 'smile', gaze: [0.2, 0], blink: blinkAt(ff, 5)});
+}
+
+/* ---- tram passengers: bodies sway with the tram's speed/roll,
+   gripping hands stay ON their pole / strap / seat / arm because
+   the targets are fixed in tram space and the arm solver follows
+   the swaying shoulder. ---- */
+function toLocal2(R, pt) {
+  const dx = pt.x - R.g.position.x, dy = pt.y - R.g.position.y, dz = pt.z - R.g.position.z;
+  const c = Math.cos(R.g.rotation.y), s = Math.sin(R.g.rotation.y);
+  return V3(dx * c - dz * s, dy, dx * s + dz * c);
+}
+function posePassengers(f, spd) {
+  for (const s of INT.straps) s.pivot.rotation.x = Math.sin(f * 0.77 + s.z * 1.3) * 0.10 * spd + Math.sin(f * 0.31 + s.z) * 0.03
+    + 0.22 * sstep(1079, 1180, f) * (1 - sstep(1241, 1330, f));            // straps swing with speed, lurch at the stop
+  INT.bag.position.z = INT.bagBase.z + 1.55 * sstep(205, 240, f);         // the bag slides along the rack…
+  INT.bag.rotation.x = -0.5 * sstep(238, 248, f);                         // …and tips at the edge
+  for (const rec of INT.passengers) {
+    const R = rec.R, pd = rec.def, handS = pd.H * 0.52;
+    const sway = Math.sin(f * 1.93 + rec.blinkOff) * 0.05 * spd + Math.sin(f * 0.9 + rec.blinkOff * 2) * 0.012;
+    const hands = {};
+    const other = -pd.gripSgn;
+    hands[other] = {t: V3(other * 0.16, 0.44, 0.28), C: V3(other * 0.16, 0.44, 0.28), A: V3(1, 0, 0), T: V3(0, 0, 1), R: 0.03,
+      curls: [0.45, 0.45, 0.45, 0.45], D: V3(0, -1, 0.4).normalize(), thumb: -other};
+    if (pd.grip === 'strap') {
+      const st = INT.straps[pd.strapIdx], rx = st.pivot.rotation.x;
+      const handleT = st.pivot.position.clone(); handleT.y -= 0.64 * Math.cos(rx); handleT.z -= 0.64 * Math.sin(rx);
+      const C = toLocal2(R, handleT);
+      const T = V3(C.x * 0.4, 0.3, C.z - 0.3).normalize();
+      hands[pd.gripSgn] = {t: C.clone().addScaledVector(T, 0.03 + 0.052 * handS), C, A: V3(0, 1, 0), T, R: 0.03, curls: [0.95, 0.95, 0.95, 0.95], D: V3(0, 1, 0.2).normalize(), thumb: 1};
+    } else if (pd.grip === 'brace') {
+      for (const sgn of [1, -1]) hands[sgn] = {t: V3(sgn * 0.13, 0.55, 0.45), C: V3(sgn * 0.13, 0.55, 0.45), A: V3(1, 0, 0), T: V3(0, 0.4, -1).normalize(), R: 0.035,
+        curls: [0.4, 0.4, 0.4, 0.4], D: V3(0, -0.3, 1).normalize(), thumb: -sgn};
+    } else {   // pole / arm grip: target fixed in tram space, converted once at build
+      const C = rec.gripLocal;
+      const T = V3(C.x * 0.5, 0.3, C.z - 0.35).normalize();
+      hands[pd.gripSgn] = {t: C.clone().addScaledVector(T, (pd.grip === 'pole' ? 0.035 : 0.045) + 0.052 * handS), C, A: V3(0, 1, 0), T,
+        R: pd.grip === 'pole' ? 0.035 : 0.045, curls: [0.95, 0.95, 0.95, 0.95], D: V3(0, -1, 0.3).normalize(), thumb: 1};
+    }
+    poseRig(R, {lean: sway, leanAxis: 'x', hip: V3(0, 0.40, 0),
+      headYaw: Math.sin(f * 0.5 + rec.blinkOff) * 0.06 * spd, headPitch: -0.08 + Math.sin(f * 2.27 + rec.blinkOff) * 0.02 * spd,
+      face: {brow: 'up', browAmt: 0.85, mouth: pd.H < 1.2 ? 'shout' : 'o', gaze: [0, 0.05], blink: blinkAt(f, rec.blinkOff)},
+      hands, ankles: rec.ankles, toe: {1: 0, '-1': 0}});
   }
 }
 
@@ -1159,41 +1617,100 @@ function poseSparks(f) {
   spkGeo.attributes.position.needsUpdate = true;
 }
 
-/* film cameras: cuts ONLY on line boundaries; never frozen inside a
-   segment (slow drifts / tracking throughout); the only hold is the
-   final ~1.5s of L16, for the end frame. */
+/* film cameras V2 — ACTION LEVEL. Instant hook (drone dive),
+   hard drone-to-character cut, brake-rigging insert, tram interior,
+   track-level speed shot, crowd close, whip-pan to the hero, an
+   EYE TRANSITION into the points at L6, curve/derail geometry
+   framings, grip close, blade close-up, side tracking, the smash
+   (crates framed BEFORE impact). Mid-line cuts exist ONLY where
+   Abid's signature beats demand them (drone cut, interior, eye);
+   every other cut is on a line boundary. The L13–L16 calm/ending
+   segments below are the repaired v1 segments, unchanged. */
+const pupilDisc = new THREE.Mesh(new THREE.CircleGeometry(1, 24), new THREE.MeshBasicMaterial({color: 0x000000, depthTest: false, depthWrite: false}));
+pupilDisc.position.set(0, 0, -0.55); pupilDisc.renderOrder = 999; pupilDisc.scale.setScalar(0.0001);
+camera.add(pupilDisc); scene.add(camera);
 function filmCamera(f) {
-  let pos, look, fov = 55;
+  let pos, look, fov = 55, roll = 0;
   const L = (a, b, u) => a.clone().lerp(b, u);
-  if (f < 289) {                        // L1–L3: low tracking at the crossing, tram diving in
-    const u = sstep(0, 288, f), tp = tramPoseAt(f / 30, f);
-    pos = L(V3(3.6, h(14) + 1.15, 14.2), V3(2.7, h(12.6) + 1.05, 12.8), u);
-    look = V3(tp.x, h(tp.z) + 1.9, tp.z + 2.5); fov = 58;
-  } else if (f < 382) {                 // L4: the crowd freezes
+  const tp = tramPoseAt(f / 30, f);
+  pupilDisc.scale.setScalar(0.0001);
+  if (f < 70) {                         // L1a: DRONE — high above, diving with the tram down the hill
+    const u = sstep(0, 70, f);
+    pos = V3(tp.x + 6.5, h(tp.z) + lerp(13.5, 8.5, u), tp.z - lerp(16, 11, u));
+    look = V3(tp.x, h(tp.z) + 1.8, tp.z + 1.5); fov = 55;
+  } else if (f < 121) {                 // L1b: HARD CUT to the hero, far below at the stand — tram still small up-slope behind him
+    const u = sstep(70, 120, f);
+    pos = L(V3(1.8, h(13.2) + 1.25, 13.4), V3(1.55, h(13.0) + 1.2, 13.1), u);
+    look = L(V3(-1.7, h(9.7) + 1.45, 9.6), V3(-1.75, h(9.7) + 1.42, 9.65), u); fov = 58;
+  } else if (f < 196) {                 // L2: brake-rigging INSERT — tracking the front bogie as the snapped rod swings loose (drop at f150)
+    pos = V3(2.7, h(tp.z + 7) + 0.55, tp.z + 7.5);
+    look = V3(tp.x + 0.35, h(tp.z + 3.1) + 0.62, tp.z + 3.1); fov = 50;
+  } else if (f < 246) {                 // L3a: INTERIOR — inside the tram with the passengers (camera rides the body)
+    scene.updateMatrixWorld(true);
+    const spdE = Math.min(1, Math.max(0, (pathZ(f / 30 + 0.2) - pathZ(Math.max(0, f / 30 - 0.2))) / 0.4 / 7));
+    pos = tram.localToWorld(V3(0.1, 2.42, -4.1));
+    look = tram.localToWorld(V3(-0.15, 1.95, 2.5));
+    camera.position.copy(pos); camera.fov = 62; camera.updateProjectionMatrix();
+    camera.lookAt(look);
+    camera.rotateZ(tp.roll * 0.8 + Math.sin(f * 2.2) * 0.012 * spdE);
+    return;
+  } else if (f < 289) {                 // L3b: track-level SPEED shot — the tram screams down at the camera, streaks on
+    pos = V3(1.85, h(-16.5) + 0.38, -16.5);
+    look = V3(tp.x, h(tp.z + 5) + 1.3, tp.z + 5); fov = 55;
+  } else if (f < 382) {                 // L4: the crowd freezes (close, slow push)
     const u = sstep(289, 381, f);
-    pos = L(V3(-0.4, h(10.8) + 1.5, 10.9), V3(-0.7, h(10.6) + 1.45, 10.6), u);
-    look = V3(-2.45, h(7.4) + 1.25, 7.4);
-  } else if (f < 808) {                 // L5–L8: hero at the stand (proof-A framing, slow drift)
-    const u = sstep(382, 807, f);
-    pos = L(V3(0.3, h(12.6) + 1.3, 12.6), V3(-0.1, h(12.3) + 1.26, 12.3), u);
-    look = L(V3(-2.6, 1.4, 3.6), V3(-2.5, 1.35, 3.9), u); fov = 65;
-  } else if (f < 901) {                 // L9: grip close (proof-B framing, slight push)
+    pos = L(V3(-0.4, h(10.8) + 1.5, 10.9), V3(-0.75, h(10.55) + 1.42, 10.55), u);
+    look = V3(-2.45, h(7.4) + 1.25, 7.4); fov = 58;
+  } else if (f < 541) {                 // L5: WHIP-PAN from the crowd to the hero, then his framing (pushing in)
+    const w = sstep(382, 396, f);
+    const heroPos = L(V3(0.3, h(12.6) + 1.3, 12.6), V3(0.05, h(12.45) + 1.28, 12.45), sstep(396, 540, f));
+    const heroLook = L(V3(-2.6, 1.4, 3.6), V3(-2.52, 1.36, 3.85), sstep(396, 540, f));
+    pos = L(V3(-0.75, h(10.55) + 1.42, 10.55), heroPos, w);
+    look = L(V3(-2.45, h(7.4) + 1.25, 7.4), heroLook, w);
+    fov = lerp(58, 65, w) + Math.sin(Math.PI * w) * 4;
+    roll = Math.sin(Math.PI * w) * 0.045;
+  } else if (f < 619) {                 // L6: over-shoulder race framing → EYE TRANSITION → out at the points
+    if (f < 560) {
+      pos = V3(-2.6, h(11.5) + 1.75, 11.6);
+      look = V3(tp.x, h(tp.z) + 1.6, tp.z + 2); fov = 60;
+    } else if (f < 596) {               // push INTO the hero's eye
+      heroHead.getWorldPosition(_eyeW);
+      _eyeF.set(0, 0, 1).applyQuaternion(heroHead.getWorldQuaternion(_eyeQ));
+      const dist = lerp(2.2, 0.06, sstep(575, 596, f));
+      const target = _eyeW.clone().addScaledVector(_eyeF, dist); target.y += 0.02;
+      pos = L(V3(-2.6, h(11.5) + 1.75, 11.6), target, sstep(560, 578, f));
+      look = _eyeW.clone(); fov = lerp(60, 30, sstep(560, 596, f));
+      if (f >= 584) pupilDisc.scale.setScalar(3.2 * sstep(584, 596, f));
+    } else {                            // OUT of the eye: at the points, action already moving
+      pos = L(V3(2.8, h(12) + 1.9, 13.2), V3(3.0, h(12.6) + 2.0, 13.8), sstep(596, 618, f));
+      look = V3(0.2, h(8.6) + 0.3, 8.6); fov = 55;
+      if (f < 612) pupilDisc.scale.setScalar(3.2 * (1 - sstep(596, 612, f)));
+    }
+  } else if (f < 729) {                 // L7: the curve + crossing geometry (too late = jump the curve)
+    const u = sstep(619, 728, f);
+    pos = L(V3(3.0, h(12.6) + 2.0, 13.8), V3(3.6, h(16) + 2.2, 16.5), u);
+    look = L(V3(0.2, h(8.6) + 0.3, 8.6), V3(0.5, h(12) + 0.5, 12), u); fov = 55;
+  } else if (f < 808) {                 // L8: derail geometry — low at the track in front of the hero
+    const u = sstep(729, 807, f);
+    pos = L(V3(-2.9, h(13.8) + 1.1, 13.9), V3(-2.7, h(13.6) + 1.08, 13.7), u);
+    look = V3(-0.2, h(9.5) + 0.6, 9.5); fov = 58;
+  } else if (f < 901) {                 // L9: grip close (proof-B framing, push through the pull)
     const u = sstep(808, 900, f);
-    pos = L(V3(-0.05, h(12.7) + 1.35, 12.7), V3(-0.35, h(12.5) + 1.3, 12.45), u);
+    pos = L(V3(-0.05, h(12.7) + 1.35, 12.7), V3(-0.5, h(12.4) + 1.28, 12.35), u);
     look = L(V3(-1.84, 1.04, 4.94), V3(-1.8, 1.02, 5.0), u); fov = 64;
-  } else if (f < 976) {                 // L10: track level at the points
+  } else if (f < 976) {                 // L10: blade close-up at the points
     const u = sstep(901, 975, f);
-    pos = L(V3(2.3, h(10.8) + 0.4, 10.9), V3(2.05, h(10.6) + 0.36, 10.6), u);
-    look = V3(0.1, h(8.6) + 0.1, 8.6); fov = 50;
+    pos = L(V3(2.15, h(10.7) + 0.34, 10.75), V3(1.95, h(10.5) + 0.32, 10.5), u);
+    look = V3(0.1, h(8.6) + 0.12, 8.6); fov = 48;
   } else if (f < 1079) {                // L11: side tracking with the tram through the points
-    const tp = tramPoseAt(f / 30, f);
     pos = V3(tp.x + 4.4, h(tp.z + 2) + 1.7, tp.z + 4.5);
     look = V3(tp.x, h(tp.z) + 1.7, tp.z);
-  } else if (f < 1241) {                // L12: ahead of the tram on the side track — the smash
-    const u = sstep(1079, 1240, f), tp = tramPoseAt(f / 30, f);
+  } else if (f < 1241) {                // L12: crates framed BEFORE the impact; the look swings to the nose at the smash
+    const u = sstep(1079, 1240, f);
     pos = L(V3(3.6, h(19.5) + 1.25, 19.8), V3(3.3, h(19.2) + 1.2, 19.4), u);
     if (f >= FSMASH && f < FSMASH + 10) { const d = 1 - (f - FSMASH) / 10; pos.x += Math.sin(f * 9.7) * 0.05 * d; pos.y += Math.sin(f * 11.3) * 0.04 * d; }
-    look = V3(tp.x + 0.9, h(tp.z + 5) + 1.6, tp.z + 5.2);
+    const noseLook = V3(tp.x + 0.9, h(tp.z + 5) + 1.6, tp.z + 5.2);
+    look = f < FSMASH ? L(V3(0.7, h(15.4) + 0.8, 15.4), noseLook, sstep(1079, 1110, f) * 0.35) : noseLook;
   } else if (f < 1511) {                // L13–L15: calm wide — v3 proof family: camera DOWN-SLOPE WEST of the hero at eye height, looking up-slope (the old positions sat inside the stopped tram's footprint — it parks at z 13.2, body spanning z 7.5..19.2 / x -2.1..3.3)
     const u = sstep(1241, 1510, f);
     pos = L(V3(-3.60, h(16.1) + 1.52, 16.1), V3(-3.40, h(15.6) + 1.50, 15.6), u);
@@ -1206,21 +1723,86 @@ function filmCamera(f) {
   if (camera.fov !== fov) { camera.fov = fov; camera.updateProjectionMatrix(); }
   camera.position.copy(pos);
   camera.lookAt(look);
+  if (roll) camera.rotateZ(roll);
 }
+const _eyeW = new THREE.Vector3(), _eyeF = new THREE.Vector3(), _eyeQ = new THREE.Quaternion();
 
+const ROD_DROP = (() => { const p = tramPoseAt(5, 150); return {x: p.x + 0.35, z: p.z + 3.0}; })();
+function poseRod(f) {
+  if (!droppedRod) return;
+  if (f < 150) { droppedRod.visible = false; return; }
+  droppedRod.visible = true;
+  const tau = (f - 150) / 30;
+  let y;
+  if (tau < 0.28) y = 0.55 - 4.9 * tau * tau;                                   // the fall
+  else y = 0.16 + 0.10 * Math.abs(Math.sin(tau * 10)) * Math.exp(-tau * 2.5);   // bounce, decaying
+  droppedRod.position.set(ROD_DROP.x, Math.max(0.16, y), ROD_DROP.z);
+  droppedRod.rotation.set(Math.min(tau * 2.2, 1.1), 0.4, Math.min(tau * 1.4, 0.7));
+}
+function poseDust(f) {
+  const on = f >= FSMASH && f <= FSMASH + 110;
+  for (let i = 0; i < DUST_N; i++) {
+    if (!on) { dustPos[i * 3 + 1] = -999; continue; }
+    const tau = (f - FSMASH) / 30;
+    dustPos[i * 3] = 0.65 + dustVel[i].x * tau * 0.85;
+    dustPos[i * 3 + 1] = 0.55 + dustVel[i].y * tau * 0.6 + 0.3 * tau - 0.2 * tau * tau;
+    dustPos[i * 3 + 2] = 15.4 + dustVel[i].z * tau * 0.85;
+  }
+  dustGeo.attributes.position.needsUpdate = true;
+  dustMat.opacity = on ? 0.5 * sstep(FSMASH, FSMASH + 5, f) * (1 - sstep(FSMASH + 60, FSMASH + 110, f)) : 0;
+}
 function poseAll(f) {
-  const tp = tramPoseAt(f / 30, f);
-  tram.position.set(tp.x, 0.155 + tp.shakeY, tp.z);
-  tram.rotation.set(0, tp.rotY, tp.roll);
+  const t = f / 30, tp = tramPoseAt(t, f);
+  const spd = Math.min(1, Math.max(0, (pathZ(t + 0.2) - pathZ(Math.max(0, t - 0.2))) / 0.4 / 7));   // speed envelope 0..1
+  /* tram body: slope pitch + suspension bounce, body pitch/roll with
+     speed, a jolt as each bogie crosses the points, a dip at the smash */
+  const jolt = c => f > c ? Math.sin((f - c) * 0.55) * Math.exp(-(f - c) / 14) : 0;
+  const bounce = Math.sin(f * 2.27) * 0.006 * spd + 0.020 * jolt(1000) + 0.016 * jolt(1062) - (f >= FSMASH ? 0.03 * sstep(FSMASH, FSMASH + 3, f) * Math.exp(-(f - FSMASH) / 18) : 0);
+  const pitchX = Math.sin(f * 1.71) * 0.004 * spd + 0.010 * jolt(1000) + (f >= FSMASH ? 0.012 * Math.sin((f - FSMASH) * 0.5) * Math.exp(-(f - FSMASH) / 16) : 0);
+  tram.position.set(tp.x, 0.155 + tp.shakeY + bounce, tp.z);
+  tram.rotation.set(pitchX, tp.rotY, tp.roll + Math.sin(f * 1.47) * 0.006 * spd);
   for (const b of tram.userData.bogies) b.g.rotation.y = b.baseYaw + (b.front ? 0.13 * sstep(4.0, 7.5, tp.z) : 0.13 * sstep(7.5, 11.0, tp.z));
+  for (const wg of tram.userData.wheels) wg.rotation.x = (tp.z + 38) / 0.34;   // wheels spin at true speed (v = ωr, r = 0.34)
+  tram.userData.panto.rotation.z = Math.sin(f * 0.83) * 0.012 * spd
+    + (f >= FSMASH ? Math.sin((f - FSMASH) * 0.9) * 0.03 * Math.exp(-(f - FSMASH) / 25) : 0);
+  /* the snapped brake rod (L2): swings loose at f150, dangles with a
+     decaying sway — the falling half drops to the rails (poseRod) */
+  const bf = f - 150, brake = tram.userData.brake;
+  if (brake) {
+    brake.rotation.x = bf < 0 ? 0 : bf < 8 ? 0.55 * sstep(150, 158, f) : 0.50 + Math.sin(bf * 0.5) * 0.13 * Math.exp(-bf / 60) + 0.02 * Math.sin(f * 0.23);
+    brake.rotation.y = bf > 8 ? Math.sin(bf * 0.34) * 0.05 * Math.exp(-bf / 70) : 0;
+  }
+  const flick = (f >= FSMASH && f < FSMASH + 26) ? (hash1(f * 3) > 0.4 ? 1 : 0.25) : 1;   // headlamp flicker at the smash
+  tram.userData.lampGlow.material.opacity = Math.min(1, 0.78 + 0.14 * spd + 0.08 * Math.sin(f * 0.9) * spd) * flick;
+  tram.userData.lampSpot.intensity = 160 * (0.85 + 0.3 * spd) * flick;
   pool.position.x = tp.x + 0.15; pool.position.z = tp.z + 9.2;      // headlamp pool follows the nose
+  /* interior visibility: cabin mass + lower body hide only while the
+     interior camera is inside (f 190–250) */
+  const inInt = f >= 190 && f < 250;
+  if (tram.userData.cabinMass) tram.userData.cabinMass.visible = !inInt;
+  if (tram.userData.bodyMass) tram.userData.bodyMass.visible = !inInt;
+  /* environment life: foliage tremble as the tram passes, wire sway */
+  for (const c of treeCrowns) {
+    const prox = Math.exp(-((tp.z - c.z) * (tp.z - c.z)) / 30) * spd;
+    c.m.position.set(c.base.x + Math.sin(f * 2.3 + c.ph) * 0.05 * prox, c.base.y + Math.sin(f * 3.1 + c.ph) * 0.02 * prox, c.base.z + Math.cos(f * 1.9 + c.ph) * 0.05 * prox);
+  }
+  if (wireMesh) { wireMesh.position.y = Math.sin(f * 1.27) * 0.012 * spd; wireMesh.position.x = Math.sin(f * 0.9) * 0.008 * spd; }
+  /* speed streaks: L3 track-level shot (+ a whisper during the L1 cut) */
+  const envS = Math.min(1, sstep(238, 248, f) * (1 - sstep(280, 290, f)) + 0.5 * sstep(60, 70, f) * (1 - sstep(115, 121, f)));
+  for (const s of streaks) {
+    s.m.material.opacity = 0.5 * envS;
+    s.m.position.z = -34 + (((s.base + f * s.sp * 0.06) % 44) + 44) % 44;
+  }
   poseHeroFilm(f);
   poseCrowd(f);
+  posePassengers(f, spd);
   const bs = sstep(905, 935, f);                                    // L10: the blades slide over
   bladeL.position.x = -0.68 + 0.07 * bs;
   bladeR.position.x = 0.82 + 0.065 * bs;
   poseCrates(f);
   poseSparks(f);
+  poseRod(f);
+  poseDust(f);
   filmCamera(f);
   renderer.render(scene, camera);
 }
@@ -1257,7 +1839,13 @@ if (FILM) {
   /* proof mode: pose the hero at the exact v3 proof pose (lever pulled,
      lean 0.16, both hands on the bar) and render the still. */
   const barP = barCentre(THETA_PULLED);
-  poseHero(THETA_PULLED, 0.16, {1: V3(barP.x, barP.y, 0.15), '-1': V3(barP.x, barP.y, -0.15)}, {1: 1, '-1': 1}, 1);
+  poseHero(THETA_PULLED, 0.16, {bodyOff: 0, hipDip: 0, bob: 0,
+    headYaw: HEAD_Y + 0.10, headPitch: 0, face: {brow: 'angry', mouth: 'grim', gaze: [0.3, -0.1], blink: 0},
+    hands: {1: {t: V3(barP.x, barP.y, 0.15).addScaledVector(GRIP_T, 0.089), C: V3(barP.x, barP.y, 0.15), curls: [1, 1, 1, 1]},
+            '-1': {t: V3(barP.x, barP.y, -0.15).addScaledVector(GRIP_T, 0.089), C: V3(barP.x, barP.y, -0.15), curls: [1, 1, 1, 1]}},
+    ankles: {1: V3(0.24, 0.096, 0.17), '-1': V3(-0.22, 0.096, -0.18)}, toe: {1: 0, '-1': 0}});
+  poseCrowd(200);            // V2 rigs are dynamic: pose the crowd at its base signature state for the proof stills
+  posePassengers(200, 0);
   renderer.render(scene, camera);
   {
     const c2 = document.createElement('canvas'); c2.width = 135; c2.height = 240;
