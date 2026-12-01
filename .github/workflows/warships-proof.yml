@@ -31,7 +31,7 @@ jobs:
           npx -y @puppeteer/browsers install chrome-headless-shell@stable --path "$HOME/browsers"
           find "$HOME/browsers" -name 'chrome-headless-shell' -type f
 
-      - name: Render two proof stills (1080x1920)
+      - name: Render proof stills + crew/pilot check close-ups (1080x1920)
         working-directory: projects/warships-real3d
         run: |
           export CHROME_PATH="$(find "$HOME/browsers" -name 'chrome-headless-shell' -type f | head -1)"
@@ -41,9 +41,13 @@ jobs:
           mkdir -p out
           node shoot.mjs out/warships_a.png "http://127.0.0.1:8077/index.html?shot=a"
           node shoot.mjs out/warships_b.png "http://127.0.0.1:8077/index.html?shot=b"
+          node shoot.mjs out/crop_hero_crew.png "http://127.0.0.1:8077/index.html?shot=crew"
+          node shoot.mjs out/crop_jet_pilot.png "http://127.0.0.1:8077/index.html?shot=jet"
           ls -lh out/
           test -s out/warships_a.png
           test -s out/warships_b.png
+          test -s out/crop_hero_crew.png
+          test -s out/crop_jet_pilot.png
 
       - name: Upload proof stills
         uses: actions/upload-artifact@v4
