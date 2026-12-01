@@ -5,7 +5,7 @@ name: Warships Video Frames (chunked)
 # ranges in parallel; each uploads its PNG chunk as an artifact.
 # Project lives at projects/warships-video/ (video.html + frames.mjs + vendor/).
 # After all jobs finish: download every warships-frames-* artifact, unzip into
-# one frames/ folder (f00000.png ... f01838.png), then run the local assembly
+# one frames/ folder (f00000.png ... f01746.png), then run the local assembly
 # (voice stem + SFX + captions + loudnorm) — see the build report / packet.
 on:
   workflow_dispatch:
@@ -26,14 +26,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {start: 0, end: 230}
-          - {start: 230, end: 460}
-          - {start: 460, end: 690}
-          - {start: 690, end: 920}
-          - {start: 920, end: 1150}
-          - {start: 1150, end: 1380}
-          - {start: 1380, end: 1610}
-          - {start: 1610, end: 1839}
+          - {start: 0, end: 219}
+          - {start: 219, end: 438}
+          - {start: 438, end: 657}
+          - {start: 657, end: 876}
+          - {start: 876, end: 1095}
+          - {start: 1095, end: 1314}
+          - {start: 1314, end: 1533}
+          - {start: 1533, end: 1747}
     steps:
       - uses: actions/checkout@v4
 
