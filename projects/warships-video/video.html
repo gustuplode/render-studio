@@ -348,46 +348,163 @@ function railing(parent, cx, cz, w, d, baseY) {
    crews: helmets), varied skin tones. Every figure casts shadow so the feet
    sit ON the deck, never floating. */
 let CREW_TOTAL = 0;
-const SKIN_TONES = [0xe9b98c, 0xc98a5e, 0x8d5a3b, 0x6e4530, 0xf2c9a2];
-const skinMats = SKIN_TONES.map(c => new THREE.MeshStandardMaterial({color: c, metalness: 0.0, roughness: 0.62, envMapIntensity: 0.55}));
+/* V3.4 CHARACTER IDENTITY FIX (film build only — the proof build keeps
+   the stock capsule figures). Abid rejected V3.3's generic round-head
+   sailors ("Mera L1 wala corector maine kaha na"): the character is a
+   SPECIFIC person — the kit's YOUNGMAN, extracted from the L1 kit
+   source (code/src/engine/chars/charparts.ts LOOKS.youngman +
+   SHAPES.youngman, chars/rig.tsx face rig). Identity, from source:
+   - head = the kit ball (SK RX 0.258 / RY 0.252) filled FACE '#fdf9f6'
+     — every kit head is an unlit near-white ball; the youngman's skin
+     '#f0d2b6' shows only on neck + ears. Deep ink outline #241726 as
+     an inverted-hull shell on head + torso (as V3.3).
+   - hair '#2a1f1a', style 'slick': the kit's own canvas paths
+     (hairFront2 no-hat fringe + hairSideBack + back cap) sampled to
+     polylines; the 3D shell's hairline IS those paths — off-centre
+     parting notch at u=-0.30, fringe swooping to a pointed lock at
+     the right temple, pointed lock left of the part, nape point at
+     the back — so front / 3-4 / profile / back all read HAIR.
+   - face = the kit's drawing on a canvas texture at the rig offsets:
+     'dot' eyes (ink ovals 0.019 x 0.027 at +-0.075 + white
+     catchlights), 'flat' brows (tapered wedge brushes, inner +-0.022
+     to outer +-0.134), 'line' mouth (small asymmetric brush), cheek
+     tint (radial gradients at +-0.128, -0.058). The kit front face
+     draws NO nose (verified in source) — none here either.
+   - NO CAPS ANYWHERE (they are what killed V3.3): role stays on the
+     body — navy / darker officer navy, headset + epaulettes + belt
+     from dressFigureV3. Turret crews keep the grey helmet OVER the
+     hair (distant figures only, per the brief's exception).
+   Figure footprint stays 1.75 m at the same stations; head centre
+   1.515, shoulders 1.21, torso r 0.19 centred 0.95. */
+const L1_INK = 0x241726;
+const inkMatL1 = new THREE.MeshBasicMaterial({color: L1_INK});
+const inkShellMatL1 = new THREE.MeshBasicMaterial({color: L1_INK, side: THREE.BackSide});
+const ymSkinMat = new THREE.MeshLambertMaterial({color: 0xf0d2b6}); // youngman skin — neck + ears only; the face itself is FACE white
+const lambertL1 = c => new THREE.MeshLambertMaterial({color: c});
 const CREW_MAT = {
-  jacket: new THREE.MeshStandardMaterial({color: 0x2a3d66, metalness: 0.05, roughness: 0.85, envMapIntensity: 0.5}),
-  officer: new THREE.MeshStandardMaterial({color: 0x16233c, metalness: 0.05, roughness: 0.82, envMapIntensity: 0.5}),
-  trousers: new THREE.MeshStandardMaterial({color: 0x1a2438, metalness: 0.05, roughness: 0.88, envMapIntensity: 0.45}),
-  capWhite: new THREE.MeshStandardMaterial({color: 0xe8ecf0, metalness: 0.05, roughness: 0.7, envMapIntensity: 0.6}),
-  helmet: new THREE.MeshStandardMaterial({color: 0x3a4249, metalness: 0.4, roughness: 0.5, envMapIntensity: 0.8}),
-  boot: new THREE.MeshStandardMaterial({color: 0x101216, metalness: 0.2, roughness: 0.6}),
+  jacket: lambertL1(0x2a3d66),
+  officer: lambertL1(0x16233c),
+  trousers: lambertL1(0x1a2438),
+  helmet: lambertL1(0x3a4249),
+  boot: lambertL1(0x101216),
 };
-const legGeo = new THREE.CapsuleGeometry(0.072, 0.60, 3, 8);
-const torsoGeo = new THREE.CapsuleGeometry(0.165, 0.40, 4, 10);
-const headGeo = new THREE.SphereGeometry(0.115, 14, 10);
-const armGeo = new THREE.CapsuleGeometry(0.055, 0.48, 3, 8); armGeo.translate(0, -0.27, 0); // pivot at shoulder
+/* --- the youngman's face, drawn once on a 2048x1024 equirect canvas
+   (sphere UV: front +z sits at u 0.25, equator at v 0.5). Head-local
+   metres (x right, y up, head centre = origin) map to px via S. --- */
+const faceTexL1 = (() => {
+  const cv = document.createElement('canvas'); cv.width = 2048; cv.height = 1024;
+  const g = cv.getContext('2d');
+  g.fillStyle = '#fdf9f6'; g.fillRect(0, 0, 2048, 1024);
+  const S = 1316, FX = fx => 512 + fx * S, FY = fy => 512 - fy * S, INK = '#241726';
+  const brush = (x0, y0, cx, cy, x1, y1, w0, wm, w1) => { // the kit's brush(): tapered quadratic ribbon
+    const P = t => { const a = (1 - t) * (1 - t), b = 2 * (1 - t) * t, c = t * t; return [a * x0 + b * cx + c * x1, a * y0 + b * cy + c * y1]; };
+    const W = t => { const a = (1 - t) * (1 - t), b = 2 * (1 - t) * t, c = t * t; return (a * w0 + b * wm + c * w1) * (0.3 + 0.7 * Math.sin(Math.PI * Math.min(1, t))); };
+    const N = 18, L = [], R = [];
+    for (let i = 0; i <= N; i++) { const t = i / N, p = P(t), p2 = P(Math.min(1, t + 0.02)); let dx = p2[0] - p[0], dy = p2[1] - p[1]; const m = Math.hypot(dx, dy) || 1; const w = W(t) / 2; L.push([p[0] - dy / m * w, p[1] + dx / m * w]); R.push([p[0] + dy / m * w, p[1] - dx / m * w]); }
+    g.fillStyle = INK; g.beginPath(); g.moveTo(L[0][0], L[0][1]);
+    for (let i = 1; i <= N; i++) g.lineTo(L[i][0], L[i][1]);
+    for (let i = N; i >= 0; i--) g.lineTo(R[i][0], R[i][1]);
+    g.closePath(); g.fill();
+  };
+  for (const sx of [-1, 1]) { // cheek tint (kit cheekTex, resting warmth)
+    g.save(); g.translate(FX(sx * 0.128), FY(-0.058)); g.scale(1, 0.020 / 0.033);
+    const rg = g.createRadialGradient(0, 0, 0, 0, 0, 0.033 * S);
+    rg.addColorStop(0, 'rgba(238,128,110,0.22)'); rg.addColorStop(0.55, 'rgba(232,112,96,0.10)'); rg.addColorStop(1, 'rgba(228,104,92,0)');
+    g.fillStyle = rg; g.beginPath(); g.arc(0, 0, 0.033 * S, 0, Math.PI * 2); g.fill(); g.restore();
+  }
+  for (const sx of [-1, 1]) { // 'dot' eyes + catchlights (kit eyesTex)
+    g.fillStyle = INK; g.beginPath(); g.ellipse(FX(sx * 0.075), FY(-0.004), 0.019 * S, 0.027 * S, 0, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#ffffff'; g.beginPath(); g.arc(FX(sx * 0.075 - 0.006), FY(0.006), 0.0055 * S, 0, Math.PI * 2); g.fill();
+  }
+  for (const sx of [-1, 1]) brush(FX(sx * 0.022), FY(0.056), FX(sx * 0.078), FY(0.070), FX(sx * 0.134), FY(0.070), 0.029 * S, 0.026 * S, 0.011 * S); // 'flat' brows (kit browsTex)
+  brush(FX(-0.024), FY(-0.117), FX(0.004), FY(-0.120), FX(0.030), FY(-0.107), 0.004 * S, 0.0105 * S, 0.005 * S); // 'line' mouth (kit mouthTex)
+  const tx = new THREE.CanvasTexture(cv); tx.colorSpace = THREE.SRGBColorSpace; tx.anisotropy = 8;
+  return tx;
+})();
+const faceMatL1 = new THREE.MeshLambertMaterial({map: faceTexL1});
+const hairMatL1 = new THREE.MeshLambertMaterial({color: 0x2a1f1a}); // youngman hair '#2a1f1a'
+/* --- hair shell: the kit's slick-hair paths as a 3D hairline.
+   FRINGE_PTS / BACK_PTS are the kit canvas paths (units of head radii,
+   y DOWN) sampled to polylines sorted by decreasing x. For azimuth phi
+   (0 = front/+z), u = sin(phi) picks the hairline height H(u) from the
+   fringe (front) or the back cap (back), blended across the side
+   meridians where the kit's side view sweeps down to the nape; the
+   shell then runs from the pole to thetaMax = acos(-H). --- */
+function samplePath(start, segs) {
+  const pts = [start.slice()]; let cur = start;
+  for (const s of segs) { const steps = 14;
+    if (s.length === 2) { for (let i = 1; i <= steps; i++) pts.push([cur[0] + (s[0] - cur[0]) * i / steps, cur[1] + (s[1] - cur[1]) * i / steps]); cur = s; }
+    else { for (let i = 1; i <= steps; i++) { const t = i / steps, a = (1 - t) * (1 - t), b = 2 * (1 - t) * t, c = t * t; pts.push([a * cur[0] + b * s[0] + c * s[2], a * cur[1] + b * s[1] + c * s[3]]); } cur = [s[2], s[3]]; } }
+  return pts;
+}
+const FRINGE_PTS = samplePath([0.99, -0.04], [[0.90, -0.28, 0.80, -0.44], [0.35, -0.42, -0.14, -0.68], [-0.30, -0.84], [-0.40, -0.68, -0.52, -0.55], [-0.66, -0.70, -0.84, -0.58], [-0.92, -0.33, -1.00, -0.02]]);
+const BACK_PTS = samplePath([1.03, 0.05], [[0.60, 0.64, 0.12, 0.70], [0.00, 0.78], [-0.12, 0.70], [-0.60, 0.64, -1.00, 0.40]]);
+function hairlineAt(pts, u) {
+  if (u >= pts[0][0]) return pts[0][1];
+  for (let i = 0; i < pts.length - 1; i++) { const A = pts[i], B = pts[i + 1]; if (u <= A[0] && u >= B[0]) { const t = (A[0] - u) / ((A[0] - B[0]) || 1e-6); return A[1] + (B[1] - A[1]) * t; } }
+  return pts[pts.length - 1][1];
+}
+function hairThetaMax(phi) {
+  const u = Math.sin(phi), fr = Math.cos(phi);
+  const hf = hairlineAt(FRINGE_PTS, u), hb = hairlineAt(BACK_PTS, u);
+  let H = fr >= 0.3 ? hf : fr <= -0.3 ? hb : hb + (hf - hb) * ((fr + 0.3) / 0.6);
+  H = Math.max(-0.97, Math.min(0.85, H + 0.015));
+  return Math.acos(Math.max(-1, Math.min(1, -H)));
+}
+function hairGeo(a, b, c) { // ellipsoid shell radii = head radii x 1.05
+  const NA = 72, NR = 9, pos = [0, b, 0], idx = [], rings = [];
+  for (let j = 1; j <= NR + 1; j++) { rings.push(pos.length / 3);
+    for (let i = 0; i < NA; i++) { const phi = i / NA * Math.PI * 2, tm = hairThetaMax(phi);
+      const tuck = j === NR + 1, th = tuck ? tm + 0.03 : tm * Math.pow(j / NR, 0.92), st = Math.sin(th), k = tuck ? 0.99 : 1;
+      pos.push(a * k * st * Math.sin(phi), b * k * Math.cos(th), c * k * st * Math.cos(phi)); } }
+  for (let i = 0; i < NA; i++) { const n = (i + 1) % NA; idx.push(0, rings[0] + i, rings[0] + n); }
+  for (let j = 0; j < NR; j++) for (let i = 0; i < NA; i++) { const n = (i + 1) % NA, A = rings[j] + i, B = rings[j] + n, C = rings[j + 1] + i, D = rings[j + 1] + n; idx.push(A, C, B, B, C, D); }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setIndex(idx); geo.computeVertexNormals();
+  return geo;
+}
+const hairGeoCrew = hairGeo(0.2678, 0.252, 0.2599);
+const hairGeoPilot = hairGeo(0.2305, 0.2168, 0.2237);
+function addYoungmanHead(hg, hair) { // hair shell + its ink rim onto a head group
+  hg.add(new THREE.Mesh(hair, hairMatL1));
+  const hs = new THREE.Mesh(hair, inkShellMatL1); hs.scale.setScalar(1.022); hg.add(hs);
+}
+const legGeo = new THREE.CapsuleGeometry(0.075, 0.42, 3, 10);
+const torsoGeo = new THREE.CapsuleGeometry(0.19, 0.32, 4, 12);
+const headGeo = new THREE.SphereGeometry(0.25, 24, 18);
+const armGeo = new THREE.CapsuleGeometry(0.058, 0.44, 3, 10); armGeo.translate(0, -0.278, 0); // pivot at shoulder
+const earGeoL1 = new THREE.SphereGeometry(0.042, 10, 8);
+const HEAD_Y_L1 = 1.515;
 function buildFigure(pose = 'stand', opts = {}) {
   const f = new THREE.Group();
-  const skin = skinMats[Math.floor(rnd() * SKIN_TONES.length)];
+  rnd(); // V3.4: was V3.3's per-figure skin pick — the call stays so the seeded rnd sequence (and every downstream prop placement) is unchanged; the cast is now ONE person, the youngman
   const cloth = opts.officer ? CREW_MAT.officer : CREW_MAT.jacket;
   for (const sx of [-1, 1]) { // legs + boots
-    const leg = new THREE.Mesh(legGeo, CREW_MAT.trousers); leg.position.set(sx * 0.09, 0.44, 0); f.add(leg);
-    const boot = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.06, 0.24), CREW_MAT.boot); boot.position.set(sx * 0.09, 0.03, 0.04); f.add(boot);
+    const leg = new THREE.Mesh(legGeo, CREW_MAT.trousers); leg.position.set(sx * 0.095, 0.36, 0); f.add(leg);
+    const boot = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.07, 0.27), CREW_MAT.boot); boot.position.set(sx * 0.095, 0.035, 0.05); f.add(boot);
   }
-  const torso = new THREE.Mesh(torsoGeo, cloth); torso.scale.set(1, 1, 0.8); torso.position.y = 1.13; f.add(torso);
-  const head = new THREE.Mesh(headGeo, skin); head.position.y = 1.585; f.add(head);
-  if (opts.helmet) { // turret-crew helmet
-    const hm = new THREE.Mesh(new THREE.SphereGeometry(0.135, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), CREW_MAT.helmet);
-    hm.position.y = 1.615; f.add(hm);
-  } else if (opts.officer) { // peaked cap: crown + black brim
-    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.118, 0.125, 0.085, 12), CREW_MAT.capWhite); cap.position.y = 1.70; f.add(cap);
-    const brim = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.02, 0.11), CREW_MAT.boot); brim.position.set(0, 1.662, 0.125); f.add(brim);
-  } else { // sailor's white cap
-    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.128, 0.132, 0.07, 12), CREW_MAT.capWhite); cap.position.y = 1.695; f.add(cap);
+  const torso = new THREE.Mesh(torsoGeo, cloth); torso.scale.set(1, 1, 0.82); torso.position.y = 0.95; f.add(torso);
+  const torsoShell = new THREE.Mesh(torsoGeo, inkShellMatL1); torsoShell.scale.set(1.055, 1.045, 0.875); torsoShell.position.y = 0.95; f.add(torsoShell);
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.075, 0.14, 10), ymSkinMat); neck.position.y = 1.315; f.add(neck);
+  const hg = new THREE.Group(); hg.position.y = HEAD_Y_L1; f.add(hg);
+  const head = new THREE.Mesh(headGeo, faceMatL1); head.scale.set(1.02, 0.96, 0.99); hg.add(head);
+  const shell = new THREE.Mesh(headGeo, inkShellMatL1); shell.scale.set(1.081, 1.018, 1.049); hg.add(shell);
+  addYoungmanHead(hg, hairGeoCrew);
+  for (const sx of [-1, 1]) { // ears: youngman skin, just below the hairline (kit side ear)
+    const ear = new THREE.Mesh(earGeoL1, ymSkinMat); ear.scale.set(0.45, 1, 0.72); ear.position.set(sx * 0.248, -0.028, -0.040); hg.add(ear);
+  }
+  if (opts.helmet) { // turret-crew helmet OVER the hair (distant figures only)
+    const hm = new THREE.Mesh(new THREE.SphereGeometry(0.272, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.58), CREW_MAT.helmet);
+    hm.scale.set(1.02, 0.96, 0.99); hm.position.y = 0.015; hg.add(hm);
   }
   const arm = (side, rx, rz) => {
-    const grp = new THREE.Group(); grp.position.set(side * 0.22, 1.37, 0);
+    const grp = new THREE.Group(); grp.position.set(side * 0.225, 1.21, 0);
     grp.add(new THREE.Mesh(armGeo, cloth)); grp.rotation.set(rx, 0, rz); f.add(grp);
   };
   if (pose === 'point') { arm(1, -2.2, 0); arm(-1, 0.06, -0.12); }            // right arm up at the jets
   else if (pose === 'binoculars') { arm(1, -2.35, 0.45); arm(-1, -2.35, -0.45);
-    const bin = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.07, 0.08), CREW_MAT.boot); bin.position.set(0, 1.585, 0.16); f.add(bin); }
+    const bin = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.08, 0.09), CREW_MAT.boot); bin.position.set(0, HEAD_Y_L1 + 0.03, 0.225); f.add(bin); }
   else if (pose === 'rail') { arm(1, -0.75, 0.10); arm(-1, -0.75, -0.10); }   // both hands toward the rail
   else { arm(1, 0.06, 0.12); arm(-1, 0.06, -0.12); }                          // stand at station
   f.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
@@ -472,7 +589,7 @@ function buildWarship(num, crewLevel = 'light') {
   // missile battery: angled 4-cell launchers flanking the funnel (video detail pass)
   for (const sx of [-1, 1]) {
     const ml = box(3.6, 1.5, 5.4, MAT.supDark, sx * 5.8, 12.4, -19, g); ml.rotation.x = -0.5;
-    for (const [cx, cz] of [[-0.85, 1.15], [0.85, 1.15], [-0.85, -1.15], [0.85, -1.15]]) {
+    for (const [cx, cz] of [[-0.85, 1.15], [0.85, -1.15], [0.85, 1.15], [-0.85, -1.15]]) {
       const cell = cyl(0.44, 0.44, 0.6, MAT.black, sx * 5.8 + cx, 13.35, -19 + cz, g, 10); cell.rotation.x = -0.5;
     }
   }
@@ -723,7 +840,7 @@ const canopyTex = canvasTex(256, 128, (g, w, h) => {
 /* CREW ROUND: canopy tint lightened + transparent so the PILOT reads through
    it (opaque 0x8fa9ba hid the cockpit completely — empty-jet look). Clearcoat
    gloss kept; the white helmet silhouette now shows through the glass. */
-const canopyMat = new THREE.MeshPhysicalMaterial({map: canopyTex, color: 0xa9c6d6, metalness: 0, roughness: 0.05, clearcoat: 1, clearcoatRoughness: 0.06, envMapIntensity: 2.4, transparent: true, opacity: 0.52});
+const canopyMat = new THREE.MeshPhysicalMaterial({map: canopyTex, color: 0xa9c6d6, metalness: 0, roughness: 0.12, clearcoat: 1, clearcoatRoughness: 0.30, envMapIntensity: 1.65, transparent: true, opacity: 0.52}); // V3.2: softened — the stock mirror finish (roughness 0.05 / env 2.4) threw a hard diagonal specular band across the S12 pilot-POV frames (verified: streak vanishes with the canopy invisible); broader, dimmer highlight keeps the glass read in exteriors without the scratch-like streak
 /* burner nozzle petal stripes */
 const petalTex = canvasTex(128, 64, (g, w, h) => {
   for (let x = 0; x < w; x += 10) { g.fillStyle = (x / 10) % 2 ? '#2b3034' : '#454c52'; g.fillRect(x, 0, 10, h); }
@@ -828,10 +945,16 @@ function buildJet(code) {
     box(0.34, 0.42, 0.20, jetBlack, 0, 1.12, 11.58, g);        // headrest
     const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.235, 0.38, 4, 10), suitMat);
     torso.position.set(0, 0.72, 12.05); torso.rotation.x = 0.16; torso.castShadow = true; g.add(torso);
-    const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.26, 16, 12), helmetMat);
-    helmet.position.set(0, 1.14, 12.32); helmet.castShadow = true; g.add(helmet);
-    const visor = new THREE.Mesh(new THREE.SphereGeometry(0.235, 14, 10), visorMat);
-    visor.scale.set(0.92, 0.60, 0.92); visor.position.set(0, 1.16, 12.45); g.add(visor);
+    /* V3.4 (film build only): the pilot IS the youngman — bare head, no
+       helmet, no visor (Abid's identity lock). FACE-white ball with the
+       kit face texture, ink outline shell, slick-hair shell, skin ears;
+       headGeo scaled 0.86 as in V3.3 so the POV framing is unchanged. */
+    const pHead = new THREE.Group(); pHead.position.set(0, 1.14, 12.32); g.add(pHead);
+    const pSkin = new THREE.Mesh(headGeo, faceMatL1); pSkin.scale.set(0.878, 0.826, 0.852); pHead.add(pSkin);
+    const pShell = new THREE.Mesh(headGeo, inkShellMatL1); pShell.scale.set(0.931, 0.876, 0.903); pHead.add(pShell);
+    addYoungmanHead(pHead, hairGeoPilot);
+    for (const sx of [-1, 1]) { const pEar = new THREE.Mesh(earGeoL1, ymSkinMat); pEar.scale.set(0.39, 0.86, 0.62); pEar.position.set(sx * 0.213, -0.024, -0.034); pHead.add(pEar); }
+    pHead.traverse(o => { if (o.isMesh) o.castShadow = true; });
   }
   // HUD glass in front of the pilot
   const hud = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.30),
@@ -985,138 +1108,457 @@ function jetPosAt(jet, t) {
   return p;
 }
 
-/* ================= V3 ADDITIONS: pilot-POV kit + bridge & CIC interiors =================
-   Abid's V3 order: this is a WAR film — it needs every kind of shot:
-   pilot POV, warship (bridge) POV, a control-room interior, turret POV.
-   Everything below is built at runtime from the SAME R3 builders/materials
-   (proof project untouched). Interiors are parented to the hero ship group
-   (local ship coords, bow = +Z) so they ride the steaming/turn motion;
-   their geometry sits INSIDE the opaque superstructure boxes, so exterior
-   shots never see them. Interior crew are built with buildFigure but the
-   CREW_TOTAL counter is restored afterwards — CREW_OK stays 60 (the
-   on-deck crew count the gate checks). */
+/* ================= V3.1 ADDITIONS: pilot-POV kit + bridge & CIC interiors =================
+   V3.1 FINISHING PASS (Abid rejected the V3 stills: "ekdam simple, koi finishing
+   or graphics nahi, real look 1 percent"). The V3 interiors were flat untextured
+   boxes shot from too far away — ~40% of every frame was blank ceiling/floor.
+   This pass brings them to the exterior standard: procedural panel/floor/
+   ceiling textures with seams, rivets, vents and stencil labels; consoles with
+   individual glowing screens, button strips and keyboards; seated operators
+   whose heads/shoulders read over the console line; dressed ceilings (cable
+   trays, ducts, red battle lamps, a hanging status board); cameras moved
+   CLOSE and LOW so the subject fills the portrait frame. The pilot POV gets a
+   real instrument panel (3 MFDs), a modelled gloved hand gripping the stick
+   (the V3 pale sphere "glove" is gone) and a DYNAMIC HUD: pitch ladder that
+   rolls with the jet, airspeed/altitude tapes, heading, and an amber target
+   box projected from the actual aim ship. Sets stay inside the opaque
+   superstructure boxes (exteriors never see them); interior figures remain
+   counter-guarded set dressing — CREW_OK stays 60. */
+/* ================= V3.2 SECOND ENHANCEMENT PASS (same four shots) =================
+   Abid on V3.1: "Or enhance karo." Fixes aimed at the V3.1 eye-check list:
+   CIC board reframed (content shifted up the canvas, consoles spread +
+   risers lowered, camera raised) so scope + all 10 rows stay visible;
+   interior crew dressed (headsets + mic booms, cap badges, epaulettes,
+   yoke/belt seams, nose for the profile read) via geometry added onto the
+   stock figures — buildFigure itself lives in the locked proof build;
+   bridge gets daylight shafts + drifting dust and window-side detail;
+   POV dive rebalanced (drop 3.0, blend 0.82, airframe buffet, and the
+   aim moved from the fleet centre — open water, probed dead-centre while
+   every hull sat high and small — to the nearest ship) so a big hull sits
+   in the HUD centre; the S12 canopy streak is softened at
+   the material (see build_html_v3.py canopy graft — diagnosed by hiding
+   the canopy: the streak vanished); glove darkened + strapped; CIC red
+   alert now pulses and the scope glow flickers. Locked as before:
+   blipBRG/blipRNG byte-identical (SFX ping sync), timings, gates. */
 const heroLocal = (x, y, z) => hero.g.localToWorld(new THREE.Vector3(x, y, z));
-function pilotPOV(t, drop) { // camera at jet 1's pilot eye, looking along the jet axis, tilted down over the nose
+/* what the pilot is aiming at in each POV shot (S7: the fleet; S12: the hero's fore deck) */
+function povAimAt(t) {
+  if (t >= 25.586 && t < 29.478) return fleetCentreAt(t).add(new THREE.Vector3(0, 25, 0)); // V3.2 final: fleet-centre aim KEPT (A/B-proven — aiming at the nearest ship rolled the cockpit diagonally across the mid-shot frames; the centre aim keeps the panel level) but raised +6 -> +25: in the steep look-down the hulls project 0.5–0.9 NDC above the waterline centre, so aiming higher centres the visible cluster in the HUD band
+  if (t >= 43.966 && t < 47.618) return heroPointAt(t, 0, 11, 42);
+  return null;
+}
+const POV_EYE = new THREE.Vector3(0, 1.50, 12.30); // must match drawHUDV3's projection eye — V3.1 round 3: raised 0.14 (camera near = 0.5 clips the helmet, whose surface stays < 0.5 m away) so the view grazes less across the nose deck in off-axis frames
+function pilotPOV(t, drop) { // eye at jet 1's pilot head; view = jet axis blended toward the aim ship mid-shot
   const jg = jets[0].g;
   jg.updateWorldMatrix(true, false);
-  const eye = jg.localToWorld(new THREE.Vector3(0, 1.34, 12.30));
-  const tgt = jg.localToWorld(new THREE.Vector3(0, 1.34 - drop, 80));
+  const eye = jg.localToWorld(POV_EYE.clone());
+  let tgt = jg.localToWorld(new THREE.Vector3(0, POV_EYE.y - drop, 80));
+  const A = povAimAt(t);
+  if (A) {
+    let k;
+    if (t < 29.478) { const u = clamp((t - 25.586) / (29.478 - 25.586), 0, 1); k = 0.82 * Math.pow(Math.sin(Math.PI * u), 0.9) * (1 - sstep(0.62, 0.88, u)); } // V3.2: blend 0.72 -> 0.82 (with drop 4.5 -> 3.0 in make_tail) so the fleet centres in the HUD mid-dive instead of riding the top edge; tail decay kept — in the overflight (u>0.75) the fleet is below/behind, and a strong aim blend left the frame 60% cockpit (f860); the pilot levels his gaze as he passes over
+    else { const u = clamp((t - 43.966) / (47.618 - 43.966), 0, 1); k = 0.85 * sstep(0.02, 0.3, u) * (1 - 0.6 * sstep(0.45, 0.75, u)); } // V3.1 round 3: after the bomb release (u≈0.45) the blend decays to a 0.34 floor — the pilot looks back toward where he's flying in the pull-out, so the aim (now behind him) can't drag the view into the fuselage
+    tgt.lerp(A, k);
+    /* V3.1 eye-check fix: never look more than 52° off the jet's nose. Without
+       this, once the jet overflies the aim ship the blended target swings
+       behind/below and the camera stares into the pilot's own lap (f1405 was
+       85% flight-suit). The clamp keeps the world — and the ship — in frame. */
+    const fwdW = jg.localToWorld(new THREE.Vector3(0, 0, 80)).sub(eye).normalize();
+    const dirA = tgt.clone().sub(eye);
+    const distA = dirA.length(); dirA.normalize();
+    const angA = Math.acos(clamp(dirA.dot(fwdW), -1, 1));
+    const MAXA = 44 * Math.PI / 180;
+    if (angA > MAXA) {
+      const axis = new THREE.Vector3().crossVectors(dirA, fwdW).normalize();
+      dirA.applyAxisAngle(axis, angA - MAXA);
+      tgt.copy(eye).addScaledVector(dirA, distA);
+    }
+  }
+  /* V3.2: airframe buffet — smooth low-frequency shake on the LOOK TARGET
+     only (the eye stays at the pilot's head, so the HUD target box, which is
+     projected from POV_EYE, stays registered). Strongest mid-dive in S7,
+     milder on the S12 run. Sub-degree amplitude: life, not camera shake. */
+  const inDive = t >= 25.586 && t < 29.478;
+  const bf = inDive ? Math.sin(Math.PI * clamp((t - 25.586) / 3.892, 0, 1)) : 0.65;
+  tgt.x += bf * (0.55 * Math.sin(t * 9.1) + 0.30 * Math.sin(t * 15.7 + 1.2));
+  tgt.y += bf * (0.42 * Math.sin(t * 11.3 + 0.6) + 0.22 * Math.sin(t * 19.3));
   return [eye, tgt];
 }
 
-/* ---------- shared interior materials / screen textures ---------- */
-const intWallMat = new THREE.MeshStandardMaterial({color: 0x39434e, metalness: 0.3, roughness: 0.8, envMapIntensity: 0.35});
-const intDarkMat = new THREE.MeshStandardMaterial({color: 0x1b222b, metalness: 0.2, roughness: 0.9, envMapIntensity: 0.25});
-const intFloorMat = new THREE.MeshStandardMaterial({color: 0x252d36, metalness: 0.3, roughness: 0.85, envMapIntensity: 0.3});
-const cicWallMat = new THREE.MeshStandardMaterial({color: 0x20272f, metalness: 0.25, roughness: 0.92, envMapIntensity: 0.16});
-const consoleTexV3 = canvasTex(256, 128, (g, w, h) => {
-  g.fillStyle = '#0a141d'; g.fillRect(0, 0, w, h);
-  g.strokeStyle = 'rgba(90,220,160,0.85)'; g.lineWidth = 2;
-  g.beginPath(); for (let x = 0; x < w; x += 4) { const y = 44 + 16 * Math.sin(x * 0.06) * Math.sin(x * 0.017 + 2); x === 0 ? g.moveTo(x, y) : g.lineTo(x, y); } g.stroke();
-  g.strokeStyle = 'rgba(255,180,90,0.8)';
-  g.beginPath(); for (let x = 0; x < w; x += 4) { const y = 84 + 9 * Math.sin(x * 0.11 + 1); x === 0 ? g.moveTo(x, y) : g.lineTo(x, y); } g.stroke();
-  for (let i = 0; i < 7; i++) { g.fillStyle = i % 3 ? 'rgba(90,220,160,0.55)' : 'rgba(255,120,90,0.75)'; g.fillRect(12 + i * 34, 102, 22, 10); }
-  g.fillStyle = 'rgba(160,255,205,0.9)'; g.beginPath(); g.arc(216, 30, 7, 0, 7); g.fill();
+/* ---------- procedural texture kit (seeded, deterministic) ---------- */
+const srandV3 = seed => () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+function panelDrawV3(base, cols, rows, seed, labels = [], vent = false) {
+  return (g, w, h) => {
+    const R = srandV3(seed);
+    g.fillStyle = base; g.fillRect(0, 0, w, h);
+    const pw = w / cols, ph = h / rows;
+    for (let i = 0; i < cols; i++) for (let j = 0; j < rows; j++) {
+      const v = (R() - 0.5) * 0.10;
+      g.fillStyle = v > 0 ? `rgba(255,255,255,${v.toFixed(3)})` : `rgba(0,0,0,${(-v).toFixed(3)})`;
+      g.fillRect(i * pw + 1, j * ph + 1, pw - 2, ph - 2);
+    }
+    const lg = g.createLinearGradient(0, 0, 0, h);
+    lg.addColorStop(0, 'rgba(255,255,255,0.06)'); lg.addColorStop(0.55, 'rgba(255,255,255,0)'); lg.addColorStop(1, 'rgba(0,0,0,0.15)');
+    g.fillStyle = lg; g.fillRect(0, 0, w, h);
+    g.strokeStyle = 'rgba(0,0,0,0.55)'; g.lineWidth = 2;
+    for (let i = 0; i <= cols; i++) { g.beginPath(); g.moveTo(i * pw, 0); g.lineTo(i * pw, h); g.stroke(); }
+    for (let j = 0; j <= rows; j++) { g.beginPath(); g.moveTo(0, j * ph); g.lineTo(w, j * ph); g.stroke(); }
+    g.strokeStyle = 'rgba(255,255,255,0.10)'; g.lineWidth = 1;
+    for (let i = 0; i <= cols; i++) { g.beginPath(); g.moveTo(i * pw + 2, 0); g.lineTo(i * pw + 2, h); g.stroke(); }
+    g.fillStyle = 'rgba(8,10,12,0.85)';
+    const riv = (x, y) => { g.beginPath(); g.arc(x, y, 1.7, 0, 7); g.fill(); };
+    for (let i = 0; i <= cols; i++) for (let y = 9; y < h; y += 26) riv(i * pw + (i === cols ? -5 : 5), y);
+    for (let j = 0; j <= rows; j++) for (let x = 9; x < w; x += 26) riv(x, j * ph + (j === rows ? -5 : 5));
+    if (vent) {
+      const vx = w * 0.66, vy = h * 0.16, vw = w * 0.17, vh = h * 0.34;
+      g.fillStyle = 'rgba(0,0,0,0.35)'; g.fillRect(vx, vy, vw, vh);
+      g.fillStyle = 'rgba(0,0,0,0.65)';
+      for (let s = 0; s < 5; s++) g.fillRect(vx + 4, vy + 5 + s * (vh - 10) / 5, vw - 8, 3);
+      g.strokeStyle = 'rgba(255,255,255,0.13)'; g.lineWidth = 1.5; g.strokeRect(vx, vy, vw, vh);
+    }
+    g.fillStyle = 'rgba(0,0,0,0.26)'; g.fillRect(0, h * 0.82, w, h * 0.06);
+    g.fillStyle = 'rgba(255,255,255,0.09)'; g.fillRect(0, h * 0.82, w, 1.5);
+    g.font = 'bold 12px monospace'; g.fillStyle = 'rgba(228,238,240,0.50)';
+    for (const [lx, ly, tx] of labels) g.fillText(tx, lx * w, ly * h);
+    for (let i = 0; i < 26; i++) {
+      g.fillStyle = R() > 0.5 ? 'rgba(255,255,255,0.045)' : 'rgba(0,0,0,0.06)';
+      g.fillRect(R() * w, R() * h, 10 + R() * 48, 1.3);
+    }
+    const gr2 = g.createLinearGradient(0, h * 0.85, 0, h);
+    gr2.addColorStop(0, 'rgba(0,0,0,0)'); gr2.addColorStop(1, 'rgba(0,0,0,0.22)');
+    g.fillStyle = gr2; g.fillRect(0, h * 0.85, w, h * 0.15);
+  };
+}
+function floorDrawV3(base, seed) {
+  return (g, w, h) => {
+    const R = srandV3(seed);
+    g.fillStyle = base; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 2; i++) for (let j = 0; j < 3; j++) {
+      const v = (R() - 0.5) * 0.17;
+      g.fillStyle = v > 0 ? `rgba(255,255,255,${v.toFixed(3)})` : `rgba(0,0,0,${(-v).toFixed(3)})`;
+      g.fillRect(i * w / 2 + 1, j * h / 3 + 1, w / 2 - 2, h / 3 - 2);
+    }
+    /* V3.2: worn patches + scuff arcs — the V3.1 plates still read as a
+       smooth gradient at grazing angles; broad low-alpha wear breaks the
+       plates up into used deck */
+    for (let i = 0; i < 6; i++) {
+      const ex = R() * w, ey = R() * h, er = 30 + R() * 85;
+      const eg = g.createRadialGradient(ex, ey, 2, ex, ey, er);
+      const dark = R() > 0.35;
+      eg.addColorStop(0, dark ? 'rgba(0,0,0,0.16)' : 'rgba(255,255,255,0.07)');
+      eg.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = eg; g.beginPath(); g.arc(ex, ey, er, 0, 7); g.fill();
+    }
+    g.strokeStyle = 'rgba(0,0,0,0.10)'; g.lineWidth = 2;
+    for (let i = 0; i < 7; i++) {
+      g.beginPath(); g.arc(R() * w, R() * h, 14 + R() * 40, R() * 3, R() * 3 + 1.1); g.stroke();
+    }
+    g.fillStyle = 'rgba(255,255,255,0.09)';
+    for (let y = 7; y < h; y += 15) for (let x = 7 + ((y / 15 | 0) % 2) * 7; x < w; x += 15) { g.beginPath(); g.arc(x, y, 1.6, 0, 7); g.fill(); }
+    g.strokeStyle = 'rgba(0,0,0,0.75)'; g.lineWidth = 4;
+    g.beginPath(); g.moveTo(w / 2, 0); g.lineTo(w / 2, h); g.stroke();
+    for (let j = 1; j < 3; j++) { g.beginPath(); g.moveTo(0, j * h / 3); g.lineTo(w, j * h / 3); g.stroke(); }
+    g.fillStyle = 'rgba(8,10,12,0.8)';
+    for (let x = 12; x < w; x += 30) { g.beginPath(); g.arc(x, 6, 1.8, 0, 7); g.arc(x, h - 6, 1.8, 0, 7); g.fill(); }
+    for (let i = 0; i < 34; i++) {
+      g.fillStyle = R() > 0.45 ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.08)';
+      g.fillRect(R() * w, R() * h, 14 + R() * 60, 1.6);
+    }
+  };
+}
+function ceilDrawV3(base, seed) {
+  return (g, w, h) => {
+    const R = srandV3(seed);
+    g.fillStyle = base; g.fillRect(0, 0, w, h);
+    const cols = 4, rows = 2, pw = w / cols, ph = h / rows;
+    for (let i = 0; i < cols; i++) for (let j = 0; j < rows; j++) {
+      const v = (R() - 0.5) * 0.07;
+      g.fillStyle = v > 0 ? `rgba(255,255,255,${v.toFixed(3)})` : `rgba(0,0,0,${(-v).toFixed(3)})`;
+      g.fillRect(i * pw + 1, j * ph + 1, pw - 2, ph - 2);
+      g.strokeStyle = 'rgba(0,0,0,0.3)'; g.lineWidth = 2;
+      g.strokeRect(i * pw + pw * 0.18, j * ph + ph * 0.2, pw * 0.64, ph * 0.6);
+    }
+    g.strokeStyle = 'rgba(0,0,0,0.55)'; g.lineWidth = 2;
+    for (let i = 0; i <= cols; i++) { g.beginPath(); g.moveTo(i * pw, 0); g.lineTo(i * pw, h); g.stroke(); }
+    for (let j = 0; j <= rows; j++) { g.beginPath(); g.moveTo(0, j * ph); g.lineTo(w, j * ph); g.stroke(); }
+    g.fillStyle = 'rgba(0,0,0,0.3)'; g.fillRect(0, h * 0.47, w, h * 0.06);
+  };
+}
+/* console / MFD screen canvases (static, rich) */
+function scopeDrawV3(label) {
+  return (g, w, h) => {
+    g.fillStyle = '#06121c'; g.fillRect(0, 0, w, h);
+    g.strokeStyle = 'rgba(90,200,255,0.4)'; g.lineWidth = 1.5;
+    for (let i = 1; i < 5; i++) { g.beginPath(); g.arc(w / 2, h / 2, i * h / 9.5, 0, 7); g.stroke(); }
+    g.beginPath(); g.moveTo(w / 2, 6); g.lineTo(w / 2, h - 6); g.moveTo(6, h / 2); g.lineTo(w - 6, h / 2); g.stroke();
+    const R = srandV3(77);
+    g.fillStyle = 'rgba(90,200,255,0.20)';
+    g.beginPath(); g.moveTo(w / 2, h / 2); g.arc(w / 2, h / 2, h / 2.1, -0.9, -0.25); g.closePath(); g.fill();
+    g.strokeStyle = 'rgba(170,240,255,0.9)'; g.beginPath(); g.moveTo(w / 2, h / 2); g.lineTo(w / 2 + Math.cos(-0.25) * h / 2.1, h / 2 + Math.sin(-0.25) * h / 2.1); g.stroke();
+    for (let i = 0; i < 7; i++) {
+      const bx = w / 2 + (R() - 0.5) * w * 0.66, by = h / 2 + (R() - 0.5) * h * 0.62;
+      g.fillStyle = i === 2 ? 'rgba(255,170,80,0.95)' : 'rgba(140,230,255,0.9)';
+      g.beginPath(); g.arc(bx, by, 3.4, 0, 7); g.fill(); g.fillRect(bx + 6, by - 1.5, 9, 2.4);
+    }
+    g.fillStyle = 'rgba(160,255,205,0.85)'; g.font = 'bold 13px monospace'; g.fillText(label, 10, 20);
+    g.fillStyle = 'rgba(160,255,205,0.5)'; g.font = '11px monospace'; g.fillText('RNG 40', w - 62, h - 10);
+  };
+}
+function gaugeDrawV3(label) {
+  return (g, w, h) => {
+    g.fillStyle = '#0a141d'; g.fillRect(0, 0, w, h);
+    const dial = (cx, cy, r, frac, red) => {
+      g.strokeStyle = 'rgba(200,230,255,0.75)'; g.lineWidth = 2;
+      g.beginPath(); g.arc(cx, cy, r, 0, 7); g.stroke();
+      for (let i = 0; i <= 10; i++) { const a = Math.PI * 0.75 + i * Math.PI * 1.5 / 10; g.beginPath(); g.moveTo(cx + Math.cos(a) * r * 0.82, cy + Math.sin(a) * r * 0.82); g.lineTo(cx + Math.cos(a) * r * 0.95, cy + Math.sin(a) * r * 0.95); g.stroke(); }
+      if (red) { g.strokeStyle = 'rgba(255,90,70,0.9)'; g.beginPath(); g.arc(cx, cy, r * 0.9, Math.PI * 0.75 + 8.2 * Math.PI * 1.5 / 10, Math.PI * 0.75 + Math.PI * 1.5); g.stroke(); g.strokeStyle = 'rgba(200,230,255,0.75)'; }
+      const na = Math.PI * 0.75 + frac * Math.PI * 1.5;
+      g.strokeStyle = '#ffd9a0'; g.lineWidth = 3; g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx + Math.cos(na) * r * 0.78, cy + Math.sin(na) * r * 0.78); g.stroke();
+      g.fillStyle = '#ffd9a0'; g.beginPath(); g.arc(cx, cy, 3, 0, 7); g.fill();
+    };
+    dial(52, 62, 34, 0.72, true); dial(128, 62, 34, 0.55, false);
+    g.fillStyle = 'rgba(160,255,205,0.9)'; g.font = 'bold 12px monospace';
+    g.fillText('N1 92', 32, 122); g.fillText('EGT 611', 104, 122);
+    for (let r = 0; r < 4; r++) {
+      const y = 26 + r * 30, v = [0.8, 0.62, 0.9, 0.45][r];
+      g.fillStyle = 'rgba(120,220,170,0.35)'; g.fillRect(178, y, 66, 9);
+      g.fillStyle = 'rgba(120,255,180,0.9)'; g.fillRect(178, y, 66 * v, 9);
+    }
+    g.fillStyle = 'rgba(160,255,205,0.85)'; g.font = 'bold 13px monospace'; g.fillText(label, 178, 16 + 132);
+    g.fillStyle = 'rgba(255,190,90,0.9)'; g.font = '12px monospace'; g.fillText('FUEL 78%', 178, 152);
+  };
+}
+function navDrawV3(label) {
+  return (g, w, h) => {
+    g.fillStyle = '#0a1620'; g.fillRect(0, 0, w, h);
+    g.strokeStyle = 'rgba(90,140,200,0.25)'; g.lineWidth = 1;
+    for (let x = 0; x < w; x += 32) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke(); }
+    for (let y = 0; y < h; y += 32) { g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); }
+    g.strokeStyle = '#5a7a52'; g.lineWidth = 3; g.beginPath();
+    g.moveTo(0, h * 0.78); g.bezierCurveTo(w * 0.3, h * 0.6, w * 0.45, h * 0.85, w * 0.7, h * 0.62); g.bezierCurveTo(w * 0.85, h * 0.48, w * 0.95, h * 0.55, w, h * 0.44); g.stroke();
+    g.strokeStyle = 'rgba(255,190,90,0.9)'; g.lineWidth = 2; g.setLineDash([8, 5]);
+    g.beginPath(); g.moveTo(w * 0.14, h * 0.84); g.lineTo(w * 0.5, h * 0.5); g.lineTo(w * 0.84, h * 0.2); g.stroke(); g.setLineDash([]);
+    g.fillStyle = '#e8f2ff';
+    g.beginPath(); g.moveTo(w * 0.5, h * 0.42); g.lineTo(w * 0.5 - 7, h * 0.58); g.lineTo(w * 0.5 + 7, h * 0.58); g.closePath(); g.fill();
+    g.fillStyle = 'rgba(255,190,90,0.95)';
+    for (const [x, y] of [[0.14, 0.84], [0.84, 0.2]]) { g.beginPath(); g.arc(w * x, h * y, 4.5, 0, 7); g.fill(); }
+    g.fillStyle = 'rgba(190,225,255,0.9)'; g.font = 'bold 12px monospace'; g.fillText(label, 10, 20);
+    g.font = '11px monospace'; g.fillStyle = 'rgba(190,225,255,0.6)';
+    g.fillText('WP1', w * 0.14 - 8, h * 0.84 - 10); g.fillText('WP2', w * 0.84 - 8, h * 0.2 - 10);
+    g.fillText('CRS 168  SPD 12.4', 10, h - 10);
+  };
+}
+function textDrawV3(title, rows) {
+  return (g, w, h) => {
+    g.fillStyle = '#071018'; g.fillRect(0, 0, w, h);
+    g.fillStyle = 'rgba(64,255,150,0.16)'; g.fillRect(0, 0, w, 26);
+    g.fillStyle = '#8fffbc'; g.font = 'bold 14px monospace'; g.fillText(title, 10, 18);
+    g.font = '12.5px monospace';
+    rows.forEach(([k, v, warn], i) => {
+      const y = 48 + i * 21;
+      g.fillStyle = warn ? 'rgba(255,170,80,0.95)' : 'rgba(64,255,150,0.8)';
+      g.fillRect(10, y - 9, 8, 8);
+      g.fillStyle = 'rgba(190,255,215,0.85)'; g.fillText(k, 26, y);
+      g.fillStyle = warn ? 'rgba(255,170,80,0.95)' : 'rgba(120,255,180,0.75)'; g.fillText(v, w - 52, y);
+    });
+  };
+}
+const btnStripTexV3 = canvasTex(256, 48, (g, w, h) => {
+  g.fillStyle = '#11161c'; g.fillRect(0, 0, w, h);
+  const R = srandV3(31);
+  for (let r = 0; r < 2; r++) for (let i = 0; i < 9; i++) {
+    const lit = R();
+    g.fillStyle = lit > 0.86 ? '#ff5040' : lit > 0.68 ? '#ffb84d' : lit > 0.4 ? '#39ff88' : '#1d4d33';
+    g.beginPath(); g.roundRect(6 + i * 27, 5 + r * 22, 21, 15, 3); g.fill();
+    g.fillStyle = 'rgba(255,255,255,0.25)'; g.fillRect(6 + i * 27, 5 + r * 22, 21, 3);
+  }
 }, {srgb: true});
-const chartTexV3 = canvasTex(512, 256, (g, w, h) => {
-  g.fillStyle = '#c8cfc0'; g.fillRect(0, 0, w, h);
-  g.strokeStyle = 'rgba(90,110,90,0.35)'; g.lineWidth = 1;
-  for (let x = 0; x < w; x += 32) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke(); }
-  for (let y = 0; y < h; y += 32) { g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); }
-  g.strokeStyle = '#5a6e7a'; g.lineWidth = 3; g.beginPath();
-  g.moveTo(0, 190); g.bezierCurveTo(120, 150, 190, 210, 300, 150); g.bezierCurveTo(390, 105, 450, 130, 512, 96); g.stroke();
-  g.strokeStyle = '#b3312a'; g.lineWidth = 2.5; g.setLineDash([10, 6]);
-  g.beginPath(); g.moveTo(40, 220); g.lineTo(250, 120); g.lineTo(470, 60); g.stroke(); g.setLineDash([]);
-  g.fillStyle = '#33506b';
-  for (const [x, y] of [[40, 220], [250, 120], [470, 60]]) { g.beginPath(); g.arc(x, y, 6, 0, 7); g.fill(); }
+const keyGridTexV3 = canvasTex(128, 96, (g, w, h) => {
+  g.fillStyle = '#141a20'; g.fillRect(0, 0, w, h);
+  const R = srandV3(97);
+  for (let r = 0; r < 5; r++) for (let i = 0; i < 7; i++) {
+    const v = 0.75 + R() * 0.5;
+    g.fillStyle = `rgb(${42 * v | 0},${50 * v | 0},${58 * v | 0})`;
+    g.fillRect(4 + i * 17.5, 4 + r * 18, 14, 13);
+    g.fillStyle = 'rgba(255,255,255,0.13)'; g.fillRect(4 + i * 17.5, 4 + r * 18, 14, 2.5);
+  }
 }, {srgb: true});
-const sideScrTexV3 = canvasTex(256, 256, (g, w, h) => {
-  g.fillStyle = '#071018'; g.fillRect(0, 0, w, h);
-  g.strokeStyle = 'rgba(90,200,255,0.4)';
-  for (let i = 1; i < 5; i++) { g.beginPath(); g.arc(128, 128, i * 24, 0, 7); g.stroke(); }
-  g.beginPath(); g.moveTo(128, 8); g.lineTo(128, 248); g.moveTo(8, 128); g.lineTo(248, 128); g.stroke();
-  g.fillStyle = 'rgba(140,230,255,0.9)';
-  for (const [x, y] of [[170, 84], [196, 108], [88, 170], [150, 196]]) { g.beginPath(); g.arc(x, y, 4, 0, 7); g.fill(); }
-  g.fillStyle = 'rgba(255,170,80,0.9)'; g.beginPath(); g.arc(104, 66, 5, 0, 7); g.fill();
-}, {srgb: true});
+const glowTexV3 = canvasTex(128, 128, (g) => {
+  const rg = g.createRadialGradient(64, 64, 2, 64, 64, 62);
+  rg.addColorStop(0, 'rgba(255,255,255,0.9)'); rg.addColorStop(0.4, 'rgba(255,255,255,0.32)'); rg.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = rg; g.fillRect(0, 0, 128, 128);
+});
+function glowPoolV3(parent, w, d, color, opacity, x, y, z) {
+  const p = new THREE.Mesh(new THREE.PlaneGeometry(w, d),
+    new THREE.MeshBasicMaterial({map: glowTexV3, color, transparent: true, opacity, depthWrite: false, blending: THREE.AdditiveBlending}));
+  p.rotation.x = -Math.PI / 2; p.position.set(x, y, z); parent.add(p); return p;
+}
 
-/* ---------- BRIDGE INTERIOR (inside the tier-3 house; floor = tier-2 roof 13.42, windows = the glass band) ---------- */
-const bridgeSet = new THREE.Group(); hero.g.add(bridgeSet);
-box(9.4, 0.14, 11.8, intFloorMat, 0, 13.42, -6, bridgeSet);                 // floor
-box(9.4, 0.14, 11.8, intDarkMat, 0, 16.56, -6, bridgeSet);                  // ceiling
-box(9.4, 3.2, 0.14, intWallMat, 0, 15.0, -11.95, bridgeSet);                // back wall
-box(0.14, 3.2, 11.8, intWallMat, -4.68, 15.0, -6, bridgeSet);               // side walls
-box(0.14, 3.2, 11.8, intWallMat, 4.68, 15.0, -6, bridgeSet);
-box(9.4, 1.35, 0.14, intWallMat, 0, 14.05, -0.05, bridgeSet);               // front wall below the window band
-box(9.4, 0.32, 0.14, intWallMat, 0, 16.42, -0.05, bridgeSet);               // front wall above the band
-for (let i = 0; i <= 6; i++) box(0.14, 1.56, 0.16, intDarkMat, -4.5 + i * 1.5, 15.49, -0.05, bridgeSet); // window mullions
-box(8.6, 0.75, 0.8, intDarkMat, 0, 13.85, -1.15, bridgeSet);                // front console run under the windows
-for (const sx of [-3, -1, 1, 3]) {                                          // console screens (glowing, sloped)
-  const sc = new THREE.Mesh(new THREE.PlaneGeometry(1.9, 0.85), new THREE.MeshBasicMaterial({map: consoleTexV3}));
-  sc.position.set(sx, 14.38, -1.02); sc.rotation.x = -0.34; bridgeSet.add(sc);
-}
-box(0.6, 1.0, 2.4, intDarkMat, -4.3, 14.0, -5, bridgeSet);                  // side console (port)
-{
-  const sc = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 0.95), new THREE.MeshBasicMaterial({map: sideScrTexV3}));
-  sc.position.set(-3.96, 14.35, -5); sc.rotation.y = Math.PI / 2; sc.rotation.x = -0.3; bridgeSet.add(sc);
-}
-box(2.4, 0.08, 1.4, intDarkMat, 2.9, 14.02, -8.6, bridgeSet);               // chart table (aft starboard)
-for (const [lx, lz] of [[1.85, -9.2], [3.95, -9.2], [1.85, -8.0], [3.95, -8.0]])
-  box(0.08, 0.62, 0.08, intDarkMat, lx, 13.7, lz, bridgeSet);
-{
-  const ch = new THREE.Mesh(new THREE.PlaneGeometry(2.25, 1.25), new THREE.MeshStandardMaterial({map: chartTexV3, roughness: 0.85, metalness: 0, envMapIntensity: 0.45}));
-  ch.rotation.x = -Math.PI / 2; ch.position.set(2.9, 14.07, -8.6); bridgeSet.add(ch);
-}
-for (const lz of [-3.5, -8.5]) {                                           // ceiling light panels
-  const lp = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.05, 0.7), new THREE.MeshBasicMaterial({color: 0xfff3da}));
-  lp.position.set(0, 16.47, lz); bridgeSet.add(lp);
-}
-const bridgeLight = new THREE.PointLight(0xffe8c8, 60, 17, 2);
-bridgeLight.position.set(0, 16.0, -6); bridgeSet.add(bridgeLight);
+/* ---------- interior materials (textured, PBR) ---------- */
+const cicWallMatV3 = new THREE.MeshStandardMaterial({map: canvasTex(1024, 160, panelDrawV3('#242d36', 6, 1, 1234, [[0.03, 0.3, 'CIC-04'], [0.52, 0.3, 'AIR DEFENSE'], [0.8, 0.72, 'NO STEP']], true), {srgb: true}), metalness: 0.35, roughness: 0.78, envMapIntensity: 0.3});
+const cicCeilMatV3 = new THREE.MeshStandardMaterial({map: canvasTex(1024, 256, ceilDrawV3('#1c232b', 4321), {srgb: true}), metalness: 0.25, roughness: 0.9, envMapIntensity: 0.18});
+const cicFloorTexV3 = canvasTex(512, 512, floorDrawV3('#252d36', 555), {srgb: true});
+cicFloorTexV3.wrapS = cicFloorTexV3.wrapT = THREE.RepeatWrapping; cicFloorTexV3.repeat.set(3, 6); // V3.1: tiled plates (~2.1 m) — untiled, the texture stretched over 29 m and read as a smooth gradient slab
+const cicFloorMatV3 = new THREE.MeshStandardMaterial({map: cicFloorTexV3, bumpMap: cicFloorTexV3, bumpScale: 0.6, metalness: 0.5, roughness: 0.45, envMapIntensity: 0.8}); // V3.2: bump from the same canvas — plate seams/dots catch the glow pools instead of smearing flat
+const brgWallMatV3 = new THREE.MeshStandardMaterial({map: canvasTex(1024, 256, panelDrawV3('#3d4954', 5, 2, 2345, [[0.04, 0.28, 'BRIDGE'], [0.62, 0.28, 'NAV-02']], true), {srgb: true}), metalness: 0.35, roughness: 0.74, envMapIntensity: 0.4});
+const brgCeilMatV3 = new THREE.MeshStandardMaterial({map: canvasTex(1024, 256, ceilDrawV3('#2b343e', 5432), {srgb: true}), metalness: 0.25, roughness: 0.88, envMapIntensity: 0.22});
+const brgFloorTexV3 = canvasTex(512, 512, floorDrawV3('#2a323c', 777), {srgb: true});
+brgFloorTexV3.wrapS = brgFloorTexV3.wrapT = THREE.RepeatWrapping; brgFloorTexV3.repeat.set(2, 3);
+const brgFloorMatV3 = new THREE.MeshStandardMaterial({map: brgFloorTexV3, bumpMap: brgFloorTexV3, bumpScale: 0.6, metalness: 0.5, roughness: 0.48, envMapIntensity: 0.75}); // V3.2: bump, same reasoning as the CIC floor
+const consoleBodyCIC = new THREE.MeshStandardMaterial({map: canvasTex(512, 256, panelDrawV3('#1d242d', 3, 1, 3456, [], false), {srgb: true}), metalness: 0.4, roughness: 0.62, envMapIntensity: 0.45});
+const consoleBodyBRG = new THREE.MeshStandardMaterial({map: canvasTex(512, 256, panelDrawV3('#333f4b', 3, 1, 4567, [], false), {srgb: true}), metalness: 0.4, roughness: 0.6, envMapIntensity: 0.5});
+const trayMatV3 = new THREE.MeshStandardMaterial({color: 0x272e36, metalness: 0.3, roughness: 0.68, envMapIntensity: 0.15}); // V3.1: darker/rougher — at 0.4 env the ceiling conduits caught the sky PMREM and glowed like fluorescent tubes
+const chairMatV3 = new THREE.MeshStandardMaterial({color: 0x1a2027, metalness: 0.3, roughness: 0.7, envMapIntensity: 0.35});
+const redLampMatV3 = new THREE.MeshBasicMaterial({color: 0xff2a18});
+const lightPanelMatV3 = new THREE.MeshBasicMaterial({color: 0xe9e0c9}); // V3.1: slightly dimmer — pure warm white blew out to a featureless slab on the bridge ceiling
+const scopeScrTexV3 = canvasTex(256, 176, scopeDrawV3('SCOPE'), {srgb: true});
+const gaugeScrTexV3 = canvasTex(256, 176, gaugeDrawV3('FCS'), {srgb: true});
+const navScrTexV3 = canvasTex(256, 176, navDrawV3('NAV'), {srgb: true});
+const statusScrTexV3 = canvasTex(256, 176, textDrawV3('SYSTEM STATUS', [['RADAR', 'OK'], ['COMMS', 'OK'], ['FCS', 'OK'], ['IFF', 'WARN', 1], ['ECM', 'OK'], ['NAV', 'OK']]), {srgb: true});
+const cicBoardTexV3 = canvasTex(256, 176, textDrawV3('WATCH STATIONS', [['SCOPE', 'ON'], ['TRACKS', '10'], ['WEAPONS', 'FREE', 1], ['COMMS', 'OK'], ['IFF', 'WARN', 1], ['MODE', 'AAW']]), {srgb: true});
 
-/* ---------- CIC / CONTROL ROOM (inside the tier-1 house; dark, radar glow + red light) ---------- */
+/* ---------- console + chair builders ---------- */
+function makeConsoleV3(parent, x, z, baseY, w, scrTex, bodyMat, riserH = 0.52) {
+  const grp = new THREE.Group(); grp.position.set(x, baseY, z); parent.add(grp);
+  box(w, 0.72, 0.95, bodyMat, 0, 0.36, 0, grp);
+  box(w + 0.08, 0.05, 1.06, bodyMat, 0, 0.745, 0, grp);
+  box(0.05, 0.55, 0.9, bodyMat, -w / 2 - 0.02, 0.45, 0, grp);
+  box(0.05, 0.55, 0.9, bodyMat, w / 2 + 0.02, 0.45, 0, grp);
+  const riser = box(w * 0.84, riserH, 0.07, bodyMat, 0, 0.77 + riserH / 2 - 0.03, 0.28, grp);
+  riser.rotation.x = 0.62;
+  const sc = new THREE.Mesh(new THREE.PlaneGeometry(w * 0.78, riserH * 0.84), new THREE.MeshBasicMaterial({map: scrTex}));
+  sc.rotation.set(0.62, Math.PI, 0);
+  sc.position.set(0, 0.77 + riserH / 2 - 0.03 + 0.58 * 0.045, 0.28 - 0.81 * 0.045);
+  grp.add(sc);
+  const bt = new THREE.Mesh(new THREE.PlaneGeometry(w * 0.72, 0.10), new THREE.MeshBasicMaterial({map: btnStripTexV3}));
+  bt.rotation.x = -Math.PI / 2 + 0.16; bt.position.set(0, 0.775, -0.14); grp.add(bt);
+  const kt = new THREE.Mesh(new THREE.PlaneGeometry(w * 0.58, 0.22), new THREE.MeshStandardMaterial({map: keyGridTexV3, roughness: 0.85, metalness: 0.1, envMapIntensity: 0.3}));
+  kt.rotation.x = -Math.PI / 2; kt.position.set(0, 0.775, -0.37); grp.add(kt);
+  return grp;
+}
+function makeChairV3(parent, x, z, baseY) {
+  const grp = new THREE.Group(); grp.position.set(x, baseY, z); parent.add(grp);
+  box(0.52, 0.05, 0.5, chairMatV3, 0, 0.03, 0, grp);
+  cyl(0.045, 0.045, 0.48, chairMatV3, 0, 0.28, 0, grp, 10);
+  box(0.56, 0.07, 0.52, chairMatV3, 0, 0.55, 0, grp);
+  box(0.56, 0.72, 0.07, chairMatV3, 0, 0.76, -0.27, grp);   // V3.1: back lowered (top = baseY+1.12) — at 1.32 it hid the seated operator's whole head from behind
+  box(0.3, 0.13, 0.06, chairMatV3, 0, 1.10, -0.28, grp);
+  box(0.50, 0.05, 0.014, new THREE.MeshStandardMaterial({color: 0x39424e, metalness: 0.3, roughness: 0.65, envMapIntensity: 0.4}), 0, 1.02, -0.312, grp); // V3.2: upholstery stripe across the chair back (the backs face the S4 camera — a plain slab read as a box)
+  return grp;
+}
+
+/* ---------- CIC / CONTROL ROOM (inside the tier-1 house; floor top 7.29, ceiling underside 9.04) ---------- */
 const cicSet = new THREE.Group(); hero.g.add(cicSet);
-box(12.7, 0.14, 29.4, intFloorMat, 0, 7.22, -4, cicSet);                    // floor
-box(12.7, 0.14, 29.4, cicWallMat, 0, 9.11, -4, cicSet);                     // ceiling — MUST stay below y 9.07: the tier-1 window-row box's textured underside hangs at 9.07 and renders from below (QC round 1: it filled the frame with streaks)
-box(0.14, 1.86, 29.4, cicWallMat, -6.32, 8.15, -4, cicSet);                 // side walls
-box(0.14, 1.86, 29.4, cicWallMat, 6.32, 8.15, -4, cicSet);
-box(12.7, 1.86, 0.14, cicWallMat, 0, 8.15, -18.85, cicSet);                 // back wall
-box(12.7, 1.86, 0.14, cicWallMat, 0, 8.15, 3.0, cicSet);                    // front wall at z 3 (room compressed in QC round 2 so the scope + operators read BIG; the empty aft half of tier-1 stays dark behind the camera)
-/* big radar / tactical display — canvas redrawn every frame (sweep is a function of t) */
-const radarCanvasV3 = document.createElement('canvas'); radarCanvasV3.width = 768; radarCanvasV3.height = 288;
+box(12.7, 0.14, 29.4, cicFloorMatV3, 0, 7.22, -4, cicSet);                 // floor (textured plates)
+box(12.7, 0.14, 29.4, cicCeilMatV3, 0, 9.11, -4, cicSet);                  // ceiling — MUST stay below y 9.225: the tier-1 window-row box's textured underside hangs at 9.225 and renders from below (V3 QC round 1)
+box(0.14, 1.86, 29.4, cicWallMatV3, -6.32, 8.15, -4, cicSet);              // side walls (panelled)
+box(0.14, 1.86, 29.4, cicWallMatV3, 6.32, 8.15, -4, cicSet);
+box(12.7, 1.86, 0.14, cicWallMatV3, 0, 8.15, -18.85, cicSet);              // back wall
+box(12.7, 1.86, 0.14, cicWallMatV3, 0, 8.15, 3.0, cicSet);                 // front wall (board mounted on it)
+/* ceiling dressing: cable trays, cross ducts, conduit runs, red battle lamps */
+box(0.5, 0.07, 17, trayMatV3, -2.9, 9.0, -6, cicSet);
+box(0.5, 0.07, 17, trayMatV3, 2.9, 9.0, -6, cicSet);
+box(6.2, 0.10, 0.8, trayMatV3, 0, 8.99, -3.2, cicSet);
+box(6.2, 0.10, 0.8, trayMatV3, 0, 8.99, 1.2, cicSet);
+tube(new THREE.Vector3(0.42, 8.96, -16), new THREE.Vector3(0.42, 8.96, 2.6), 0.05, trayMatV3, cicSet);
+tube(new THREE.Vector3(0.68, 8.94, -16), new THREE.Vector3(0.68, 8.94, 2.6), 0.03, trayMatV3, cicSet);
+tube(new THREE.Vector3(-6.2, 8.97, -14), new THREE.Vector3(-6.2, 8.97, 2.5), 0.035, trayMatV3, cicSet);
+tube(new THREE.Vector3(6.2, 8.97, -14), new THREE.Vector3(6.2, 8.97, 2.5), 0.035, trayMatV3, cicSet);
+for (const lx of [-1.7, 1.7]) box(0.5, 0.06, 0.2, redLampMatV3, lx, 9.01, 0.6, cicSet);
+box(0.5, 0.06, 0.2, redLampMatV3, 0, 9.01, -4.5, cicSet);
+/* V3.1: the hanging watch-stations board was removed — from the closer S4
+   camera it sat permanently outside the narrow portrait cone (never visible
+   in any QC frame), so it only cost geometry. */
+/* big tactical board — canvas redrawn every frame (sweep is a function of t) */
+const radarCanvasV3 = document.createElement('canvas'); radarCanvasV3.width = 1024; radarCanvasV3.height = 256;
 const radarCtxV3 = radarCanvasV3.getContext('2d');
 const radarTexV3 = new THREE.CanvasTexture(radarCanvasV3); radarTexV3.colorSpace = THREE.SRGBColorSpace;
+box(6.8, 1.72, 0.12, consoleBodyCIC, 0.35, 8.24, 2.96, cicSet);            // bezel — V3.1: board shifted +0.65 so the radar scope stays inside the closer camera's cone; round 3: raised 0.08 (plane top flush with the 9.04 ceiling underside) so more of it clears the console sightline
 {
-  const scr = new THREE.Mesh(new THREE.PlaneGeometry(6.4, 1.5), new THREE.MeshBasicMaterial({map: radarTexV3}));
-  scr.position.set(0, 8.25, 2.88); scr.rotation.y = Math.PI; cicSet.add(scr);
-  box(6.7, 1.8, 0.12, intDarkMat, 0, 8.25, 2.95, cicSet);                   // screen bezel (behind the plane)
+  const scr = new THREE.Mesh(new THREE.PlaneGeometry(6.4, 1.6), new THREE.MeshBasicMaterial({map: radarTexV3}));
+  scr.position.set(0.35, 8.24, 2.88); scr.rotation.y = Math.PI; cicSet.add(scr);
+  const label = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 0.17), new THREE.MeshBasicMaterial({map: canvasTex(512, 28, (g, w, h) => {
+    g.fillStyle = '#0a2013'; g.fillRect(0, 0, w, h);
+    g.fillStyle = '#8fffbc'; g.font = 'bold 19px monospace'; g.textAlign = 'center';
+    g.fillText('TACTICAL PICTURE — AIR DEFENSE', w / 2, 20);
+  }, {srgb: true})}));
+  label.position.set(0.35, 8.90, 2.90); label.rotation.y = Math.PI; cicSet.add(label);
 }
-for (const sx of [-1, 1]) {                                                // side wall plot screens
-  const sc = new THREE.Mesh(new THREE.PlaneGeometry(2.3, 1.1), new THREE.MeshBasicMaterial({map: sideScrTexV3}));
-  sc.position.set(sx * 6.22, 8.3, 1.5); sc.rotation.y = -sx * Math.PI / 2; cicSet.add(sc);
+for (const sx of [-1, 1]) {                                                // side wall plot/status screens
+  const sc = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 1.25), new THREE.MeshBasicMaterial({map: sx < 0 ? scopeScrTexV3 : statusScrTexV3}));
+  sc.position.set(sx * 6.22, 8.3, 0.8); sc.rotation.y = -sx * Math.PI / 2; cicSet.add(sc);
+  box(2.75, 1.4, 0.08, consoleBodyCIC, sx * 6.28, 8.3, 0.8, cicSet).rotation.y = 0; // bezel slab behind
 }
-for (const sx of [-1.9, 1.9]) {                                            // operator consoles + sloped screens + chairs
-  box(3.0, 0.8, 1.0, intDarkMat, sx, 7.62, -0.6, cicSet);
-  const sc = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 0.62), new THREE.MeshBasicMaterial({map: consoleTexV3}));
-  sc.position.set(sx, 8.18, -0.88); sc.rotation.x = -0.46; cicSet.add(sc);
-  box(0.55, 0.5, 0.55, intDarkMat, sx, 7.45, -1.85, cicSet);
-  box(0.55, 0.75, 0.12, intDarkMat, sx, 7.95, -2.1, cicSet);
+/* operator consoles + chairs (operators sit BETWEEN camera and consoles) */
+makeConsoleV3(cicSet, -1.82, -0.85, 7.29, 2.0, scopeScrTexV3, consoleBodyCIC, 0.34);
+makeConsoleV3(cicSet, 1.02, -0.85, 7.29, 2.0, gaugeScrTexV3, consoleBodyCIC, 0.34);
+makeChairV3(cicSet, -1.42, -2.15, 7.29);
+makeChairV3(cicSet, 1.02, -2.15, 7.29);
+/* centre tactical plot table: low, glowing top (a horizontal map the watch works over) */
+box(2.2, 0.34, 1.1, consoleBodyCIC, 0, 7.46, 0.6, cicSet);
+{
+  const plot = new THREE.Mesh(new THREE.PlaneGeometry(2.05, 0.95), new THREE.MeshBasicMaterial({map: navScrTexV3}));
+  plot.rotation.x = -Math.PI / 2; plot.position.set(0, 7.635, 0.6); cicSet.add(plot);
 }
-box(2.2, 0.7, 0.9, intDarkMat, 0, 7.55, 0.9, cicSet);                       // centre console
-/* (QC round 3 tried red ceiling strips here — from the camera they read as huge floating
-   red slabs, so they were removed; the red point light's ceiling pool gives the definition.) */
-const cicRed = new THREE.PointLight(0xff3020, 10, 16, 2);
-cicRed.position.set(0, 8.8, -0.5); cicSet.add(cicRed);
-const cicGlow = new THREE.PointLight(0x51ff96, 16, 10, 2);
-cicGlow.position.set(0, 8.7, 1.8); cicSet.add(cicGlow);
+glowPoolV3(cicSet, 4.6, 2.8, 0x1dff74, 0.09, -0.2, 7.30, 0.9);            // scope glow spilled on the floor plates (V3.1 round 3: smaller/dimmer — the big soft pool washed the floor texture out)
+/* floor walkway: a darker deck strip + dim guide-light lines down the room's
+   centre — GEOMETRY, not texture, so it survives the grazing camera angle
+   that smears the floor plates into a smooth gradient (rounds 1-3) */
+const walkwayMatV3 = new THREE.MeshStandardMaterial({color: 0x11161c, metalness: 0.4, roughness: 0.6, envMapIntensity: 0.5});
+const guideMatV3 = new THREE.MeshBasicMaterial({color: 0x2a7a4a});
+box(2.4, 0.03, 16, walkwayMatV3, -0.4, 7.315, -3, cicSet);
+for (const wx of [-1.52, 0.72]) box(0.05, 0.032, 16, guideMatV3, wx, 7.315, -3, cicSet);
+glowPoolV3(cicSet, 3.4, 2.2, 0xff4030, 0.07, 0, 7.30, -2.6);               // faint red battle-light pool behind the chairs
+/* V3.2 surface decals in the camera's actual field of view: stencil label +
+   hazard edge on the plot table's camera face, chevron guides on the walkway */
+{
+  const lab = new THREE.Mesh(new THREE.PlaneGeometry(1.15, 0.17), new THREE.MeshBasicMaterial({map: canvasTex(512, 76, (g, w, h) => {
+    g.fillStyle = '#12181f'; g.fillRect(0, 0, w, h);
+    g.fillStyle = 'rgba(200,220,230,0.75)'; g.font = 'bold 34px monospace'; g.textAlign = 'center';
+    g.fillText('TACTICAL PLOT — 07', w / 2, 50);
+  }, {srgb: true})}));
+  lab.position.set(0, 7.47, 0.043); lab.rotation.y = Math.PI; cicSet.add(lab);
+  const hz = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.035, 0.02), new THREE.MeshBasicMaterial({map: canvasTex(256, 16, (g, w, h) => {
+    g.fillStyle = '#c9a227'; g.fillRect(0, 0, w, h); g.fillStyle = '#14161a';
+    for (let x = -h; x < w; x += 32) { g.beginPath(); g.moveTo(x, h); g.lineTo(x + h, 0); g.lineTo(x + h + 16, 0); g.lineTo(x + 16, h); g.closePath(); g.fill(); }
+  }, {srgb: true})}));
+  hz.position.set(0, 7.615, 0.055); cicSet.add(hz);
+  const chevTex = canvasTex(128, 128, (g, w, h) => {
+    g.clearRect(0, 0, w, h);
+    g.strokeStyle = 'rgba(70,255,150,0.85)'; g.lineWidth = 13; g.lineCap = 'square';
+    g.beginPath(); g.moveTo(28, 88); g.lineTo(64, 48); g.lineTo(100, 88); g.stroke();
+    g.beginPath(); g.moveTo(28, 116); g.lineTo(64, 76); g.lineTo(100, 116); g.stroke();
+  }, {srgb: true});
+  for (const cz of [-1.1, -3.3]) {
+    const cv = new THREE.Mesh(new THREE.PlaneGeometry(0.55, 0.55), new THREE.MeshBasicMaterial({map: chevTex, transparent: true, opacity: 0.34, depthWrite: false}));
+    cv.rotation.x = -Math.PI / 2; cv.rotation.z = Math.PI; cv.position.set(-0.4, 7.333, cz); cicSet.add(cv);
+  }
+}
+const cicRed = new THREE.PointLight(0xff3020, 8, 11, 2);
+cicRed.position.set(0, 8.75, 0.2); cicSet.add(cicRed);
+const cicGlow = new THREE.PointLight(0x51ff96, 9, 8, 2);
+cicGlow.position.set(0.3, 8.35, 1.9); cicSet.add(cicGlow);
+/* blip kinematics — IDENTICAL to V3 (the SFX radar pings are synced to these) */
+const blipBRG = (i, t) => 0.8 + (i % 5 - 2) * 0.16 + Math.floor(i / 5) * 0.05 + 0.04 * Math.sin(t * 0.23 + i * 1.3);
+const blipRNG = (i, t) => 45 + (i * 23) % 75 + 5 * Math.sin(t * 0.4 + i * 1.7);
 function drawRadarV3(t) {
   const g = radarCtxV3;
-  g.fillStyle = '#04140b'; g.fillRect(0, 0, 768, 288);
-  const cx = 160, cy = 144, R = 128;
-  g.strokeStyle = 'rgba(64,255,150,0.35)'; g.lineWidth = 1.5;
+  g.fillStyle = '#04140b'; g.fillRect(0, 0, 1024, 256);
+  g.strokeStyle = 'rgba(64,255,150,0.055)'; g.lineWidth = 1;               // chart grid under everything
+  for (let x = 0; x < 1024; x += 64) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, 256); g.stroke(); }
+  for (let y = 0; y < 256; y += 64) { g.beginPath(); g.moveTo(0, y); g.lineTo(1024, y); g.stroke(); }
+  g.strokeStyle = 'rgba(64,255,150,0.10)'; g.lineWidth = 2;                // coastline strokes
+  g.beginPath(); g.moveTo(0, 216); g.bezierCurveTo(220, 180, 420, 232, 640, 196); g.bezierCurveTo(800, 172, 920, 200, 1024, 178); g.stroke();
+  g.beginPath(); g.moveTo(560, 0); g.bezierCurveTo(600, 60, 540, 110, 610, 168); g.stroke();
+  const cx = 396, cy = 116, R = 106; // V3.2: scope + rows shifted UP the board canvas — from the raised S4 camera the visible window is the board's upper band, and in V3.1 the scope's lower rings + bottom rows fell behind the console risers. (V3.1 round 3 had centred it at cx 392 so it reads through the console gap.)
+  g.strokeStyle = 'rgba(64,255,150,0.38)'; g.lineWidth = 1.5;
   for (const rr of [R * 0.33, R * 0.66, R]) { g.beginPath(); g.arc(cx, cy, rr, 0, 7); g.stroke(); }
   g.beginPath(); g.moveTo(cx - R, cy); g.lineTo(cx + R, cy); g.moveTo(cx, cy - R); g.lineTo(cx, cy + R); g.stroke();
-  const a = (t * Math.PI * 2 / 3.0) % (Math.PI * 2);                        // 3 s sweep — SFX pings sync to this
+  for (let k = 0; k < 12; k++) {                                           // bearing ticks
+    const a = k * Math.PI / 6;
+    g.beginPath(); g.moveTo(cx + Math.cos(a) * (R - 7), cy + Math.sin(a) * (R - 7)); g.lineTo(cx + Math.cos(a) * R, cy + Math.sin(a) * R); g.stroke();
+  }
+  const a = (t * Math.PI * 2 / 3.0) % (Math.PI * 2);                       // 3 s sweep — SFX pings sync to this
   for (let k = 0; k < 22; k++) {
     const aa = a - k * 0.035;
     g.fillStyle = 'rgba(64,255,150,' + (0.10 * (1 - k / 22)).toFixed(3) + ')';
@@ -1124,92 +1566,393 @@ function drawRadarV3(t) {
   }
   g.strokeStyle = 'rgba(170,255,205,0.95)'; g.lineWidth = 2;
   g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx + R * Math.cos(a), cy + R * Math.sin(a)); g.stroke();
-  for (let i = 0; i < 10; i++) {                                            // the 10 jets as blips
-    const brg = 0.8 + (i % 5 - 2) * 0.16 + Math.floor(i / 5) * 0.05 + 0.04 * Math.sin(t * 0.23 + i * 1.3);
-    const rng2 = 45 + (i * 23) % 75 + 5 * Math.sin(t * 0.4 + i * 1.7);
-    const d = Math.atan2(Math.sin(a - brg), Math.cos(a - brg));
-    const glow = 0.22 + 0.78 * Math.exp(-Math.max(0, d) * 1.4) * (d > -0.2 ? 1 : 0.15);
-    const bx = cx + rng2 * Math.cos(brg), by = cy + rng2 * Math.sin(brg);
-    g.fillStyle = 'rgba(150,255,190,' + glow.toFixed(3) + ')';
+  g.fillStyle = '#c8ffdd';                                                 // own ship at scope centre
+  g.beginPath(); g.moveTo(cx, cy - 6); g.lineTo(cx - 4.5, cy + 5); g.lineTo(cx + 4.5, cy + 5); g.closePath(); g.fill();
+  g.font = '10px monospace'; g.fillText('07', cx - 6, cy + 17);
+  const glowOf = i => {
+    const d = Math.atan2(Math.sin(a - blipBRG(i, t)), Math.cos(a - blipBRG(i, t)));
+    return 0.22 + 0.78 * Math.exp(-Math.max(0, d) * 1.4) * (d > -0.2 ? 1 : 0.15);
+  };
+  for (let i = 0; i < 10; i++) {                                            // the 10 jets: trails + blip + label
+    for (let k = 4; k >= 1; k--) {
+      const tp = t - 0.16 * k;
+      g.fillStyle = 'rgba(150,255,190,' + (0.10 * (1 - k / 5)).toFixed(3) + ')';
+      g.beginPath(); g.arc(cx + blipRNG(i, tp) * 0.78 * Math.cos(blipBRG(i, tp)), cy + blipRNG(i, tp) * 0.78 * Math.sin(blipBRG(i, tp)), 2.2, 0, 7); g.fill();
+    }
+    const bx = cx + blipRNG(i, t) * 0.78 * Math.cos(blipBRG(i, t)), by = cy + blipRNG(i, t) * 0.78 * Math.sin(blipBRG(i, t));
+    g.fillStyle = 'rgba(150,255,190,' + glowOf(i).toFixed(3) + ')';
     g.beginPath(); g.arc(bx, by, 3.4, 0, 7); g.fill();
     g.fillRect(bx + 6, by - 2, 10, 2.5);
+    g.font = '9.5px monospace'; g.fillStyle = 'rgba(150,255,190,0.55)';
+    g.fillText('T' + (i + 1), bx + 7, by + 11);
   }
-  g.fillStyle = 'rgba(64,255,150,0.16)'; g.fillRect(330, 18, 420, 30);
-  g.fillStyle = '#8fffbc'; g.font = 'bold 17px monospace'; g.fillText('AIR TRACKS - 10 HOSTILE', 344, 40);
-  for (let r = 0; r < 6; r++) {
-    const y = 66 + r * 26, s = Math.sin(t * 0.7 + r * 1.9);
-    g.fillStyle = 'rgba(64,255,150,0.5)'; g.fillRect(344, y, 60, 8);
-    g.fillStyle = 'rgba(64,255,150,0.75)'; g.fillRect(420, y, 60 + 110 * s * s, 8);
-    g.fillStyle = 'rgba(255,190,90,0.8)'; g.fillRect(600, y, 34, 8);
+  g.fillStyle = 'rgba(64,255,150,0.16)'; g.fillRect(12, 12, 300, 30);
+  g.fillStyle = '#8fffbc'; g.font = 'bold 18px monospace'; g.fillText('AIR TRACKS - 10 HOSTILE', 24, 34);
+  g.fillStyle = 'rgba(143,255,188,0.55)'; g.font = '13px monospace'; g.textAlign = 'right';
+  const mm = String(Math.floor(t / 60)).padStart(2, '0'), ss = String(Math.floor(t % 60)).padStart(2, '0');
+  g.fillText('T+' + mm + ':' + ss, 300, 34); g.textAlign = 'left';
+  for (let r = 0; r < 10; r++) {                                           // one data row per tracked jet
+    const y = 56 + r * 14.6, gl = glowOf(r);
+    g.font = '11.5px monospace'; g.fillStyle = 'rgba(143,255,188,0.85)';
+    g.fillText('T-' + String(r + 1).padStart(2, '0'), 530, y + 4);
+    g.fillStyle = 'rgba(143,255,188,0.6)';
+    const brgDeg = ((blipBRG(r, t) * 180 / Math.PI) % 360 + 360) % 360;
+    g.fillText('BRG ' + String(Math.round(brgDeg)).padStart(3, '0'), 588, y + 4);
+    g.fillText('RNG ' + (blipRNG(r, t) * 0.42).toFixed(1), 668, y + 4);
+    g.fillStyle = 'rgba(64,255,150,0.28)'; g.fillRect(748, y - 3, 150, 7);
+    g.fillStyle = 'rgba(64,255,150,' + (0.35 + 0.6 * gl).toFixed(3) + ')'; g.fillRect(748, y - 3, 150 * gl, 7);
+    g.fillStyle = r % 4 === 3 ? 'rgba(255,190,90,0.9)' : 'rgba(64,255,150,0.55)';
+    g.fillRect(916, y - 3, 26, 7);
+    g.fillStyle = 'rgba(143,255,188,0.5)'; g.fillText(r % 4 === 3 ? 'CLOSE' : 'TRACK', 950, y + 4);
   }
   g.strokeStyle = 'rgba(120,255,180,0.8)'; g.lineWidth = 1.5; g.beginPath();
-  for (let x = 0; x < 420; x += 6) { const y = 252 + 12 * Math.sin(x * 0.05 + t * 3.1) * Math.sin(x * 0.013 - t * 1.3); x === 0 ? g.moveTo(330 + x, y) : g.lineTo(330 + x, y); }
+  for (let x = 0; x < 474; x += 6) { const y = 228 + 8 * Math.sin(x * 0.05 + t * 3.1) * Math.sin(x * 0.013 - t * 1.3); x === 0 ? g.moveTo(530 + x, y) : g.lineTo(530 + x, y); }
   g.stroke();
   radarTexV3.needsUpdate = true;
 }
 
-/* ---------- interior crew (counter restored — these are set dressing, not deck crew) ---------- */
-const crewGuardV3 = CREW_TOTAL;
-const bridgeCaptain = buildFigure('rail', {officer: true});
-bridgeCaptain.position.set(0.4, 13.49, -3.3); bridgeSet.add(bridgeCaptain);
-const bridgePointer = buildFigure('point', {officer: true});
-bridgePointer.position.set(2.6, 13.49, -2.8); bridgePointer.rotation.y = 0.3; bridgeSet.add(bridgePointer);
-const bridgeChart = buildFigure('stand', {officer: true});
-bridgeChart.position.set(2.9, 13.49, -9.9); bridgeSet.add(bridgeChart);
-const cicOps = [];
-for (const sx of [-1.9, 1.9]) {
-  const op = buildFigure('stand', {});
-  op.position.set(sx, 6.72, -1.65); cicSet.add(op); cicOps.push(op);       // sunk behind the consoles = seated read
+/* ---------- BRIDGE INTERIOR (inside the tier-3 house; floor top 13.49, window band y 14.75–16.25, ceiling 16.56) ---------- */
+const bridgeSet = new THREE.Group(); hero.g.add(bridgeSet);
+box(9.4, 0.14, 11.8, brgFloorMatV3, 0, 13.42, -6, bridgeSet);              // floor
+box(9.4, 0.14, 11.8, brgCeilMatV3, 0, 16.56, -6, bridgeSet);               // ceiling (panelled)
+box(9.4, 3.2, 0.14, brgWallMatV3, 0, 15.0, -11.95, bridgeSet);             // back wall
+box(0.14, 3.2, 11.8, brgWallMatV3, -4.60, 15.0, -6, bridgeSet);            // side walls (inside the tier box, no coplanar faces)
+box(0.14, 3.2, 11.8, brgWallMatV3, 4.60, 15.0, -6, bridgeSet);
+box(9.4, 1.35, 0.14, brgWallMatV3, 0, 14.05, -0.05, bridgeSet);            // front wall below the window band
+box(9.4, 0.32, 0.14, brgWallMatV3, 0, 16.42, -0.05, bridgeSet);            // front wall above the band
+for (let i = 0; i <= 6; i++) {                                             // window mullions + bolt heads
+  const mx = -4.5 + i * 1.5;
+  box(0.14, 1.56, 0.16, trayMatV3, mx, 15.49, -0.05, bridgeSet);
+  cyl(0.02, 0.02, 0.035, MAT.gun, mx, 14.80, -0.02, bridgeSet, 8).rotation.x = Math.PI / 2;
+  cyl(0.02, 0.02, 0.035, MAT.gun, mx, 16.20, -0.02, bridgeSet, 8).rotation.x = Math.PI / 2;
 }
+tube(new THREE.Vector3(-4.4, 14.60, -0.38), new THREE.Vector3(4.4, 14.60, -0.38), 0.028, MAT.gun, bridgeSet); // sill handrail
+for (const rx of [-3.3, -1.1, 1.1, 3.3]) tube(new THREE.Vector3(rx, 14.28, -0.38), new THREE.Vector3(rx, 14.60, -0.38), 0.02, MAT.gun, bridgeSet);
+/* ceiling dressing: light panels, cable trays, overhead gauge strip */
+for (const lz of [-3.2, -7.8]) {
+  const lp = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.05, 0.8), lightPanelMatV3);
+  lp.position.set(-0.6, 16.47, lz); bridgeSet.add(lp);
+}
+box(0.4, 0.06, 10.5, trayMatV3, -4.15, 16.50, -6, bridgeSet);
+box(0.4, 0.06, 10.5, trayMatV3, 4.15, 16.50, -6, bridgeSet);
+box(3.2, 0.16, 0.85, consoleBodyBRG, 0.2, 16.28, -2.4, bridgeSet).rotation.x = 0.42;  // overhead console
+{
+  const oh = new THREE.Mesh(new THREE.PlaneGeometry(2.9, 0.62), new THREE.MeshBasicMaterial({map: btnStripTexV3}));
+  oh.rotation.set(-0.785, Math.PI, 0); oh.position.set(0.2, 16.16, -2.30); bridgeSet.add(oh);
+}
+/* consoles under the windows (low risers — the fore turret must stay visible over them) */
+makeConsoleV3(bridgeSet, -2.5, -1.75, 13.49, 2.1, navScrTexV3, consoleBodyBRG, 0.28);
+makeConsoleV3(bridgeSet, 0.75, -1.75, 13.49, 2.1, gaugeScrTexV3, consoleBodyBRG, 0.28);
+/* chart table (port-aft, in the camera wedge) + warm lamp */
+box(1.5, 0.07, 1.05, consoleBodyBRG, -1.95, 14.02, -4.55, bridgeSet);
+for (const [lx, lz] of [[-2.6, -5.0], [-1.3, -5.0], [-2.6, -4.1], [-1.3, -4.1]])
+  box(0.07, 0.55, 0.07, consoleBodyBRG, lx, 13.72, lz, bridgeSet);
+{
+  const ch = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 0.95), new THREE.MeshStandardMaterial({map: canvasTex(512, 256, (g, w, h) => {
+    g.fillStyle = '#c8cfc0'; g.fillRect(0, 0, w, h);
+    g.strokeStyle = 'rgba(90,110,90,0.35)'; g.lineWidth = 1;
+    for (let x = 0; x < w; x += 32) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke(); }
+    for (let y = 0; y < h; y += 32) { g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); }
+    g.strokeStyle = '#5a6e7a'; g.lineWidth = 3; g.beginPath();
+    g.moveTo(0, 190); g.bezierCurveTo(120, 150, 190, 210, 300, 150); g.bezierCurveTo(390, 105, 450, 130, 512, 96); g.stroke();
+    g.strokeStyle = '#b3312a'; g.lineWidth = 2.5; g.setLineDash([10, 6]);
+    g.beginPath(); g.moveTo(40, 220); g.lineTo(250, 120); g.lineTo(470, 60); g.stroke(); g.setLineDash([]);
+    g.fillStyle = '#33506b';
+    for (const [x, y] of [[40, 220], [250, 120], [470, 60]]) { g.beginPath(); g.arc(x, y, 6, 0, 7); g.fill(); }
+  }, {srgb: true}), roughness: 0.85, metalness: 0, envMapIntensity: 0.45}));
+  ch.rotation.x = -Math.PI / 2; ch.position.set(-1.95, 14.06, -4.55); bridgeSet.add(ch);
+}
+box(0.3, 0.05, 0.12, lightPanelMatV3, -1.95, 14.62, -4.9, bridgeSet);       // chart lamp head (warm basic = lit)
+const chartLamp = new THREE.PointLight(0xffc98a, 5, 5.5, 2);
+chartLamp.position.set(-1.95, 14.55, -4.6); bridgeSet.add(chartLamp);
+glowPoolV3(bridgeSet, 7.6, 2.8, 0xbdd7ff, 0.16, 0, 13.50, -0.9);           // daylight spill under the windows
+glowPoolV3(bridgeSet, 1.9, 1.4, 0xffc98a, 0.14, -1.95, 13.50, -4.55);      // chart lamp pool
+const bridgeLight = new THREE.PointLight(0xffe8c8, 55, 13, 2);
+bridgeLight.position.set(0, 16.0, -6); bridgeSet.add(bridgeLight);
+/* V3.2: daylight shafts slanting from the window band down-aft + dust motes
+   drifting inside them. The shafts are fake volumetrics: additive planes
+   with a gradient that dies at the floor end and at both side edges, kept
+   VERY low-opacity — they should read as light in the air, not as objects. */
+const shaftTexV3 = canvasTex(64, 256, (g, w, h) => {
+  const lg = g.createLinearGradient(0, 0, 0, h);
+  lg.addColorStop(0, 'rgba(255,255,255,0.9)'); lg.addColorStop(0.55, 'rgba(255,255,255,0.38)'); lg.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = lg; g.fillRect(0, 0, w, h);
+  const sg = g.createLinearGradient(0, 0, w, 0);
+  sg.addColorStop(0, 'rgba(0,0,0,1)'); sg.addColorStop(0.28, 'rgba(0,0,0,0)'); sg.addColorStop(0.72, 'rgba(0,0,0,0)'); sg.addColorStop(1, 'rgba(0,0,0,1)');
+  g.globalCompositeOperation = 'destination-out'; g.fillStyle = sg; g.fillRect(0, 0, w, h);
+}, {srgb: true});
+for (const [sx, sw, so] of [[-2.3, 2.5, 0.055], [1.3, 1.9, 0.045]]) {
+  const sh = new THREE.Mesh(new THREE.PlaneGeometry(sw, 4.6), new THREE.MeshBasicMaterial({map: shaftTexV3, color: 0xd8e9ff, transparent: true, opacity: so, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide}));
+  sh.position.set(sx, 14.62, -1.85); sh.rotation.x = 0.82; bridgeSet.add(sh);
+}
+const dustN = 130, dustSeedV3 = [], dustPosV3 = new Float32Array(dustN * 3);
+{
+  const RD = srandV3(2024); // seeded — every chunk job loads the page fresh; the dust field must be identical in all of them
+  for (let i = 0; i < dustN; i++) {
+    const px = -3.6 + RD() * 7.2, py = 13.7 + RD() * 2.4, pz = -3.9 + RD() * 3.7;
+    dustSeedV3.push([px, py, pz]); dustPosV3.set([px, py, pz], i * 3);
+  }
+}
+const dustGeoV3 = new THREE.BufferGeometry();
+dustGeoV3.setAttribute('position', new THREE.BufferAttribute(dustPosV3, 3));
+const dustV3 = new THREE.Points(dustGeoV3, new THREE.PointsMaterial({color: 0xeaf2ff, size: 0.022, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, sizeAttenuation: true}));
+bridgeSet.add(dustV3);
+
+/* ---------- interior crew (counter restored — set dressing, not deck crew) ---------- */
+const crewGuardV3 = CREW_TOTAL;
+const cicOpL = buildFigure('rail', {});
+cicOpL.position.set(-1.42, 7.03, -1.90); cicOpL.rotation.y = 0.38; cicSet.add(cicOpL); // V3.2 note: ship −x reads on frame RIGHT in S4 and this operator stays just off-frame there at every tested position — the visible profile operator is cicOpR (frame left). Kept dressed + seated correctly for the room's geography.
+const cicOpR = buildFigure('stand', {});
+// V3.2 note: the S4 camera looks along +z, so ship +x reads on frame LEFT — cicOpR is the operator the audience sees (head/cap/headset in profile at frame-left; hide-probe verified: removing cicOpL changed nothing, cicOpL at ship −x is off frame right throughout S4). An inboard move to 0.80 was tried and REVERTED — his own chair back then covered him.
+cicOpR.position.set(1.02, 7.03, -1.90); cicOpR.rotation.y = -0.25; cicSet.add(cicOpR);
+const bridgePointer = buildFigure('point', {officer: true});
+bridgePointer.position.set(-0.9, 13.49, -2.2); bridgePointer.rotation.y = -0.25; bridgeSet.add(bridgePointer);
+const bridgeCaptain = buildFigure('binoculars', {officer: true});
+bridgeCaptain.position.set(0.30, 13.49, -2.85); bridgeSet.add(bridgeCaptain);
+const bridgeLookout = buildFigure('stand', {});
+bridgeLookout.position.set(-3.25, 13.49, -1.35); bridgeLookout.rotation.y = 0.15; bridgeSet.add(bridgeLookout);
+const bridgeChart = buildFigure('rail', {officer: true});
+bridgeChart.position.set(-1.95, 13.49, -5.6); bridgeSet.add(bridgeChart);
+/* V3.2 PEOPLE DETAIL — buildFigure is grafted in the film build (V3.4:
+   the youngman builder, see build_html_v3.py), so the richness is
+   added ONTO the six interior figures as geometry: comms headsets with
+   mic booms (CIC + bridge command), officers' epaulettes, and the back
+   seams + belt that stop a uniform reading as one flat slab from
+   behind (the bridge camera sees mostly backs). All in figure-local
+   space; sizes keyed to the L1 anatomy (head centre y 1.515, head
+   radii 0.255 x 0.240 x 0.2475, torso capsule r 0.19 flattened z 0.82
+   centred y 0.95, shoulders y 1.21). V3.4: NO cap badge, NO cap strap —
+   the caps are gone; the headset band rides over the youngman's hair
+   and the ear cups sit out on the hair's side surface (x 0.270). */
+const hsMatV3 = new THREE.MeshStandardMaterial({color: 0x14171b, metalness: 0.3, roughness: 0.55, envMapIntensity: 0.5});
+const goldMatV3 = new THREE.MeshStandardMaterial({color: 0xc9a227, metalness: 0.65, roughness: 0.38, envMapIntensity: 0.9});
+const seamMatV3 = new THREE.MeshStandardMaterial({color: 0x0e1830, metalness: 0.05, roughness: 0.9, envMapIntensity: 0.3});
+function dressFigureV3(fig, o = {}) {
+  if (o.headset) {
+    for (const sx of [-1, 1]) cyl(0.055, 0.055, 0.036, hsMatV3, sx * 0.270, 1.515, 0, fig, 10).rotation.z = Math.PI / 2; // ear cups out on the hair's side surface
+    const band = new THREE.Mesh(new THREE.TorusGeometry(0.272, 0.012, 6, 16, Math.PI), hsMatV3);
+    band.position.y = 1.525; fig.add(band);                                     // headband over the hair (band top 1.797 clears hair top 1.767)
+    tube(new THREE.Vector3(0.270, 1.50, 0.02), new THREE.Vector3(0.22, 1.44, 0.17), 0.009, hsMatV3, fig); // mic boom, two segments to the mouth corner
+    tube(new THREE.Vector3(0.22, 1.44, 0.17), new THREE.Vector3(0.070, 1.402, 0.218), 0.009, hsMatV3, fig);
+    box(0.038, 0.022, 0.028, hsMatV3, 0.062, 1.398, 0.222, fig);               // mic tip at the youngman's mouth corner (mouth y 1.398, surface z 0.216)
+  }
+  if (o.officer) {
+    for (const sx of [-1, 1]) box(0.11, 0.018, 0.07, goldMatV3, sx * 0.215, 1.215, 0, fig).rotation.z = sx * -0.06; // epaulettes on the shoulder pivots
+  }
+  box(0.33, 0.020, 0.014, seamMatV3, 0, 1.17, -0.146, fig);                   // shoulder yoke seam
+  box(0.016, 0.36, 0.014, seamMatV3, 0, 0.96, -0.155, fig);                   // centre back seam
+  cyl(0.197, 0.197, 0.05, hsMatV3, 0, 0.795, 0, fig, 14).scale.z = 0.82;      // belt (flattened like the torso)
+  box(0.055, 0.038, 0.012, goldMatV3, 0, 0.795, 0.158, fig);                  // belt buckle
+  fig.traverse(m => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } });
+}
+dressFigureV3(cicOpL, {headset: true});
+dressFigureV3(cicOpR, {headset: true});
+dressFigureV3(bridgePointer, {officer: true, headset: true});
+dressFigureV3(bridgeCaptain, {officer: true, headset: true});
+dressFigureV3(bridgeLookout, {});
+dressFigureV3(bridgeChart, {officer: true});
 CREW_TOTAL = crewGuardV3;
 
-/* ---------- PILOT POV kit on jet 1: canopy struts, HUD reticle + tracking box, stick + glove ---------- */
+/* ---------- PILOT POV kit on jet 1 ---------- */
 const j1g = jets[0].g;
-/* NOTE: the canopy keeps its stock FrontSide material — from the pilot's eye its faces are
-   back-facing and culled, so the POV view stays clean (a DoubleSide clone filled banked
-   frames with milky glass slabs — QC round 1). The struts/HUD/coaming carry the cockpit read. */
+/* canopy stays stock FrontSide (culled from inside — clean view). Struts slimmed
+   for V3.1: the V3 tubes read as thick black beams at 1.6 m from the eye. */
 const strutMatV3 = jetBlack.clone(); strutMatV3.envMapIntensity = 0.35;
-tube(new THREE.Vector3(-0.55, 0.95, 13.9), new THREE.Vector3(-0.30, 1.20, 13.9), 0.032, strutMatV3, j1g); // front arch posts
-tube(new THREE.Vector3(0.55, 0.95, 13.9), new THREE.Vector3(0.30, 1.20, 13.9), 0.032, strutMatV3, j1g);
-tube(new THREE.Vector3(-0.30, 1.20, 13.9), new THREE.Vector3(0.30, 1.20, 13.9), 0.032, strutMatV3, j1g);  // front arch top
-tube(new THREE.Vector3(0, 1.27, 11.15), new THREE.Vector3(0, 1.21, 13.88), 0.028, strutMatV3, j1g);       // centre spine
-tube(new THREE.Vector3(-0.50, 1.00, 11.05), new THREE.Vector3(-0.50, 1.00, 13.8), 0.038, strutMatV3, j1g); // sill rails
-tube(new THREE.Vector3(0.50, 1.00, 11.05), new THREE.Vector3(0.50, 1.00, 13.8), 0.038, strutMatV3, j1g);
-const hudTexV3 = canvasTex(256, 256, (g, w, h) => {
-  g.clearRect(0, 0, w, h);
-  g.strokeStyle = 'rgba(120,255,180,0.95)'; g.lineWidth = 4;
-  g.beginPath(); g.arc(128, 128, 58, 0, 7); g.stroke();
-  g.beginPath(); g.moveTo(128, 38); g.lineTo(128, 84); g.moveTo(128, 172); g.lineTo(128, 218);
-  g.moveTo(38, 128); g.lineTo(84, 128); g.moveTo(172, 128); g.lineTo(218, 128); g.stroke();
-  g.fillStyle = 'rgba(120,255,180,0.95)'; g.beginPath(); g.arc(128, 128, 5, 0, 7); g.fill();
-}, {srgb: true});
-const hudRetV3 = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.44),
-  new THREE.MeshBasicMaterial({map: hudTexV3, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, opacity: 0.9}));
-hudRetV3.position.set(0, 1.12, 13.30); hudRetV3.rotation.x = -0.28; j1g.add(hudRetV3);
-const hudBoxTexV3 = canvasTex(128, 128, (g, w, h) => {
-  g.clearRect(0, 0, w, h);
-  g.strokeStyle = 'rgba(255,190,80,0.95)'; g.lineWidth = 5;
-  const c = (x, y, dx, dy) => { g.beginPath(); g.moveTo(x + dx * 26, y); g.lineTo(x, y); g.lineTo(x, y + dy * 26); g.stroke(); };
-  c(14, 14, 1, 1); c(114, 14, -1, 1); c(14, 114, 1, -1); c(114, 114, -1, -1);
-  g.save(); g.translate(64, 64); g.rotate(Math.PI / 4); g.strokeRect(-11, -11, 22, 22); g.restore();
-}, {srgb: true});
-const hudBoxV3 = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 0.20),
-  new THREE.MeshBasicMaterial({map: hudBoxTexV3, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide}));
-hudBoxV3.position.set(0, 1.12, 13.29); hudBoxV3.rotation.x = -0.28; j1g.add(hudBoxV3);
-const stickV3 = cyl(0.028, 0.042, 0.36, jetBlack, 0.20, 0.80, 13.02, j1g, 8); stickV3.rotation.x = 0.35;
-const gloveV3 = new THREE.Mesh(new THREE.SphereGeometry(0.07, 10, 8), suitMat);
-gloveV3.scale.set(1, 0.75, 1.25); gloveV3.position.set(0.17, 0.94, 13.12); j1g.add(gloveV3);
+tube(new THREE.Vector3(-0.55, 0.95, 13.9), new THREE.Vector3(-0.30, 1.20, 13.9), 0.026, strutMatV3, j1g); // front arch posts
+tube(new THREE.Vector3(0.55, 0.95, 13.9), new THREE.Vector3(0.30, 1.20, 13.9), 0.026, strutMatV3, j1g);
+tube(new THREE.Vector3(-0.30, 1.20, 13.9), new THREE.Vector3(0.30, 1.20, 13.9), 0.026, strutMatV3, j1g);  // front arch top
+tube(new THREE.Vector3(0, 1.27, 11.15), new THREE.Vector3(0, 1.21, 13.88), 0.022, strutMatV3, j1g);       // centre spine
+tube(new THREE.Vector3(-0.50, 1.00, 11.05), new THREE.Vector3(-0.50, 1.00, 13.8), 0.030, strutMatV3, j1g); // sill rails
+tube(new THREE.Vector3(0.50, 1.00, 11.05), new THREE.Vector3(0.50, 1.00, 13.8), 0.030, strutMatV3, j1g);
+box(0.05, 0.14, 0.05, jetBlack, 0, 0.99, 13.30, j1g);                       // HUD support mount (grounds the glass)
+/* DYNAMIC HUD: one canvas, redrawn per frame — pitch ladder rolls with the jet,
+   tapes scroll with real speed/altitude, target box is PROJECTED from the aim ship */
+const hudCanvasV3 = document.createElement('canvas'); hudCanvasV3.width = 512; hudCanvasV3.height = 414;
+const hudCtxV3 = hudCanvasV3.getContext('2d');
+const hudTexV3 = new THREE.CanvasTexture(hudCanvasV3); hudTexV3.colorSpace = THREE.SRGBColorSpace;
+const hudPlaneV3 = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.34),
+  new THREE.MeshBasicMaterial({map: hudTexV3, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.FrontSide, opacity: 0.95}));
+hudPlaneV3.position.set(0, 1.20, 13.27); hudPlaneV3.rotation.set(0.10, Math.PI, 0); j1g.add(hudPlaneV3); // V3.1: flipped to face the pilot — V3.1's first pass rendered the back face, so ALL HUD text read mirrored; FrontSide also hides the symbology from exterior shots
+const HUD_C = 'rgba(120,255,180,';
+function tapeV3(g, x, val, step, unit, mirror) {
+  g.save();
+  g.strokeStyle = HUD_C + '0.85)'; g.fillStyle = HUD_C + '0.92)'; g.lineWidth = 2.5;
+  g.strokeRect(x, 117, 64, 180);
+  g.beginPath(); g.rect(x, 117, 64, 180); g.clip();
+  const base = Math.round(val / step) * step, frac = (val - base) / step;
+  g.font = '15px monospace';
+  for (let k = -3; k <= 3; k++) {
+    const v = base + k * step; if (v < 0) continue;
+    const y = 207 - k * 40 + frac * 40;
+    g.beginPath();
+    if (mirror) { g.moveTo(x + 2, y); g.lineTo(x + 24, y); } else { g.moveTo(x + 40, y); g.lineTo(x + 62, y); }
+    g.stroke();
+    if (mirror) g.fillText(String(v), x + 28, y + 5); else g.fillText(String(v), x + 4, y + 5);
+  }
+  g.restore();
+  g.fillStyle = 'rgba(4,20,12,0.88)'; g.fillRect(x - 2, 191, 68, 32);
+  g.strokeStyle = HUD_C + '0.9)'; g.strokeRect(x - 2, 191, 68, 32);
+  g.font = 'bold 19px monospace'; g.fillStyle = 'rgba(165,255,205,0.98)';
+  g.fillText(String(Math.round(val)), x + 5, 214);
+  g.font = '12px monospace'; g.fillText(unit, x + 5, 240);
+}
+function drawHUDV3(t) {
+  const g = hudCtxV3, CX = 256, CY = 207;
+  g.clearRect(0, 0, 512, 414);
+  const grd = g.createLinearGradient(0, 0, 512, 414);                      // faint canopy glare streaks
+  grd.addColorStop(0.18, 'rgba(255,255,255,0)');
+  grd.addColorStop(0.30, 'rgba(255,255,255,0.03)');
+  grd.addColorStop(0.42, 'rgba(255,255,255,0)');
+  grd.addColorStop(0.68, 'rgba(255,255,255,0.022)');
+  grd.addColorStop(0.78, 'rgba(255,255,255,0)');
+  g.fillStyle = grd; g.fillRect(0, 0, 512, 414);
+  const q = j1g.quaternion;
+  const fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(q);
+  const rgt = new THREE.Vector3(1, 0, 0).applyQuaternion(q);
+  const up2 = new THREE.Vector3(0, 1, 0).applyQuaternion(q);
+  const pitch = Math.asin(clamp(fwd.y, -1, 1)) * 180 / Math.PI;
+  const rollTilt = Math.atan2(rgt.y, up2.y);
+  const p0 = jetPosAt(jets[0], t), p1 = jetPosAt(jets[0], t + 0.15);
+  const spd = p1.sub(p0).length() / 0.15 * 1.944;                           // knots
+  const alt = Math.max(0, p0.y * 3.281);                                   // feet
+  const hdg = ((Math.atan2(fwd.x, fwd.z) * 180 / Math.PI) + 360) % 360;
+  g.strokeStyle = HUD_C + '0.92)'; g.fillStyle = HUD_C + '0.92)'; g.lineWidth = 3;
+  g.save(); g.translate(CX, CY); g.rotate(rollTilt);                        // pitch ladder (horizon-locked)
+  const pxd = 20;
+  for (const off of [-20, -10, 10, 20]) {
+    const y = (pitch - off) * pxd;
+    if (Math.abs(y) > 196) continue;
+    const wdt = 66;
+    g.setLineDash(off < 0 ? [10, 7] : []);
+    g.beginPath(); g.moveTo(-wdt, y); g.lineTo(-24, y); g.moveTo(24, y); g.lineTo(wdt, y); g.stroke();
+    g.setLineDash([]);
+    g.font = 'bold 16px monospace'; g.fillText(String(Math.abs(off)), -wdt - 28, y + 6); g.fillText(String(Math.abs(off)), wdt + 7, y + 6);
+  }
+  const vy = pitch * pxd;                                                  // velocity vector rides the horizon line
+  g.beginPath(); g.arc(0, vy, 15, 0, 7); g.stroke();
+  g.beginPath(); g.moveTo(-30, vy); g.lineTo(-15, vy); g.moveTo(15, vy); g.lineTo(30, vy); g.moveTo(0, vy - 15); g.lineTo(0, vy - 24); g.stroke();
+  g.restore();
+  g.beginPath(); g.arc(CX, CY, 27, 0, 7); g.stroke();                      // fixed reticle
+  g.beginPath();
+  g.moveTo(CX, CY - 46); g.lineTo(CX, CY - 31); g.moveTo(CX, CY + 31); g.lineTo(CX, CY + 46);
+  g.moveTo(CX - 46, CY); g.lineTo(CX - 31, CY); g.moveTo(CX + 31, CY); g.lineTo(CX + 46, CY); g.stroke();
+  g.beginPath(); g.arc(CX, CY, 3.2, 0, 7); g.fill();
+  g.font = 'bold 20px monospace'; g.textAlign = 'center';
+  g.fillText('HDG ' + String(Math.round(hdg)).padStart(3, '0'), CX, 36);
+  g.textAlign = 'left';
+  tapeV3(g, 16, spd, 20, 'KT', false);
+  tapeV3(g, 432, alt, 100, 'FT', true);
+  const A = povAimAt(t);                                                   // amber target box, projected from the aim ship
+  if (A) {
+    const L = j1g.worldToLocal(A.clone());
+    const dx = L.x - POV_EYE.x, dy = L.y - POV_EYE.y, dz = L.z - POV_EYE.z;
+    if (dz > 3) {
+      const s = (13.27 - POV_EYE.z) / dz;
+      const hx = POV_EYE.x + s * dx, hy = POV_EYE.y + s * dy;
+      let px = CX - (hx / 0.42) * 512, py = CY - ((hy - 1.20) / 0.34) * 414; // V3.1: px sign flipped with the HUD plane's π rotation (canvas +x now maps to jet-local −x)
+      const offScale = px < 30 || px > 482 || py < 30 || py > 384;
+      px = clamp(px, 36, 476); py = clamp(py, 36, 378);
+      const rng = Math.round(Math.sqrt(dx * dx + dy * dy + dz * dz));
+      g.strokeStyle = 'rgba(255,190,80,0.95)'; g.fillStyle = 'rgba(255,190,80,0.95)'; g.lineWidth = 4;
+      const B = 27, C2 = 12;
+      for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+        g.beginPath();
+        g.moveTo(px + sx * B - sx * C2, py + sy * B); g.lineTo(px + sx * B, py + sy * B); g.lineTo(px + sx * B, py + sy * B - sy * C2);
+        g.stroke();
+      }
+      g.save(); g.translate(px, py); g.rotate(Math.PI / 4); g.lineWidth = 3; g.strokeRect(-7.5, -7.5, 15, 15); g.restore();
+      g.font = 'bold 15px monospace'; g.textAlign = 'center';
+      g.fillText(offScale ? 'TGT' : 'TGT ' + rng + ' M', px, py + B + 21);
+      g.textAlign = 'left';
+    }
+  }
+  hudTexV3.needsUpdate = true;
+}
+/* instrument panel: sloped slab on the coaming, 3 glowing MFDs + button strip */
+const mfdScopeTexV3 = canvasTex(256, 192, scopeDrawV3('RWR'), {srgb: true});
+const mfdNavTexV3 = canvasTex(256, 192, navDrawV3('NAV'), {srgb: true});
+const mfdEngTexV3 = canvasTex(256, 192, gaugeDrawV3('ENG'), {srgb: true});
+{
+  const slabN = new THREE.Vector3(0, Math.cos(0.7), -Math.sin(0.7));
+  const slabC = new THREE.Vector3(0, 0.94, 13.44);
+  const slab = box(0.88, 0.05, 0.44, new THREE.MeshStandardMaterial({color: 0x11151a, metalness: 0.2, roughness: 0.9, envMapIntensity: 0.4}), slabC.x, slabC.y, slabC.z, j1g);
+  slab.rotation.x = -0.7;
+  box(0.88, 0.05, 0.10, slab.material, 0, 1.07, 13.60, j1g).rotation.x = -0.7;  // glareshield lip
+  for (const [dx, tex] of [[-0.28, mfdScopeTexV3], [0, mfdNavTexV3], [0.28, mfdEngTexV3]]) {
+    const p = slabC.clone().addScaledVector(slabN, 0.033); p.x += dx;
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(0.235, 0.175), new THREE.MeshBasicMaterial({map: tex}));
+    m.rotation.set(0.87, Math.PI, 0); m.position.copy(p); j1g.add(m);
+  }
+  const t2 = new THREE.Vector3(0, Math.sin(0.7), Math.cos(0.7));
+  const bp = slabC.clone().addScaledVector(slabN, 0.031).addScaledVector(t2, -0.155);
+  const bt = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 0.055), new THREE.MeshBasicMaterial({map: btnStripTexV3}));
+  bt.rotation.set(0.87, Math.PI, 0); bt.position.copy(bp); j1g.add(bt);
+  for (const [lx, col] of [[-0.38, 0x39ff88], [0.38, 0xffb84d]]) {          // indicator lamps on the coaming
+    const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.02, 0.035), new THREE.MeshBasicMaterial({color: col}));
+    lamp.position.set(lx, 0.90, 13.30); j1g.add(lamp);
+  }
+}
+/* side consoles: throttle quadrant (port) + button panel (starboard) */
+box(0.16, 0.10, 0.5, new THREE.MeshStandardMaterial({color: 0x11151a, metalness: 0.2, roughness: 0.9, envMapIntensity: 0.4}), -0.55, 0.78, 12.55, j1g);
+box(0.16, 0.10, 0.5, new THREE.MeshStandardMaterial({color: 0x11151a, metalness: 0.2, roughness: 0.9, envMapIntensity: 0.4}), 0.55, 0.78, 12.55, j1g);
+box(0.03, 0.17, 0.05, jetBlack, -0.55, 0.90, 12.45, j1g).rotation.x = -0.4;  // throttle lever
+{
+  const knob = new THREE.Mesh(new THREE.SphereGeometry(0.022, 8, 8), jetBlack);
+  knob.position.set(-0.55, 0.975, 12.415); j1g.add(knob);
+  const bp = new THREE.Mesh(new THREE.PlaneGeometry(0.13, 0.3), new THREE.MeshBasicMaterial({map: btnStripTexV3}));
+  bp.rotation.x = -Math.PI / 2 + 0.3; bp.position.set(0.55, 0.835, 12.55); j1g.add(bp);
+}
+/* the stick + a MODELLED gloved hand (V3's pale sphere is deleted):
+   palm, four curled fingers over the grip front, thumb, flight-suit cuff + forearm */
+const gloveMatV3 = new THREE.MeshStandardMaterial({color: 0x2b2721, metalness: 0.05, roughness: 0.88, envMapIntensity: 0.35}); // V3.2: darker + rougher — at V3.1 values the glove caught the sky env and read pale against the dark panel
+const strapMatV3 = new THREE.MeshStandardMaterial({color: 0x1f1b16, metalness: 0.05, roughness: 0.8, envMapIntensity: 0.3});
+const suitDarkV3 = suitMat.clone(); suitDarkV3.color.set(0x49523c); suitDarkV3.envMapIntensity = 0.38; // V3.2: the forearm/cuff sit ~0.8 m from the POV eye; the stock suit tone blew out pale there — a shade darker, same olive family
+const stickGrpV3 = new THREE.Group(); stickGrpV3.position.set(0.20, 0.64, 13.08); j1g.add(stickGrpV3);
+cyl(0.045, 0.052, 0.05, jetBlack, 0, 0.02, 0, stickGrpV3, 10);
+cyl(0.026, 0.040, 0.38, jetBlack, 0, 0.20, 0, stickGrpV3, 10);
+{
+  const palm = new THREE.Mesh(new THREE.SphereGeometry(0.052, 12, 10), gloveMatV3);
+  palm.scale.set(0.98, 0.58, 1.45); palm.position.set(0, 0.345, 0.002); palm.castShadow = true; stickGrpV3.add(palm);
+  for (let f = 0; f < 4; f++) {                                              // knuckle row on the back of the hand (breaks the smooth "blob" read)
+    const kn = new THREE.Mesh(new THREE.SphereGeometry(0.0135, 8, 8), gloveMatV3);
+    kn.position.set(-0.036 + f * 0.024, 0.372, 0.038); stickGrpV3.add(kn);
+  }
+  for (let f = 0; f < 4; f++) {
+    const fx = -0.036 + f * 0.024;
+    const fg = new THREE.Mesh(new THREE.CapsuleGeometry(0.0105, 0.034, 3, 8), gloveMatV3);
+    fg.position.set(fx, 0.352, 0.048); fg.rotation.x = 2.25; fg.castShadow = true; stickGrpV3.add(fg);
+    const ft = new THREE.Mesh(new THREE.CapsuleGeometry(0.0095, 0.026, 3, 8), gloveMatV3);
+    ft.position.set(fx, 0.318, 0.066); ft.rotation.x = 1.15; stickGrpV3.add(ft);
+  }
+  const thumb = new THREE.Mesh(new THREE.CapsuleGeometry(0.013, 0.042, 3, 8), gloveMatV3);
+  thumb.position.set(-0.054, 0.332, 0.022); thumb.rotation.set(0.7, 0, 0.85); stickGrpV3.add(thumb);
+  box(0.075, 0.006, 0.014, strapMatV3, 0, 0.379, 0.002, stickGrpV3);          // V3.2: stitched seam line across the back of the hand
+  const strap = cyl(0.066, 0.068, 0.030, strapMatV3, 0, 0.272, -0.040, stickGrpV3, 12); strap.rotation.x = 0.5; // V3.2: wrist strap over the cuff
+  const cuff = cyl(0.055, 0.063, 0.10, suitDarkV3, 0, 0.245, -0.052, stickGrpV3, 12); cuff.rotation.x = 0.5;
+  const fore = new THREE.Mesh(new THREE.CapsuleGeometry(0.047, 0.36, 4, 10), suitDarkV3);
+  fore.position.set(0.07, 0.06, -0.13); fore.rotation.set(0.85, 0, -0.55); fore.castShadow = true; stickGrpV3.add(fore);
+}
+stickGrpV3.rotation.x = 0.32;
 
-/* ---------- per-frame V3 animation: radar sweep, HUD tracking box, crew life ---------- */
+/* ---------- per-frame V3.1 animation ---------- */
 function v3Tick(t) {
   drawRadarV3(t);
-  hudBoxV3.position.x = 0.055 * Math.sin(t * 0.9);
-  hudBoxV3.position.y = 1.12 + 0.045 * Math.sin(t * 1.27 + 1.1);
-  bridgePointer.rotation.y = 0.3 + 0.10 * Math.sin(t * 0.6);                // officer scanning the sky while he points
-  for (const op of cicOps) op.rotation.y = 0.05 * Math.sin(t * 0.8 + op.position.x);
+  drawHUDV3(t);
+  bridgePointer.rotation.y = -0.25 + 0.10 * Math.sin(t * 0.6);             // officer scanning the sky while he points
+  cicOpL.rotation.y = 0.38 + 0.04 * Math.sin(t * 0.8);
+  cicOpR.rotation.y = -0.25 + 0.05 * Math.sin(t * 0.7 + 1.3);
+  stickGrpV3.rotation.z = 0.03 * Math.sin(t * 1.7);                        // stick micro-motion under the hand
+  stickGrpV3.rotation.x = 0.32 + 0.02 * Math.sin(t * 2.3 + 0.7);
+  cicRed.intensity = 8 * (0.72 + 0.28 * Math.sin(t * 2.6));                // V3.2: slow red alert pulse (~2.4 s period) — the room breathes instead of sitting at one light level
+  cicGlow.intensity = 9 * (0.93 + 0.07 * Math.sin(t * 12.9) * Math.sin(t * 7.1 + 2.0)); // V3.2: faint screen-glow flicker on the desks/faces
+  const dp = dustGeoV3.attributes.position;                                // V3.2: dust motes drifting inside the bridge light shafts
+  for (let i = 0; i < dustN; i++) {
+    dp.array[i * 3] = dustSeedV3[i][0] + 0.05 * Math.sin(t * 0.21 + i * 1.7);
+    dp.array[i * 3 + 1] = dustSeedV3[i][1] + 0.06 * Math.sin(t * 0.16 + i * 2.3);
+  }
+  dp.needsUpdate = true;
 }
-/* ================= end V3 additions ================= */
-
+/* ================= end V3.1 additions ================= */
 
 /* ---------------- bomb: ballistic, solved at init to hit the hero fore deck ---------------- */
 const BOMB_T0 = wT(48.35);
@@ -1278,17 +2021,17 @@ const SHOTS = [
   {t0: 8.05, t1: 11.126, fov: 58, cam(t, u) {
       const e = sstep(0, 1, u); // V2 tagda: push-in on the turret close-up
       return [heroPointAt(t, 17 - 2.5 * e, 13.5 - 0.7 * e, 76 - 8 * e), heroPointAt(t, 0, 11, 40)]; }},
-  {t0: 11.126, t1: 15.666, fov: 58, cam(t, u) { const e = sstep(0, 1, u); // V3: CIC interior — push-in on the radar scope, operators silhouetted
-      return [heroLocal(-0.6, 8.55, -12.6 + 3.2 * e), heroLocal(0.5, 8.25, 2.9)]; }},
+  {t0: 11.126, t1: 15.666, fov: 58, cam(t, u) { const e = sstep(0, 1, u); // V3.2: CIC interior — eye raised + look raised so the reframed board (content shifted up) fills the top of frame and the smooth floor band shrinks; push kept gentle
+      return [heroLocal(-0.05 + 0.05 * e, 8.38, -5.2 + 0.65 * e), heroLocal(0.3, 7.95, 2.9)]; }},
   {t0: 15.666, t1: 21.454, fov: 58, cam(t, u) { // QC fix: keep fleet (below) AND jets (above) in frame
       const look = fleetCentreAt(t).add(new THREE.Vector3(0, 10, 0)).lerp(formCentreAt(t), 0.45);
       return [fleetCentreAt(t).add(new THREE.Vector3(150, 42, 330)), look]; }},
   {t0: 21.454, t1: 25.586, fov: 58, cam(t, u) {
       const e = sstep(0, 1, u); // V2 tagda: closing push during the streak chase
       return [fleetCentreAt(t).add(new THREE.Vector3(64 - 14 * e, 52 - 8 * e, 215 - 30 * e)), jetPosAt(jets[2], t)]; }},
-  {t0: 25.586, t1: 29.478, fov: 64, cam(t, u) { return pilotPOV(t, 8); }}, // V3: pilot POV — the dive at the fleet, through the HUD
-  {t0: 29.478, t1: 32.098, fov: 58, cam(t, u) { const e = sstep(0, 1, u); // V3: bridge interior — slow push, crew at the windows, fore turret + sky beyond
-      return [heroLocal(1.55 - 0.35 * e, 15.5, -9.7 + 2.3 * e), heroLocal(3.4, 15.9, 60)]; }},
+  {t0: 25.586, t1: 29.478, fov: 64, cam(t, u) { return pilotPOV(t, 3.0); }}, // V3.2: drop 4.5 -> 3.0 + stronger aim blend (in v3_block) — in V3.1 the fleet sat at the top edge behind the HUD frame mid-dive; the view now sits higher so the fleet reads big through the HUD centre
+  {t0: 29.478, t1: 32.098, fov: 58, cam(t, u) { const e = sstep(0, 1, u); // V3.1: bridge interior — port-aft 3/4, low push: crew big at the windows, fore turret + sea through the glass
+      return [heroLocal(-1.5 + 0.4 * e, 15.02 - 0.06 * e, -8.4 + 1.2 * e), heroLocal(0.8, 10.6, 60)]; }},
   {t0: 32.098, t1: 36.278, fov: 58, cam(t, u) {
       let look = heroPointAt(t, 0, 10, 60);
       const w = sstep(0.13, 0.3, u) * (1 - sstep(0.62, 0.85, u));
@@ -1299,7 +2042,7 @@ const SHOTS = [
       return [fleetCentreAt(t).add(new THREE.Vector3(85, 34, 330)), look]; }},
   {t0: 40.41, t1: 43.966, fov: 58, cam(t, u) { // V3: oblique high side angle — hulls read as ships while the fleet turns (was flat plan view)
       return [fleetCentreAt(t).add(new THREE.Vector3(-165, 48, 240)), fleetCentreAt(t).add(new THREE.Vector3(0, 10, -25))]; }},
-  {t0: 43.966, t1: 47.618, fov: 64, cam(t, u) { return pilotPOV(t, 11); }}, // V3: pilot POV — bomb falls away below the nose, impact flash blooms on the deck
+  {t0: 43.966, t1: 47.618, fov: 64, cam(t, u) { return pilotPOV(t, 5); }}, // V3.1: pilot POV bomb run — aim-blended onto the hero deck, HUD target box tracks it
   {t0: 47.618, t1: 51.03, fov: 58, cam(t, u) { const e = sstep(0, 1, u); // QC fix: higher/wider so deck + smoke plume read
       return [heroPointAt(t, 52, 30, 105 - 10 * e), heroPointAt(t, 0, 13, 42)]; }},
   {t0: 51.03, t1: 53.938, fov: 63, cam(t, u) { const e = sstep(0, 0.78, u * 0.999); // V2 tagda: count crane rises faster (rise done by 78% of the shot)
