@@ -137,15 +137,45 @@ const std = (color, rough = 0.85, metal = 0.0, extra = {}) =>
    ================================================================ */
 /* (no instanced clouds: the real HDRI sky already carries real clouds;
    the old blob spheres read as cartoon props against it) */
-/* --- CITY: real asphalt ground, marked road, photo-facade towers --- */
+/* --- CITY: dense canyon — tower rows both sides of the flight
+   street for the whole segment, rooftop props (parapets, AC units,
+   water tanks), block-grid ground with cross streets, and a hazy
+   distant skyline so no frame edge ever shows emptiness --- */
 {
-  const gnd = photoSet(PHOTO.asphalt_diff, PHOTO.asphalt_nor, PHOTO.asphalt_rough, 26, 26);
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(700, 700),
-    new THREE.MeshStandardMaterial({...gnd, color: 0x8f8a82, normalScale: new THREE.Vector2(0.6, 0.6), roughness: 1.0}));
-  ground.rotation.x = -Math.PI / 2; ground.position.set(0, 0, -580);
+  /* ground: asphalt photo baked into a city-block grid — dark cross
+     streets at the tile edges and mid-tile, block interiors between,
+     so the ground reads as city blocks, never a bare dirt void */
+  const gndTex = (() => {
+    const S = 1024;
+    const c = document.createElement('canvas'); c.width = S; c.height = S;
+    const g = c.getContext('2d');
+    g.drawImage(PHOTO.asphalt_diff.image, 0, 0, S, S);
+    g.fillStyle = 'rgba(52,50,46,0.32)'; g.fillRect(0, 0, S, S);
+    const gr2 = rng(2024);
+    for (let by = 0; by < 2; by++) for (let bx = 0; bx < 2; bx++) {
+      g.fillStyle = 'rgba(' + (140 + gr2() * 40 | 0) + ',' + (128 + gr2() * 30 | 0) + ',' + (104 + gr2() * 24 | 0) + ',0.15)';
+      g.fillRect(bx * S / 2 + 48, by * S / 2 + 48, S / 2 - 96, S / 2 - 96);
+    }
+    g.fillStyle = 'rgba(24,23,21,0.88)';
+    g.fillRect(0, 0, S, 44); g.fillRect(0, S - 44, S, 44);
+    g.fillRect(0, 0, 44, S); g.fillRect(S - 44, 0, 44, S);
+    g.fillRect(0, S / 2 - 20, S, 40); g.fillRect(S / 2 - 20, 0, 40, S);
+    g.fillStyle = 'rgba(200,196,186,0.45)';
+    g.fillRect(0, 44, S, 4); g.fillRect(0, S - 48, S, 4);
+    g.fillRect(44, 0, 4, S); g.fillRect(S - 48, 0, 4, S);
+    const t = new THREE.CanvasTexture(c);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(13, 13);
+    t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+    return t;
+  })();
+  const gndNor = PHOTO.asphalt_nor.clone(); gndNor.repeat.set(13, 13); gndNor.needsUpdate = true;
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(1000, 1000),
+    new THREE.MeshStandardMaterial({map: gndTex, normalMap: gndNor, normalScale: new THREE.Vector2(0.5, 0.5), color: 0xa79d8d, roughness: 1.0}));
+  ground.rotation.x = -Math.PI / 2; ground.position.set(0, 0, -480);
   ground.receiveShadow = true; scene.add(ground);
 
-  /* the flight street: asphalt photo with painted lane markings baked in */
+  /* the flight street: asphalt photo with painted lane markings and
+     a cross street baked at each tile edge */
   const roadTex = (() => {
     const c = document.createElement('canvas'); c.width = 512; c.height = 512;
     const g = c.getContext('2d');
@@ -157,6 +187,8 @@ const std = (color, rough = 0.85, metal = 0.0, extra = {}) =>
     for (let y = 8; y < 512; y += 64) g.fillRect(250, y, 11, 38);
     g.fillStyle = 'rgba(0,0,0,0.16)';
     for (let i = 0; i < 26; i++) g.fillRect(R() * 512, R() * 512, 20 + R() * 60, 8 + R() * 22);
+    g.fillStyle = 'rgba(18,17,16,0.92)'; g.fillRect(0, 0, 512, 30); g.fillRect(0, 482, 512, 30);
+    g.fillStyle = 'rgba(232,228,218,0.7)'; g.fillRect(0, 34, 512, 5); g.fillRect(0, 473, 512, 5);
     const t = new THREE.CanvasTexture(c);
     t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1, 22);
     t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
@@ -206,29 +238,41 @@ const std = (color, rough = 0.85, metal = 0.0, extra = {}) =>
     rt.wrapS = rt.wrapT = THREE.RepeatWrapping; rt.anisotropy = 8;
     return {map: t, rough: rt};
   })();
+
+  /* tower placements: row A = the canyon walls (inner face held at
+     >=27m from the centreline so heli / camera / swarm never clip;
+     ~7m step with overlapping depths = no gaps), row B = a taller
+     back row filling every sightline behind row A */
+  const placements = [];
+  const pr = rng(9182);
+  for (let side = -1; side <= 1; side += 2) {
+    for (let z = -238; z > -928; z -= 7.0 + pr() * 1.6) {
+      if (pr() < 0.05) continue;   /* rare small gap */
+      const wid = 11 + pr() * 9;
+      placements.push({z: z - pr() * 2, x: side * (27 + wid / 2 + pr() * 7),
+        hgt: 15 + pr() * 45, wid, dep: wid * (0.85 + pr() * 0.6),
+        rot: (pr() - 0.5) * 0.05, v: 0.82 + pr() * 0.3,
+        tg: 0.96 + pr() * 0.05, tb: 0.9 + pr() * 0.06, row: 0});
+    }
+    for (let z = -244; z > -928; z -= 12.5 + pr() * 3) {
+      const wid = 14 + pr() * 12;
+      placements.push({z: z - pr() * 3, x: side * (64 + wid / 2 + pr() * 40),
+        hgt: 26 + pr() * 54, wid, dep: wid * (0.85 + pr() * 0.6),
+        rot: (pr() - 0.5) * 0.08, v: 0.78 + pr() * 0.28,
+        tg: 0.96 + pr() * 0.05, tb: 0.9 + pr() * 0.06, row: 1});
+    }
+  }
   const towerGeo = new THREE.BoxGeometry(1, 1, 1); towerGeo.translate(0, 0.5, 0);
   const towerMat = new THREE.MeshStandardMaterial({
     map: facadeTex.map, roughnessMap: facadeTex.rough,
     normalMap: PHOTO.facade_nor, normalScale: new THREE.Vector2(0.5, 0.5),
     roughness: 1.0, metalness: 0.04, envMapIntensity: 0.55});
-  const towers = new THREE.InstancedMesh(towerGeo, towerMat, 150);
+  const towers = new THREE.InstancedMesh(towerGeo, towerMat, placements.length);
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler();
   const tint = new THREE.Color();
-  const placements = [];
-  for (let side = -1; side <= 1; side += 2) {
-    for (let i = 0; i < 75; i++) {
-      placements.push({
-        z: -280 - i * 8.4 - R() * 4,
-        x: side * (30 + R() * 46),
-        hgt: 18 + R() * 46, wid: 10 + R() * 9,
-        rot: (R() - 0.5) * 0.06, v: 0.82 + R() * 0.3,
-        tg: 0.96 + R() * 0.05, tb: 0.9 + R() * 0.06,
-      });
-    }
-  }
   placements.forEach((p, ti) => {
     e.set(0, p.rot, 0); q.setFromEuler(e);
-    m.compose(V3(p.x, 0, p.z), q, V3(p.wid, p.hgt, p.wid));
+    m.compose(V3(p.x, 0, p.z), q, V3(p.wid, p.hgt, p.dep));
     towers.setMatrixAt(ti, m);
     tint.setRGB(p.v, p.v * p.tg, p.v * p.tb);
     towers.setColorAt(ti, tint);
@@ -237,30 +281,171 @@ const std = (color, rough = 0.85, metal = 0.0, extra = {}) =>
   if (towers.instanceColor) towers.instanceColor.needsUpdate = true;
   towers.castShadow = true; towers.receiveShadow = true;
   scene.add(towers);
-  /* rooftops: dark caps with a parapet lip, so tops stop reading as the
-     same facade texture stretched over (same placements as the towers) */
+  /* rooftops: dark caps (same placements as the towers) */
   const roofMat = std(0x3f3b37, 0.96);
-  const roofs = new THREE.InstancedMesh(new THREE.BoxGeometry(1.04, 0.05, 1.04), roofMat, 150);
+  const roofs = new THREE.InstancedMesh(new THREE.BoxGeometry(1.04, 0.05, 1.04), roofMat, placements.length);
   placements.forEach((p, ti) => {
     e.set(0, p.rot, 0); q.setFromEuler(e);
-    m.compose(V3(p.x, p.hgt, p.z), q, V3(p.wid, 1, p.wid));
+    m.compose(V3(p.x, p.hgt, p.z), q, V3(p.wid, 1, p.dep));
     roofs.setMatrixAt(ti, m);
   });
   roofs.instanceMatrix.needsUpdate = true; roofs.frustumCulled = false;
   scene.add(roofs);
+  /* parapet lips: 4 thin boxes per roof, so every skyline edge has a
+     raised rim silhouette instead of a flat texture cut-off */
+  const parapets = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), std(0x35322e, 0.95), placements.length * 4);
+  const po = new THREE.Vector3();
+  let pi2 = 0;
+  placements.forEach(p => {
+    e.set(0, p.rot, 0); q.setFromEuler(e);
+    const lip = (ox, oz, sx, sz) => {
+      po.set(ox, 0, oz).applyQuaternion(q);
+      m.compose(V3(p.x + po.x, p.hgt + 0.3, p.z + po.z), q, V3(sx, 0.6, sz));
+      parapets.setMatrixAt(pi2++, m);
+    };
+    lip(0, p.dep / 2, p.wid + 0.6, 0.3);
+    lip(0, -p.dep / 2, p.wid + 0.6, 0.3);
+    lip(p.wid / 2, 0, 0.3, p.dep + 0.6);
+    lip(-p.wid / 2, 0, 0.3, p.dep + 0.6);
+  });
+  parapets.instanceMatrix.needsUpdate = true; parapets.frustumCulled = false;
+  scene.add(parapets);
+  /* AC units: one boxy unit per roof at a random offset */
+  const acs = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), std(0x4a4c4e, 0.8, 0.3), placements.length);
+  placements.forEach((p, ti) => {
+    const aw = 1.6 + pr() * 2.2, ah = 0.8 + pr() * 0.9, ad = 1.4 + pr() * 1.8;
+    e.set(0, p.rot + (pr() - 0.5) * 0.4, 0); q.setFromEuler(e);
+    po.set((pr() - 0.5) * p.wid * 0.45, 0, (pr() - 0.5) * p.dep * 0.45).applyQuaternion(q);
+    m.compose(V3(p.x + po.x, p.hgt + ah / 2, p.z + po.z), q, V3(aw, ah, ad));
+    acs.setMatrixAt(ti, m);
+  });
+  acs.instanceMatrix.needsUpdate = true; acs.frustumCulled = false;
+  scene.add(acs);
+  /* water tanks (body + cone cap) on about a third of canyon roofs */
+  const tankSpots = placements.filter(p => p.row === 0 && pr() < 0.36);
+  const tankBody = new THREE.InstancedMesh(new THREE.CylinderGeometry(1, 1, 1, 10), std(0x5d564c, 0.9), tankSpots.length);
+  const tankTop = new THREE.InstancedMesh(new THREE.ConeGeometry(1.18, 0.85, 10), std(0x453f36, 0.95), tankSpots.length);
+  tankSpots.forEach((p, ti) => {
+    const tr = 1.25 + pr() * 0.7, th = 2.6 + pr() * 1.2;
+    e.set(0, p.rot, 0); q.setFromEuler(e);
+    po.set((pr() - 0.5) * p.wid * 0.4, 0, (pr() - 0.5) * p.dep * 0.4).applyQuaternion(q);
+    const px = p.x + po.x, pz = p.z + po.z;
+    m.compose(V3(px, p.hgt + th / 2, pz), q, V3(tr, th, tr));
+    tankBody.setMatrixAt(ti, m);
+    m.compose(V3(px, p.hgt + th + 0.42, pz), q, V3(tr, 1, tr));
+    tankTop.setMatrixAt(ti, m);
+  });
+  tankBody.instanceMatrix.needsUpdate = true; tankBody.frustumCulled = false;
+  tankTop.instanceMatrix.needsUpdate = true; tankTop.frustumCulled = false;
+  scene.add(tankBody); scene.add(tankTop);
+  /* distant skyline silhouettes in the haze: flank rows far out on
+     both sides + an end-cap row before the bridge (flight corridor
+     |x|<58 kept clear), so edges never show emptiness */
+  const skySpots = [];
+  const sr = rng(555);
+  for (let i = 0; i < 24; i++)
+    skySpots.push({x: (i % 2 ? 1 : -1) * (248 + sr() * 95), z: -320 - sr() * 700, w: 34 + sr() * 42, h: 60 + sr() * 78});
+  for (let i = 0; i < 14; i++)
+    skySpots.push({x: (i % 2 ? 1 : -1) * (205 + sr() * 130), z: 30 - sr() * 280, w: 36 + sr() * 44, h: 55 + sr() * 80});
+  for (let x = -215; x <= 215; x += 27 + sr() * 8) {
+    if (Math.abs(x) < 58) continue;
+    skySpots.push({x: x + (sr() - 0.5) * 8, z: -992 - sr() * 48, w: 24 + sr() * 16, h: 55 + sr() * 68});
+  }
+  const skyGeo = new THREE.BoxGeometry(1, 1, 1); skyGeo.translate(0, 0.5, 0);
+  const skyline = new THREE.InstancedMesh(skyGeo, std(0xb08a64, 1.0), skySpots.length);
+  const skyTint = new THREE.Color();
+  skySpots.forEach((p, ti) => {
+    m.compose(V3(p.x, 0, p.z), q.identity(), V3(p.w, p.h, p.w));
+    skyline.setMatrixAt(ti, m);
+    const v = 0.85 + sr() * 0.2;
+    skyTint.setRGB(v, v * 0.97, v * 0.93);
+    skyline.setColorAt(ti, skyTint);
+  });
+  skyline.instanceMatrix.needsUpdate = true; skyline.frustumCulled = false;
+  if (skyline.instanceColor) skyline.instanceColor.needsUpdate = true;
+  scene.add(skyline);
 }
-/* --- water factory: real normal detail (rock_face_01 normals reused
-   as moving water normals) + sky reflection via the PMREM env. The
-   normal/roughness offsets scroll as a pure function of t in
-   updateFilm, so renders stay deterministic. --- */
+/* --- water factory: DEDICATED water — a fine tileable value-noise
+   normal map generated on canvas (multi-octave wrapped lattice: it
+   tiles seamlessly and has NO directional features, so it can never
+   read as wood grain or planks), scrolled on two layers: the ripple
+   normal map at ~7m tiles and a large-scale roughness "swell" map at
+   ~52m tiles, different speeds/directions. Deep blue-green colour,
+   low roughness, strong PMREM sky glitter. Offsets scroll as a pure
+   function of t in updateFilm, so renders stay deterministic. --- */
+function waterNormalTexture() {
+  const S = 256;
+  const hgt = new Float32Array(S * S);
+  const octaves = [[3, 0.42], [6, 0.27], [12, 0.18], [24, 0.13]];
+  const wr = rng(31415);
+  for (const [cells, amp] of octaves) {
+    const lat = new Float32Array(cells * cells);
+    for (let i = 0; i < lat.length; i++) lat[i] = wr();
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const fx = x / S * cells, fy = y / S * cells;
+      const x0 = Math.floor(fx) % cells, y0 = Math.floor(fy) % cells;
+      const x1 = (x0 + 1) % cells, y1 = (y0 + 1) % cells;
+      let tx = fx - Math.floor(fx), ty = fy - Math.floor(fy);
+      tx = tx * tx * (3 - 2 * tx); ty = ty * ty * (3 - 2 * ty);
+      const v = (lat[y0 * cells + x0] * (1 - tx) + lat[y0 * cells + x1] * tx) * (1 - ty)
+              + (lat[y1 * cells + x0] * (1 - tx) + lat[y1 * cells + x1] * tx) * ty;
+      hgt[y * S + x] += v * amp;
+    }
+  }
+  const c = document.createElement('canvas'); c.width = S; c.height = S;
+  const g = c.getContext('2d');
+  const img = g.createImageData(S, S);
+  const STR = 2.2;
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const dx = (hgt[y * S + (x + 1) % S] - hgt[y * S + (x - 1 + S) % S]) * STR;
+    const dy = (hgt[((y + 1) % S) * S + x] - hgt[((y - 1 + S) % S) * S + x]) * STR;
+    const inv = 1 / Math.hypot(dx, dy, 1);
+    const o = (y * S + x) * 4;
+    img.data[o] = (-dx * inv * 0.5 + 0.5) * 255;
+    img.data[o + 1] = (-dy * inv * 0.5 + 0.5) * 255;
+    img.data[o + 2] = (inv * 0.5 + 0.5) * 255;
+    img.data[o + 3] = 255;
+  }
+  g.putImageData(img, 0, 0);
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  return t;
+}
+function waterRoughTexture() {
+  const S = 128, cells = 3;
+  const wr = rng(27182);
+  const lat = new Float32Array(cells * cells);
+  for (let i = 0; i < lat.length; i++) lat[i] = wr();
+  const c = document.createElement('canvas'); c.width = S; c.height = S;
+  const g = c.getContext('2d');
+  const img = g.createImageData(S, S);
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const fx = x / S * cells, fy = y / S * cells;
+    const x0 = Math.floor(fx) % cells, y0 = Math.floor(fy) % cells;
+    const x1 = (x0 + 1) % cells, y1 = (y0 + 1) % cells;
+    let tx = fx - Math.floor(fx), ty = fy - Math.floor(fy);
+    tx = tx * tx * (3 - 2 * tx); ty = ty * ty * (3 - 2 * ty);
+    const v = (lat[y0 * cells + x0] * (1 - tx) + lat[y0 * cells + x1] * tx) * (1 - ty)
+            + (lat[y1 * cells + x0] * (1 - tx) + lat[y1 * cells + x1] * tx) * ty;
+    const o = (y * S + x) * 4;
+    const val = (0.10 + v * 0.10) * 255;   /* roughness 0.10..0.20 across the swells */
+    img.data[o] = img.data[o + 1] = img.data[o + 2] = val; img.data[o + 3] = 255;
+  }
+  g.putImageData(img, 0, 0);
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  return t;
+}
+const WATER_NOR_TEX = waterNormalTexture();
+const WATER_RGH_TEX = waterRoughTexture();
 const WATER_NORMS = [];
-function makeWater(rx, ry, rough) {
-  const n = PHOTO.rock_nor.clone(); n.repeat.set(rx, ry); n.needsUpdate = true;
-  WATER_NORMS.push({n});
-  /* fine, weak normals only: at coarse repeat the rock normals read as
-     shattered ice, not water. No roughnessMap — its contrast sparkled. */
-  return new THREE.MeshStandardMaterial({color: 0x173f4c, roughness: rough, metalness: 0.05,
-    normalMap: n, normalScale: new THREE.Vector2(0.22, 0.22), envMapIntensity: 1.1});
+function makeWater(w, d) {
+  const n = WATER_NOR_TEX.clone(); n.repeat.set(w / 7, d / 7); n.needsUpdate = true;
+  const r = WATER_RGH_TEX.clone(); r.repeat.set(w / 52, d / 52); r.needsUpdate = true;
+  WATER_NORMS.push({n, r, ph: WATER_NORMS.length * 0.37});
+  return new THREE.MeshStandardMaterial({color: 0x1b404f, roughness: 1.0, metalness: 0.04,
+    normalMap: n, normalScale: new THREE.Vector2(0.3, 0.3),
+    roughnessMap: r, envMapIntensity: 1.4});
 }
 /* --- BRIDGE over a river (deck y=30, heli passes UNDER at y~15) --- */
 const BRIDGE_Z = -1100;
@@ -270,7 +455,7 @@ const BRIDGE_Z = -1100;
     new THREE.MeshStandardMaterial({...far, color: 0x9c8a68, roughness: 1.0}));
   farGround.rotation.x = -Math.PI / 2; farGround.position.set(0, -2, -1150);
   farGround.receiveShadow = true; scene.add(farGround);
-  const river = new THREE.Mesh(new THREE.PlaneGeometry(900, 340), makeWater(48, 18, 0.17));
+  const river = new THREE.Mesh(new THREE.PlaneGeometry(900, 340), makeWater(900, 340));
   river.rotation.x = -Math.PI / 2; river.position.set(0, -1, BRIDGE_Z);
   river.receiveShadow = true; scene.add(river);
   const deckSet = photoSet(PHOTO.facade_diff, PHOTO.facade_nor, PHOTO.facade_rough, 16, 1);
@@ -302,16 +487,16 @@ const BRIDGE_Z = -1100;
 /* --- COAST: sea (-X), beach, cliffs (+X) — all real photo PBR --- */
 const CLIFF_FACE_Z = -2560;
 {
-  const sea = new THREE.Mesh(new THREE.PlaneGeometry(760, 1500), makeWater(90, 180, 0.15));
+  const sea = new THREE.Mesh(new THREE.PlaneGeometry(760, 1500), makeWater(760, 1500));
   sea.rotation.x = -Math.PI / 2; sea.position.set(-215, 0, -1970);
   sea.receiveShadow = true; scene.add(sea);
   /* coastal plateau the cliffs stand on (aerial_grass_rock photo) */
-  const plat = photoSet(PHOTO.grass_diff, PHOTO.grass_nor, PHOTO.grass_rough, 10, 36);
+  const plat = photoSet(PHOTO.grass_diff, PHOTO.grass_nor, PHOTO.grass_rough, 24, 84);
   const plateau = new THREE.Mesh(new THREE.PlaneGeometry(460, 1500),
     new THREE.MeshStandardMaterial({...plat, color: 0xbfae94, normalScale: new THREE.Vector2(0.7, 0.7), roughness: 1.0}));
   plateau.rotation.x = -Math.PI / 2; plateau.position.set(230, 0.4, -1970);
   plateau.receiveShadow = true; scene.add(plateau);
-  const sandSet = photoSet(PHOTO.grass_diff, PHOTO.grass_nor, PHOTO.grass_rough, 3, 40);
+  const sandSet = photoSet(PHOTO.grass_diff, PHOTO.grass_nor, PHOTO.grass_rough, 6, 120);
   const sand = new THREE.Mesh(new THREE.PlaneGeometry(70, 1500),
     new THREE.MeshStandardMaterial({...sandSet, color: 0xd8b083, roughness: 1.0}));
   sand.rotation.x = -Math.PI / 2; sand.position.set(8, 0.55, -1970);
@@ -331,17 +516,63 @@ const CLIFF_FACE_Z = -2560;
   rocks.instanceMatrix.needsUpdate = true; rocks.frustumCulled = false;
   rocks.castShadow = true; rocks.receiveShadow = true;
   scene.add(rocks);
-  /* finale cliff wall — the swarm's end: rock_face_01 PBR, strong repeat */
-  const cliffSet = photoSet(PHOTO.rock_diff, PHOTO.rock_nor, null, 24, 7);
+  /* finale cliff wall — rock_face_01 PBR under a large-scale
+     blotch/strata variation canvas (same rock detail density, but
+     soft dark/light patches and strata bands at ~46m scale break
+     the regular tile rhythm on the upper wall) */
+  const rockVarCanvas = (() => {
+    const W2 = 1024, H2 = 512;
+    const c = document.createElement('canvas'); c.width = W2; c.height = H2;
+    const g = c.getContext('2d');
+    g.drawImage(PHOTO.rock_diff.image, 0, 0, 512, 512);
+    g.drawImage(PHOTO.rock_diff.image, 512, 0, 512, 512);
+    const cr = rng(60221);
+    for (let i = 0; i < 52; i++) {
+      const x = cr() * W2, y = cr() * H2, rad = 40 + cr() * 150;
+      const dark = cr() > 0.45;
+      const gr = g.createRadialGradient(x, y, 2, x, y, rad);
+      gr.addColorStop(0, dark ? 'rgba(34,26,18,0.26)' : 'rgba(216,198,170,0.18)');
+      gr.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = gr; g.fillRect(x - rad, y - rad, rad * 2, rad * 2);
+    }
+    for (let i = 0; i < 5; i++) {
+      const y = cr() * H2, hh = 8 + cr() * 26;
+      const gr = g.createLinearGradient(0, y, 0, y + hh);
+      gr.addColorStop(0, 'rgba(30,22,15,0)');
+      gr.addColorStop(0.5, 'rgba(30,22,15,0.20)');
+      gr.addColorStop(1, 'rgba(30,22,15,0)');
+      g.fillStyle = gr; g.fillRect(0, y, W2, hh);
+    }
+    return c;
+  })();
+  const cliffMap = new THREE.CanvasTexture(rockVarCanvas);
+  cliffMap.wrapS = cliffMap.wrapT = THREE.RepeatWrapping; cliffMap.repeat.set(12, 7);
+  cliffMap.colorSpace = THREE.SRGBColorSpace; cliffMap.anisotropy = 8;
+  const cliffNor = PHOTO.rock_nor.clone(); cliffNor.repeat.set(24, 7); cliffNor.needsUpdate = true;
   const cliff = new THREE.Mesh(new THREE.BoxGeometry(560, 190, 30),
-    new THREE.MeshStandardMaterial({...cliffSet, color: 0x8a7a66, normalScale: new THREE.Vector2(0.55, 0.55), roughness: 1.0, envMapIntensity: 0.35}));
+    new THREE.MeshStandardMaterial({map: cliffMap, normalMap: cliffNor, color: 0x8a7a66, normalScale: new THREE.Vector2(0.55, 0.55), roughness: 1.0, envMapIntensity: 0.35}));
   cliff.position.set(0, 62, CLIFF_FACE_Z - 15);
   cliff.castShadow = true; cliff.receiveShadow = true; scene.add(cliff);
   /* rubble talus slope at the cliff base (kept low: at the finale's
      grazing camera angle a tall slope smears any tiled texture) */
-  const talusSet = photoSet(PHOTO.rock_diff, PHOTO.rock_nor, null, 12, 2);
+  const talusMap = new THREE.CanvasTexture(rockVarCanvas);
+  talusMap.wrapS = talusMap.wrapT = THREE.RepeatWrapping; talusMap.repeat.set(72, 12);
+  talusMap.colorSpace = THREE.SRGBColorSpace; talusMap.anisotropy = 8;
+  const talusNor = PHOTO.rock_nor.clone(); talusNor.repeat.set(72, 12); talusNor.needsUpdate = true;
+  /* material array with PER-FACE repeats: box UVs map the full
+     repeat onto every face regardless of size, so the slanted front
+     face (560 x ~10m) with the top's repeat gets 1.6m-tall tiles =
+     plank stripes. Front gets repeat (36,1), ends (6,1): near-square
+     tiles on every face. */
+  const talusSide = std(0x655741, 1.0);
+  const talusTop = new THREE.MeshStandardMaterial({map: talusMap, normalMap: talusNor, color: 0x8a7a66, normalScale: new THREE.Vector2(0.5, 0.5), roughness: 1.0, envMapIntensity: 0.3});
+  const talusFace = (rx, ry) => {
+    const fm = talusMap.clone(); fm.repeat.set(rx, ry); fm.needsUpdate = true;
+    const fn = talusNor.clone(); fn.repeat.set(rx, ry); fn.needsUpdate = true;
+    return new THREE.MeshStandardMaterial({map: fm, normalMap: fn, color: 0x8a7a66, normalScale: new THREE.Vector2(0.5, 0.5), roughness: 1.0, envMapIntensity: 0.3});
+  };
   const talus = new THREE.Mesh(new THREE.BoxGeometry(560, 10, 90),
-    new THREE.MeshStandardMaterial({...talusSet, color: 0x8a7a66, normalScale: new THREE.Vector2(0.6, 0.6), roughness: 1.0, envMapIntensity: 0.3}));
+    [talusFace(6, 1), talusFace(6, 1), talusTop, talusSide, talusFace(36, 1), talusSide]);
   talus.rotation.x = -0.30; talus.position.set(0, 0, CLIFF_FACE_Z + 44);
   talus.castShadow = true; talus.receiveShadow = true; scene.add(talus);
   /* buttress rocks: a jagged row of large rock-textured masses in
@@ -869,7 +1100,9 @@ function updateFilm(t) {
   updateFX(t);
   /* water: fine normal detail scrolling (pure function of t) */
   for (let i = 0; i < WATER_NORMS.length; i++) {
-    WATER_NORMS[i].n.offset.set(t * (0.006 + 0.004 * i), t * 0.013);
+    const w = WATER_NORMS[i];
+    w.n.offset.set(w.ph + t * 0.016, w.ph * 1.7 + t * 0.011);
+    w.r.offset.set(w.ph * 0.6 - t * 0.004, w.ph + t * 0.0028);
   }
 }
 
@@ -921,7 +1154,7 @@ function saturationOfCurrentRender() {
   console.log('SCENE_OK drones=' + DRONE_N + ' heli=1 scenes=4 lines=' + beats.length);
   console.log('CRASH_PLAN city=2 bridge=5 water=3 cliff=90 total=' + crashEvents.length + ' activeAtEnd=' + activeEnd);
   console.log('FILM_OK total_frames=' + TOTAL_F + ' lines=' + beats.length + ' duration_s=' + BEATMAP.total.toFixed(2));
-  console.log('MAT_OK sky=kloppenheim_06_puresky(exr->jpg2048,pmrem+bkg) facade=concrete_wall_008(2k,window-composite) asphalt=ph_1k(local) rock=rock_face_01(2k) grass=aerial_grass_rock(2k) heli=canvas_panel_rivet_grime_1024+glass_env drones=gunmetal_pbr water=rocknor_scroll+env1.25');
+  console.log('MAT_OK sky=kloppenheim_06_puresky(exr->jpg2048,pmrem+bkg) facade=concrete_wall_008(2k,window-composite) asphalt=ph_1k(local) rock=rock_face_01(2k) grass=aerial_grass_rock(2k) heli=canvas_panel_rivet_grime_1024+glass_env drones=gunmetal_pbr water=canvas_noise_normal+swell_rough_2layer_scroll+env1.4');
   window.__renderFrame(0);
 }
 if (PAGE_MODE === 'proof') {
