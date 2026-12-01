@@ -237,13 +237,13 @@ function dirtTexture() {
       const x = rnd() * w, y = rnd() * h, r = 18 + rnd() * 46;
       const gr = g.createRadialGradient(x, y, 0, x, y, r);
       const dark = rnd() > 0.5;
-      gr.addColorStop(0, dark ? 'rgba(70,50,24,0.20)' : 'rgba(168,132,80,0.18)');
+      gr.addColorStop(0, dark ? 'rgba(70,50,24,0.20)' : 'rgba(150,116,70,0.12)');
       gr.addColorStop(1, 'rgba(0,0,0,0)');
       g.globalAlpha = 1; g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, 6.3); g.fill();
     }
-    const stoneT = ['#9a917e', '#7e7663', '#b0a58c', '#6b6252'];
+    const stoneT = ['#8a7550', '#6e5a3a', '#7e6a48', '#5d4a2c'];   // ROUND 5: browns only — near-white stones read as snow blobs in Shot A
     for (let i = 0; i < 700; i++) {
-      g.fillStyle = stoneT[(rnd() * stoneT.length) | 0]; g.globalAlpha = 0.35 + rnd() * 0.4;
+      g.fillStyle = stoneT[(rnd() * stoneT.length) | 0]; g.globalAlpha = 0.22 + rnd() * 0.3;
       g.beginPath(); g.ellipse(rnd() * w, rnd() * h, 1 + rnd() * 2.6, 0.8 + rnd() * 1.8, rnd() * 3.2, 0, 6.3); g.fill();
     }
     g.globalAlpha = 1; g.globalCompositeOperation = 'destination-out';
@@ -313,6 +313,75 @@ const HILLS = [[-700, -620, 420, 60], [150, -760, 520, 80], [760, -480, 380, 52]
     scene.add(m);
   });
 }
+/* ROUND 5 helpers — Abid's standing rule: an object that reads as a
+   primitive SHAPE (cone / gola / dabba / smooth blob) = FAIL. Every
+   object must carry its real silhouette + surface. noiseDisplace kills
+   the clean primitive outline, mergeGeos builds multi-part silhouettes
+   (branches, boots), LEAF/NEEDLE textures give foliage a real surface. */
+function noiseDisplace(geo, amt, freq = 1) {
+  const pos = geo.attributes.position; const v = new THREE.Vector3();
+  const ph = rnd() * 20;
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i);
+    const n = Math.sin(v.x * 5.1 * freq + ph) * 0.45 + Math.sin(v.y * 6.3 * freq + ph * 1.7) * 0.35
+            + Math.sin(v.z * 4.7 * freq + ph * 0.6) * 0.45 + (rnd() - 0.5) * 0.35;
+    v.multiplyScalar(1 + n * amt);
+    pos.setXYZ(i, v.x, v.y, v.z);
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+function mergeGeos(list) { // list of [geometry, matrix] -> one merged BufferGeometry
+  const P = [], N = [], U = [];
+  const nm = new THREE.Matrix3();
+  for (const [g0, m] of list) {
+    const g = g0.index ? g0.toNonIndexed() : g0;
+    const p = g.attributes.position, n = g.attributes.normal, u = g.attributes.uv;
+    nm.getNormalMatrix(m);
+    const v = new THREE.Vector3(), w = new THREE.Vector3();
+    for (let i = 0; i < p.count; i++) {
+      v.fromBufferAttribute(p, i).applyMatrix4(m); P.push(v.x, v.y, v.z);
+      w.fromBufferAttribute(n, i).applyMatrix3(nm).normalize(); N.push(w.x, w.y, w.z);
+      U.push(u ? u.getX(i) : 0, u ? u.getY(i) : 0);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2));
+  return geo;
+}
+const M4 = (x, y, z, ex = 0, ey = 0, ez = 0, s = 1) =>
+  new THREE.Matrix4().compose(new THREE.Vector3(x, y, z),
+    new THREE.Quaternion().setFromEuler(new THREE.Euler(ex, ey, ez)),
+    Array.isArray(s) ? new THREE.Vector3(...s) : new THREE.Vector3(s, s, s));
+function cylBetween(a, b, r1, r2, seg = 7) { // tapered cylinder spanning a->b, as [geometry, matrix]
+  const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b);
+  const d = new THREE.Vector3().subVectors(B, A), len = d.length();
+  const g = new THREE.CylinderGeometry(r2, r1, len, seg);
+  const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize());
+  return [g, new THREE.Matrix4().compose(A.add(B).multiplyScalar(0.5), q, new THREE.Vector3(1, 1, 1))];
+}
+const LEAF_TEX = canvasTex(256, 256, (g, w, h) => {
+  g.fillStyle = '#3d6428'; g.fillRect(0, 0, w, h);
+  const greens = ['#2c5220', '#4a7a30', '#5d8f3a', '#6fa347', '#3a6b2a'];
+  for (let i = 0; i < 900; i++) {
+    g.fillStyle = greens[(rnd() * greens.length) | 0]; g.globalAlpha = 0.5 + rnd() * 0.5;
+    g.beginPath(); g.ellipse(rnd() * w, rnd() * h, 3 + rnd() * 5, 1.6 + rnd() * 2.6, rnd() * 3.2, 0, 6.3); g.fill();
+  }
+  g.globalAlpha = 1;
+}, {srgb: true});
+const NEEDLE_TEX = canvasTex(256, 256, (g, w, h) => {
+  g.fillStyle = '#2c4c22'; g.fillRect(0, 0, w, h);
+  const greens = ['#1f3d1a', '#35592a', '#40682f', '#527a38'];
+  for (let i = 0; i < 2600; i++) {
+    g.strokeStyle = greens[(rnd() * greens.length) | 0]; g.globalAlpha = 0.4 + rnd() * 0.5; g.lineWidth = 1 + rnd();
+    const x = rnd() * w, y = rnd() * h, l = 5 + rnd() * 9;
+    g.beginPath(); g.moveTo(x, y); g.lineTo(x + (rnd() - 0.5) * 3, y + l); g.stroke();
+  }
+  g.globalAlpha = 1;
+}, {srgb: true});
+
 /* ROUND 4 — TREES: the single repeated cone is GONE. Four tree types,
    each instanced separately, planted in irregular clusters + scattered
    singles (never an even line), with per-tree non-uniform scale,
@@ -334,17 +403,63 @@ function blobGeo(r, wobble, squashY) {
 {
   const GREENS = ['#2f5520', '#3d6b28', '#557f2e', '#6b8f3a', '#476b26', '#7d9a44', '#365e24'];
   const BROWNS = ['#4a3823', '#5a4430', '#3c2d1b', '#66503a'];
-  const canopyMat = new THREE.MeshStandardMaterial({color: 0xffffff, roughness: 1, metalness: 0, envMapIntensity: 0.35});
+  /* ROUND 5: foliage now has its own green TEXTURE, so instance colour
+     is only a near-white tint (warm/cool/bright) — multiplying full
+     greens over the texture would crush it to mud */
+  const TINTS = ['#ffffff', '#eef3da', '#dce8c2', '#f4efdc', '#d2e2c8', '#e6ecd2'];
   const trunkMat = new THREE.MeshStandardMaterial({color: 0xffffff, roughness: 1, metalness: 0, envMapIntensity: 0.3});
-  const tg = (r1, r2, h, y) => { const g = new THREE.CylinderGeometry(r1, r2, h, 6); g.translate(0, y, 0); return g; };
-  const cg = (r, h, y, seg = 8) => { const g = new THREE.ConeGeometry(r, h, seg); g.translate(0, y, 0); return g; };
-  const bg = (r, y, wob, sq) => { const g = blobGeo(r, wob, sq); g.translate(0, y, 0); return g; };
-  /* type: [ [geometry, material], ... ] in unit space (~5-6 m tall) */
+  /* ROUND 5: foliage materials carry a real leaf / needle surface */
+  const leafMat   = new THREE.MeshStandardMaterial({map: LEAF_TEX, color: 0xffffff, roughness: 1, metalness: 0, envMapIntensity: 0.35});
+  const leafDark  = new THREE.MeshStandardMaterial({map: LEAF_TEX, color: 0x6d7f57, roughness: 1, metalness: 0, envMapIntensity: 0.22});
+  const needleMat = new THREE.MeshStandardMaterial({map: NEEDLE_TEX, color: 0xffffff, roughness: 1, metalness: 0, envMapIntensity: 0.3});
+  /* ROUND 5 tree silhouettes — every type built from its real parts:
+     BROADLEAF: bent segmented trunk + 4 branch cylinders + canopy of
+     7 overlapping noise-displaced leaf spheres over a darker core.
+     PINE: tall trunk + 6 drooping needle-cone layers, edges jittered.
+     POPLAR: slim trunk + 3 vertically stretched noise spheres.
+     BUSH: 3 tiny stems + 4 small noise leaf blobs. No clean cones,
+     no single blobs anywhere. */
+  const sph = (r, x, y, z, amt, sy = 0.85) =>
+    [noiseDisplace(new THREE.IcosahedronGeometry(r, 2), amt), M4(x, y, z, 0, rnd() * 3, 0, [1, sy, 1])];
+  const broadWood = mergeGeos([
+    cylBetween([0, 0, 0], [0.06, 1.0, 0.02], 0.21, 0.155),
+    cylBetween([0.06, 1.0, 0.02], [0.16, 1.9, 0.05], 0.15, 0.10),
+    cylBetween([0.16, 1.9, 0.05], [-0.85, 2.9, 0.30], 0.09, 0.042),
+    cylBetween([0.16, 1.9, 0.05], [0.92, 3.1, -0.22], 0.09, 0.040),
+    cylBetween([0.16, 1.9, 0.05], [0.10, 3.35, 0.78], 0.08, 0.038),
+    cylBetween([0.16, 1.9, 0.05], [0.38, 3.0, -0.82], 0.07, 0.034),
+  ]);
+  const broadCanopy = mergeGeos([
+    sph(1.55, 0.10, 3.45, 0, 0.16), sph(1.05, -1.0, 3.7, 0.30, 0.18), sph(1.10, 1.15, 3.75, -0.15, 0.18),
+    sph(1.00, 0.30, 4.2, 0.55, 0.17), sph(0.95, -0.30, 4.05, -0.70, 0.19), sph(0.90, 0.85, 3.3, 0.70, 0.18),
+    sph(0.85, -0.65, 3.25, -0.45, 0.19),
+  ]);
+  const broadCore = noiseDisplace(new THREE.IcosahedronGeometry(1.18, 2), 0.10); broadCore.translate(0.10, 3.35, 0);
+  const pineTrunk = mergeGeos([cylBetween([0, 0, 0], [0.03, 2.3, 0.01], 0.16, 0.095)]);
+  const pineLayers = [];
+  for (let i = 0; i < 6; i++)
+    pineLayers.push([noiseDisplace(new THREE.ConeGeometry(1.55 - i * 0.185, 1.55, 9), 0.13, 1.5),
+      M4((rnd() - 0.5) * 0.14, 1.95 + i * 0.60, (rnd() - 0.5) * 0.14, (rnd() - 0.5) * 0.07, rnd() * 3, (rnd() - 0.5) * 0.07)]);
+  const pineCanopy = mergeGeos(pineLayers);
+  const poplarTrunk = mergeGeos([cylBetween([0, 0, 0], [0.02, 1.35, 0], 0.125, 0.085)]);
+  const poplarCanopy = mergeGeos([
+    sph(0.95, 0, 2.6, 0, 0.14, 1.65), sph(0.82, 0.05, 3.9, 0.02, 0.15, 1.6), sph(0.62, -0.03, 5.0, 0, 0.16, 1.55),
+  ]);
+  const bushWood = mergeGeos([
+    cylBetween([0, 0, 0], [-0.14, 0.42, 0.05], 0.055, 0.035),
+    cylBetween([0, 0, 0], [0.15, 0.48, -0.04], 0.055, 0.035),
+    cylBetween([0, 0, 0], [0.02, 0.52, 0.13], 0.05, 0.03),
+  ]);
+  const bushCanopy = mergeGeos([
+    sph(0.58, -0.16, 0.78, 0.06, 0.20, 0.8), sph(0.62, 0.18, 0.88, -0.05, 0.20, 0.82),
+    sph(0.52, 0.03, 1.05, 0.14, 0.21, 0.8), sph(0.45, 0.10, 0.66, -0.28, 0.20, 0.78),
+  ]);
+  /* type: [ [geometry, material], ... ] in unit space */
   const TYPES = [
-    {n: 95,  s: [1.7, 3.1], parts: [[tg(0.13, 0.20, 1.7, 0.85), trunkMat], [cg(1.55, 2.3, 2.6), canopyMat], [cg(1.18, 2.0, 3.7), canopyMat], [cg(0.78, 1.7, 4.7), canopyMat]]}, // layered pine
-    {n: 85,  s: [1.8, 3.3], parts: [[tg(0.18, 0.28, 2.1, 1.05), trunkMat], [bg(2.0, 3.3, 0.16, 0.78), canopyMat]]},                                                              // broadleaf blob
-    {n: 55,  s: [1.7, 2.9], parts: [[tg(0.10, 0.15, 1.1, 0.55), trunkMat], [cg(0.88, 5.4, 3.6, 7), canopyMat]]},                                                                      // tall poplar
-    {n: 65,  s: [1.4, 2.5], parts: [[tg(0.13, 0.19, 1.0, 0.5), trunkMat], [bg(1.55, 1.8, 0.20, 0.8), canopyMat]]},                                                                       // round bush-tree
+    {n: 95,  s: [1.6, 2.9], parts: [[pineTrunk, trunkMat], [pineCanopy, needleMat]]},                    // pine
+    {n: 85,  s: [1.5, 2.8], parts: [[broadWood, trunkMat], [broadCanopy, leafMat], [broadCore, leafDark]]}, // broadleaf
+    {n: 55,  s: [1.6, 2.8], parts: [[poplarTrunk, trunkMat], [poplarCanopy, leafMat]]},                   // poplar
+    {n: 65,  s: [0.9, 1.7], parts: [[bushWood, trunkMat], [bushCanopy, leafMat]]},                        // bush
   ];
   /* cluster centres: horizon clumps, west/east clumps, mid-field, hill slopes */
   const clusters = [];
@@ -385,8 +500,8 @@ function blobGeo(r, wobble, squashY) {
         SC.set(s * (0.85 + rnd() * 0.3), s * (0.8 + rnd() * 0.55), s * (0.85 + rnd() * 0.3));
         V.set(x, z, y);                                        // spots stored [x, z, groundY]
         M.compose(V, Q, SC); im.setMatrixAt(i, M);
-        col.set(isTrunk ? BROWNS[(rnd() * BROWNS.length) | 0] : GREENS[(rnd() * GREENS.length) | 0]);
-        col.multiplyScalar(0.85 + rnd() * 0.3);
+        col.set(isTrunk ? BROWNS[(rnd() * BROWNS.length) | 0] : TINTS[(rnd() * TINTS.length) | 0]);
+        col.multiplyScalar(isTrunk ? 0.85 + rnd() * 0.3 : 0.82 + rnd() * 0.3);
         im.setColorAt(i, col);
       }
       im.instanceMatrix.needsUpdate = true;
@@ -400,17 +515,28 @@ function blobGeo(r, wobble, squashY) {
    colours, bushes as noise blobs in varied greens, tufts tinted too —
    nothing repeats in one shape/one colour. */
 {
-  const rockMat = new THREE.MeshStandardMaterial({color: 0xffffff, roughness: 0.95, metalness: 0.05, envMapIntensity: 0.4});
-  const rock1 = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(0.32, 0), rockMat, 80);
-  const rock2 = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.42, 0), rockMat, 60);
-  const bush = new THREE.InstancedMesh(blobGeo(0.75, 0.18, 0.62),
-    new THREE.MeshStandardMaterial({color: 0xffffff, roughness: 1, metalness: 0, envMapIntensity: 0.4}), 150);
+  /* ROUND 5: rocks are CRAGGY — icosahedron with strong noise
+     displacement + flatShading, brown-grey tones, half-buried. The
+     old smooth white blobs are gone everywhere (field + strip). */
+  const rockMat = new THREE.MeshStandardMaterial({color: 0xffffff, roughness: 0.97, metalness: 0.02, envMapIntensity: 0.35, flatShading: true});
+  const rockGeo = (r) => noiseDisplace(new THREE.IcosahedronGeometry(r, 1), 0.34, 1.6);
+  const rock1 = new THREE.InstancedMesh(rockGeo(0.34), rockMat, 80);
+  const rock2 = new THREE.InstancedMesh(rockGeo(0.46), rockMat, 60);
+  const bushGeo = mergeGeos([
+    [noiseDisplace(new THREE.IcosahedronGeometry(0.55, 1), 0.20), M4(-0.28, 0.42, 0.05, 0, 0, 0, [1, 0.8, 1])],
+    [noiseDisplace(new THREE.IcosahedronGeometry(0.62, 1), 0.20), M4(0.22, 0.50, -0.08, 0, 0, 0, [1, 0.82, 1])],
+    [noiseDisplace(new THREE.IcosahedronGeometry(0.48, 1), 0.21), M4(0.02, 0.68, 0.16, 0, 0, 0, [1, 0.8, 1])],
+    [noiseDisplace(new THREE.IcosahedronGeometry(0.42, 1), 0.20), M4(0.08, 0.38, -0.30, 0, 0, 0, [1, 0.78, 1])],
+  ]);
+  const bush = new THREE.InstancedMesh(bushGeo,
+    new THREE.MeshStandardMaterial({map: LEAF_TEX, color: 0xffffff, roughness: 1, metalness: 0, envMapIntensity: 0.4}), 150);
   const tuft = new THREE.InstancedMesh(new THREE.ConeGeometry(0.16, 0.5, 5),
     new THREE.MeshStandardMaterial({color: 0xffffff, roughness: 1, metalness: 0, envMapIntensity: 0.4}), 700);
-  const stripStone = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(0.09, 0), rockMat, 130);
+  const stripStone = new THREE.InstancedMesh(rockGeo(0.10), rockMat, 130);
   const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), V = new THREE.Vector3(), SC = new THREE.Vector3();
   const col = new THREE.Color();
-  const GREYS = ['#8a8578', '#767264', '#9c968a', '#6e6252', '#a39a86'];
+  const GREYS = ['#7a6a52', '#66573f', '#87755a', '#57482f', '#6e5f45'];   // brown-greys, no near-whites
+  const BTINTS = ['#ffffff', '#eef3da', '#dce8c2', '#f4efdc'];             // bush leaf tints (texture carries the green)
   const GREENS = ['#3d6b28', '#557f2e', '#2f5520', '#679a3c', '#476b26'];
   const scatter = (mesh, i, y, sMin, sMax, palette) => {
     let x, z; do { x = (rnd() - 0.5) * 420; z = (rnd() - 0.5) * 420; }
@@ -421,9 +547,9 @@ function blobGeo(r, wobble, squashY) {
     col.set(palette[(rnd() * palette.length) | 0]).multiplyScalar(0.85 + rnd() * 0.3);
     mesh.setColorAt(i, col);
   };
-  for (let i = 0; i < 80; i++) scatter(rock1, i, 0.10, 0.6, 1.7, GREYS);
-  for (let i = 0; i < 60; i++) scatter(rock2, i, 0.08, 0.5, 1.3, GREYS);
-  for (let i = 0; i < 150; i++) scatter(bush, i, 0.30, 0.7, 2.1, GREENS);
+  for (let i = 0; i < 80; i++) scatter(rock1, i, 0.02, 0.6, 1.7, GREYS);
+  for (let i = 0; i < 60; i++) scatter(rock2, i, 0.03, 0.5, 1.3, GREYS);
+  for (let i = 0; i < 150; i++) scatter(bush, i, 0.04, 0.7, 2.1, BTINTS);
   for (let i = 0; i < 700; i++) scatter(tuft, i, 0.22, 0.6, 1.7, GREENS);
   for (let i = 0; i < 130; i++) {                               // stones ON the dirt strip
     E.set(rnd() * 0.6, rnd() * 6.3, rnd() * 0.6); Q.setFromEuler(E);
@@ -596,8 +722,10 @@ function loftGeo(sections, radial = 14) {
   return geo;
 }
 const TORSO_SECTIONS = [ // [y, rx, rz] — pointed tips close the loft inside pelvis/neck
-  [0.80, 0.03, 0.03], [0.88, 0.225, 0.145], [0.97, 0.205, 0.130], [1.08, 0.225, 0.145],
-  [1.22, 0.260, 0.160], [1.36, 0.275, 0.165], [1.46, 0.240, 0.140], [1.52, 0.130, 0.095], [1.57, 0.03, 0.03]];
+  // ROUND 5 drape: slight belly curve at 1.16 and a fuller chest, so the
+  // cloth hangs like a body in a uniform, not a stacked drum
+  [0.80, 0.03, 0.03], [0.88, 0.225, 0.145], [0.97, 0.207, 0.132], [1.08, 0.224, 0.148],
+  [1.16, 0.238, 0.157], [1.24, 0.262, 0.162], [1.36, 0.275, 0.165], [1.46, 0.238, 0.138], [1.52, 0.128, 0.094], [1.57, 0.03, 0.03]];
 const VEST_SECTIONS = [ // loft shell over the chest section only, slightly larger
   [0.98, 0.03, 0.03], [1.03, 0.250, 0.190], [1.14, 0.268, 0.200], [1.28, 0.288, 0.205],
   [1.38, 0.278, 0.195], [1.44, 0.205, 0.150], [1.48, 0.03, 0.03]];
@@ -681,6 +809,7 @@ function partMatrix(name, P) {
     case 'bootR':  return TM(J.R.ankle[0], 0.055, J.R.ankle[2] + 0.045);
     case 'torso':  return U.clone();
     case 'vest':   return U.clone();
+    case 'vestBand': return up(0, 1.0, 0);
     case 'pouchL': return up(-0.155, 1.10, 0.205);
     case 'pouchC': return up(0, 1.09, 0.215);
     case 'pouchR': return up(0.155, 1.10, 0.205);
@@ -719,6 +848,8 @@ function partMatrix(name, P) {
     case 'rifleBarrel': return rf(0, 0.66, 0);
     case 'rifleMag':   return rf(0.02, -0.30, 0.03, 0, 0, 0.18);
     case 'rifleStock': return rf(0, -0.56, -0.01);
+    case 'rifleSight': return rf(0, 0.16, 0.082);
+    case 'rifleGuard': return rf(0, 0.33, 0.005);
   }
   return new THREE.Matrix4();
 }
@@ -734,6 +865,24 @@ function soldierSpec({camo, vestCol, skinCol, helmetCol}) {
     faceDk: new THREE.MeshStandardMaterial({color: 0x2a1c12, roughness: 0.8, metalness: 0.0, envMapIntensity: 0.3}),
   };
   const pouchGeo = new THREE.SphereGeometry(0.085, 10, 8); pouchGeo.scale(0.95, 1.05, 0.55);
+  /* ROUND 5 silhouette parts: boot built from heel block + toe + flared
+     boot-top (a plain box read as a brick), sleeves TAPERED shoulder ->
+     cuff (uniform capsules read as tubes), vest gets a hanging bottom
+     edge band, rifle gets a sight + handguard profile step */
+  const bootGeo = mergeGeos([
+    [new THREE.BoxGeometry(0.165, 0.10, 0.17), M4(0, -0.005, -0.055)],
+    [new THREE.SphereGeometry(0.088, 10, 8), M4(0, -0.018, 0.085, 0, 0, 0, [0.95, 0.62, 1.55])],
+    [new THREE.CylinderGeometry(0.118, 0.10, 0.10, 10), M4(0, 0.075, -0.03)],
+  ]);
+  const sleeveUpGeo = mergeGeos([
+    [new THREE.CylinderGeometry(0.058, 0.076, 0.27, 10), M4(0, 0, 0)],
+    [new THREE.SphereGeometry(0.076, 10, 8), M4(0, -0.135, 0)],
+  ]);
+  const sleeveFoGeo = mergeGeos([
+    [new THREE.CylinderGeometry(0.047, 0.058, 0.25, 10), M4(0, 0, 0)],
+    [new THREE.SphereGeometry(0.058, 10, 8), M4(0, -0.125, 0)],
+  ]);
+  const vestBandGeo = new THREE.CylinderGeometry(0.258, 0.270, 0.06, 14); vestBandGeo.scale(1, 1, 0.74);
   const skullGeo = new THREE.SphereGeometry(0.136, 14, 12); skullGeo.scale(0.92, 1.05, 0.98);
   const jawGeo = new THREE.SphereGeometry(0.096, 12, 10); jawGeo.scale(0.85, 0.82, 0.90);
   const helmetGeo = new THREE.SphereGeometry(0.158, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.55); helmetGeo.scale(1, 0.94, 1.06);
@@ -753,10 +902,11 @@ function soldierSpec({camo, vestCol, skinCol, helmetCol}) {
     ['shinR',  new THREE.CapsuleGeometry(0.084, 0.29, 3, 10), M.camo, false],
     ['foldL',  new THREE.TorusGeometry(0.092, 0.018, 6, 12), M.camo, false], // knee fold ring
     ['foldR',  new THREE.TorusGeometry(0.092, 0.018, 6, 12), M.camo, false],
-    ['bootL',  new THREE.BoxGeometry(0.19, 0.11, 0.34), M.boot, false],
-    ['bootR',  new THREE.BoxGeometry(0.19, 0.11, 0.34), M.boot, false],
+    ['bootL',  bootGeo, M.boot, false],
+    ['bootR',  bootGeo, M.boot, false],
     ['torso',  loftGeo(TORSO_SECTIONS), M.camo, true],
     ['vest',   loftGeo(VEST_SECTIONS), M.vest, true],
+    ['vestBand', vestBandGeo, M.vest, false],
     ['pouchL', pouchGeo, M.vest, false],
     ['pouchC', pouchGeo, M.vest, false],
     ['pouchR', pouchGeo, M.vest, false],
@@ -773,10 +923,10 @@ function soldierSpec({camo, vestCol, skinCol, helmetCol}) {
     ['strapL', new THREE.BoxGeometry(0.018, 0.16, 0.018), M.dark, false],
     ['strapR', new THREE.BoxGeometry(0.018, 0.16, 0.018), M.dark, false],
     ['chinStrap', new THREE.BoxGeometry(0.16, 0.018, 0.018), M.dark, false],
-    ['armUpL', new THREE.CapsuleGeometry(0.066, 0.20, 3, 10), M.camo, false],
-    ['armFoL', new THREE.CapsuleGeometry(0.057, 0.19, 3, 10), M.camo, false],
-    ['armUpR', new THREE.CapsuleGeometry(0.066, 0.20, 3, 10), M.camo, false],
-    ['armFoR', new THREE.CapsuleGeometry(0.057, 0.19, 3, 10), M.camo, false],
+    ['armUpL', sleeveUpGeo, M.camo, false],
+    ['armFoL', sleeveFoGeo, M.camo, false],
+    ['armUpR', sleeveUpGeo, M.camo, false],
+    ['armFoR', sleeveFoGeo, M.camo, false],
     ['bunchL', new THREE.TorusGeometry(0.072, 0.020, 6, 12), M.camo, false], // elbow bunching ring
     ['bunchR', new THREE.TorusGeometry(0.072, 0.020, 6, 12), M.camo, false],
     ['handL',  new THREE.SphereGeometry(0.052, 8, 8), M.skin, false],
@@ -785,6 +935,8 @@ function soldierSpec({camo, vestCol, skinCol, helmetCol}) {
     ['rifleBarrel', new THREE.CylinderGeometry(0.023, 0.023, 0.40, 8), M.dark, false],
     ['rifleMag',   new THREE.BoxGeometry(0.05, 0.17, 0.075), M.dark, false],
     ['rifleStock', new THREE.BoxGeometry(0.075, 0.23, 0.10), M.dark, false],
+    ['rifleSight', new THREE.BoxGeometry(0.032, 0.10, 0.045), M.dark, false],
+    ['rifleGuard', new THREE.BoxGeometry(0.068, 0.24, 0.095), M.dark, false],
   ];
   return {M, parts};
 }
@@ -952,13 +1104,16 @@ const inHeroes = placeHeroList([
    ...(() => { const [x, z] = slotPos(1, '0,34'); return {x, z}; })(), yaw: -2.30, variant: 1, j: [0.4, 0.5, 0.6], headYaw: 0.2, height: 1.84, build: 1.02},
   {camo: IN_CAMO, patch: IN_FLAG_TEX, vestCol: 0x52652b, skinCol: 0x7a4a2a, helmetCol: 0x465826,
    ...(() => { const [x, z] = slotPos(1, '0,35'); return {x, z}; })(), yaw: -2.42, variant: 3, j: [0.6, 0.35, 0.45], headYaw: -0.25, height: 1.78, build: 0.94},
-  /* colour party mid-strip — ROUND 4: standing on the strip's south
-     end FACING the Shot A camera (front three-quarter: faces, diagonal
-     rifles, arm patches). Projection-verified: hero1 ~470 px, hero2 ~330 px */
+  /* ROUND 5: the forward pair no longer floats mid-strip — they stand
+     at the FRONT of the Indian rank, just off its south-end face
+     (rank face x=15, last rows z~38-43), bodies turned three-quarter
+     between facing the enemy (west) and facing the Shot A camera
+     (south-west of them), heads turned further to camera. The rank's
+     own rows fill the frame directly behind/beside them. */
   {camo: IN_CAMO, patch: IN_FLAG_TEX, vestCol: 0x62762f, skinCol: 0x8a5a38, helmetCol: 0x50602c,
-   x: -0.9, z: 36.8, yaw: 0.13, variant: 0, j: [0.55, 0.45, 0.5], headYaw: 0.38, height: 1.88, build: 1.04},
+   x: 13.3, z: 40.6, yaw: -1.15, variant: 0, j: [0.55, 0.45, 0.5], headYaw: 0.30, height: 1.88, build: 1.04},
   {camo: IN_CAMO, patch: IN_FLAG_TEX, vestCol: 0x586e2e, skinCol: 0x6b3f22, helmetCol: 0x49571f,
-   x: 1.2, z: 34.0, yaw: -0.13, variant: 4, j: [0.35, 0.65, 0.55], headYaw: -0.32, height: 1.80, build: 0.96},
+   x: 13.6, z: 38.2, yaw: -1.08, variant: 4, j: [0.35, 0.65, 0.55], headYaw: -0.22, height: 1.80, build: 0.96},
 ]);
 const usCount = usPlaced + usHeroes;
 const inCount = inPlaced + inHeroes;
@@ -1004,17 +1159,23 @@ if (shot === 'b') { // WIDE / COUNT — ROUND 3: lower, closer DIAGONAL oblique
                     // with the vendor three.js camera model.
   camera.position.set(-54, 44, 90);
   camera.lookAt(4, 0, -6);
-} else {           // shot a (HERO) — ROUND 4: camera low at the strip's
-                   // south end looking north, colour-party heroes now FACE
-                   // it (round 3 showed their backs + ball packs). Front
-                   // three-quarter: faces, diagonal rifles, arm patches.
-                   // Projection-verified with the vendor three.js model:
-                   // hero1 ~470 px (ndc x -0.54), hero2 ~330 px (x 0.35),
-                   // IN strip flag centre depth (0.40, 0.51), both ranks'
-                   // far ends + US far flag inside the frame edges,
-                   // sun disc OUT of frame.
-  camera.position.set(0, 1.85, 43.5);
-  camera.lookAt(0.35, 1.2, 21);
+} else {           // shot a (HERO) — ROUND 5: camera low in the strip,
+                   // south-west of the Indian rank's front corner,
+                   // looking north-east at the two forward heroes who
+                   // now stand AT the rank's front face (round 4 left
+                   // them isolated mid-strip over empty dirt). Front
+                   // three-quarter: faces, diagonal rifles, arm patches;
+                   // Indian rank rows fill the frame behind/beside
+                   // them (the two slot heroes at z 31.9 / 34.1 read
+                   // in the left depth), the dirt strip + worn path
+                   // cross the foreground. NOTE: at 450-600 px hero scale in a 9:16
+                   // frame the US rank (west) sits behind any camera
+                   // that can see Indian faces — the face-off mass
+                   // reads in Shot B; Shot A carries strip + rank +
+                   // flag depth instead. Projection-verified with the
+                   // vendor three.js model (see FIX_NOTES Round 5).
+  camera.position.set(8.6, 1.85, 45.2);
+  camera.lookAt(13.0, 1.3, 39.8);
 }
 
 /* ---------------- render + self-check (saturation gate, logged for the workflow) ---------------- */
