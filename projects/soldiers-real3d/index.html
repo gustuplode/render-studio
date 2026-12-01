@@ -294,10 +294,35 @@ function camoTex(base, patches, pixel) {
         else { g.beginPath(); g.ellipse(x, y, 8 + rnd() * 22, 5 + rnd() * 12, rnd() * 3.2, 0, 6.3); g.fill(); }
       }
     });
+    // ROUND 3 cloth: soft vertical fold shading (blurred light/shadow
+    // wrinkle stripes) + seam lines, so the camo reads as cloth, not print
+    for (let i = 0; i < 30; i++) {
+      const x = rnd() * w, wd = 4 + rnd() * 10, col = rnd() > 0.5 ? '255,255,230' : '10,16,6';
+      const gr = g.createLinearGradient(x, 0, x + wd, 0);
+      gr.addColorStop(0, 'rgba(' + col + ',0)'); gr.addColorStop(0.5, 'rgba(' + col + ',0.13)'); gr.addColorStop(1, 'rgba(' + col + ',0)');
+      g.fillStyle = gr; g.fillRect(x, 0, wd, h);
+    }
+    g.fillStyle = 'rgba(20,26,10,0.35)';
+    g.fillRect(w * 0.25, 0, 1.5, h); g.fillRect(w * 0.62, 0, 1.5, h); g.fillRect(0, h * 0.45, w, 1.5);
   }, {repeat: [1, 1], srgb: true});
 }
-const US_CAMO  = camoTex('#707a3e', ['#55602c', '#8a7a48', '#47511f', '#96855a'], false); // olive/tan woodland, richer
-const IN_CAMO  = camoTex('#5c7038', ['#7d6a35', '#42581f', '#8f7a42', '#374d1c'], true);  // browner/greener pixel camo, richer
+const US_CAMO  = camoTex('#6d7a38', ['#4f5c26', '#8f7c42', '#42511d', '#a08a52'], false); // olive/tan woodland, richer
+const IN_CAMO  = camoTex('#5f7a36', ['#7d6530', '#3f5a1e', '#96793c', '#334d18'], true);  // browner/greener pixel camo, richer
+/* ROUND 3: fold NORMAL MAP (canvas) — soft vertical wrinkle stripes in the
+   R channel + a few horizontal bunching bands in G; modest strength. */
+function foldNormalTex() {
+  return canvasTex(256, 256, (g, w, h) => {
+    g.fillStyle = 'rgb(128,128,255)'; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 34; i++) {
+      const x = rnd() * w, wd = 3 + rnd() * 9, v = 104 + Math.floor(rnd() * 48);
+      const gr = g.createLinearGradient(x, 0, x + wd, 0);
+      gr.addColorStop(0, 'rgba(' + v + ',128,255,0)'); gr.addColorStop(0.5, 'rgba(' + v + ',128,255,0.55)'); gr.addColorStop(1, 'rgba(' + v + ',128,255,0)');
+      g.fillStyle = gr; g.fillRect(x, 0, wd, h);
+    }
+    for (let i = 0; i < 7; i++) { const y = rnd() * h; g.fillStyle = 'rgba(128,104,255,0.18)'; g.fillRect(0, y, w, 2 + rnd() * 3); }
+  }, {repeat: [1, 1]});
+}
+const FOLD_N = foldNormalTex();
 
 /* ---------------- flags (canvas-drawn, waving planes) ---------------- */
 function usFlagTex() {
@@ -359,99 +384,254 @@ addFlag(IN_FLAG_TEX, 4, 12, 0.7);      // FIX: Indian colour-party flag planted 
                                        // Shot A frame (cloth centre ndc ~(0.27, 0.75)), so
                                        // Shot A holds a big flag for BOTH sides.
 
-/* ---------------- soldier build ----------------
-   Local space: soldier faces +Z, feet at y=0, total height ~1.90 m
-   (helmet top). Reworked proportions: broader torso, visible neck,
-   skin face with a dark eye/shadow band under a defined helmet brim,
-   legs with a real gap, dark boots, and a LARGER dark rifle held
-   DIAGONALLY across the chest (length along local Y, tilted in the
-   XY plane) so it silhouettes against the contrasting vest. Skin
-   hands sit on the rifle grips. One spec drives BOTH the instanced
-   army and the full-detail heroes. */
+/* ---------------- soldier build — ROUND 3 REBUILD ----------------
+   Abid's verdict on round 2: box torso + statue limbs read as a toy.
+   Round 3: LOFTED torso (stacked elliptical sections: hips -> waist ->
+   chest -> sloped shoulders, smooth normals), vest as a slightly larger
+   loft shell with rounded (scaled-sphere) pouches, CAPSULE limbs with
+   real joints (elbow bent, knee soft), and a natural ready pose —
+   weight on one leg, other leg half-step forward, hip tilt ~3 deg,
+   shoulders counter-tilted, head turned slightly, rifle diagonal with
+   BOTH hands on grip + foregrip. 3 pose variants across the crowd.
+   Local space: faces +Z, feet y=0, height ~1.90 m. One part system
+   drives BOTH the instanced army and the full-detail heroes. */
+function loftGeo(sections, radial = 14) {
+  const posA = [], uvA = [], idxA = [];
+  const S = sections.length;
+  for (let i = 0; i < S; i++) {
+    const [y, rx, rz] = sections[i];
+    for (let j = 0; j <= radial; j++) {
+      const a = (j / radial) * Math.PI * 2;
+      posA.push(Math.cos(a) * rx, y, Math.sin(a) * rz);
+      uvA.push(j / radial, i / (S - 1));
+    }
+  }
+  for (let i = 0; i < S - 1; i++) for (let j = 0; j < radial; j++) {
+    const a = i * (radial + 1) + j, b = a + radial + 1;
+    idxA.push(a, b, a + 1, b, b + 1, a + 1);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(posA, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvA, 2));
+  geo.setIndex(idxA);
+  geo.computeVertexNormals();
+  return geo;
+}
+const TORSO_SECTIONS = [ // [y, rx, rz] — pointed tips close the loft inside pelvis/neck
+  [0.80, 0.03, 0.03], [0.88, 0.225, 0.145], [0.97, 0.205, 0.130], [1.08, 0.225, 0.145],
+  [1.22, 0.260, 0.160], [1.36, 0.275, 0.165], [1.46, 0.240, 0.140], [1.52, 0.130, 0.095], [1.57, 0.03, 0.03]];
+const VEST_SECTIONS = [ // loft shell over the chest section only, slightly larger
+  [0.98, 0.03, 0.03], [1.03, 0.250, 0.190], [1.14, 0.268, 0.200], [1.28, 0.288, 0.205],
+  [1.38, 0.278, 0.195], [1.44, 0.205, 0.150], [1.48, 0.03, 0.03]];
+
+const POSES = [
+  {step:  1, hipTilt:  0.052, lean: 0.040, headYaw: -0.36, headPitch: 0.05, rifleTilt:  0.00},
+  {step: -1, hipTilt: -0.048, lean: 0.022, headYaw:  0.30, headPitch: 0.02, rifleTilt:  0.10},
+  {step:  0, hipTilt:  0.020, lean: 0.058, headYaw: -0.44, headPitch: 0.08, rifleTilt: -0.08},
+];
+function makePose(variant, j1, j2, j3) {
+  const P = Object.assign({}, POSES[variant % POSES.length]);
+  P.hipTilt += (j1 - 0.5) * 0.02; P.lean += (j2 - 0.5) * 0.02;
+  P.headYaw += (j3 - 0.5) * 0.12; P.rifleTilt += (j1 - 0.5) * 0.05;
+  return P;
+}
+/* joint positions for a pose (soldier local space) */
+function joints(P) {
+  const s = P.step; // +1 right leg steps, -1 left leg steps, 0 both planted (right slightly back)
+  const leg = (side) => { // side: -1 left, +1 right
+    const hip = [side * 0.11, 0.95, 0];
+    if (s === side) return {hip, knee: [side * 0.12, 0.53, 0.20], ankle: [side * 0.12, 0.10, 0.27]};
+    if (s === 0)  return {hip, knee: [side * 0.115, 0.51, 0.02], ankle: [side * 0.115, 0.07, side > 0 ? -0.05 : 0.03]};
+    return {hip, knee: [side * 0.11, 0.51, 0.01], ankle: [side * 0.11, 0.07, 0.02]}; // stance leg
+  };
+  return {L: leg(-1), R: leg(1), shL: [-0.30, 1.44, 0], shR: [0.30, 1.44, 0],
+          elbL: [-0.36, 1.16, 0.10], elbR: [0.35, 1.13, 0.11]};
+}
+const _e = new THREE.Euler(), _v = new THREE.Vector3();
+function TM(x, y, z, ex = 0, ey = 0, ez = 0) { // translation (+ optional euler) matrix
+  return new THREE.Matrix4().makeRotationFromEuler(_e.set(ex, ey, ez)).setPosition(x, y, z);
+}
+function segM(a, b) { // matrix placing a +Y capsule between points a and b
+  const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b);
+  const d = new THREE.Vector3().subVectors(B, A);
+  const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.clone().normalize());
+  return new THREE.Matrix4().compose(A.add(B).multiplyScalar(0.5), q, new THREE.Vector3(1, 1, 1));
+}
+function upperM(P) { // hip tilt + lean, pivoting at the pelvis (y=0.95)
+  const m = new THREE.Matrix4().makeTranslation(0, 0.95, 0);
+  m.multiply(new THREE.Matrix4().makeRotationFromEuler(_e.set(P.lean, 0, P.hipTilt)));
+  m.multiply(new THREE.Matrix4().makeTranslation(0, -0.95, 0));
+  return m;
+}
+function headM(P) { // upper body + head turn, pivoting at the neck (y=1.55)
+  const m = upperM(P);
+  m.multiply(new THREE.Matrix4().makeTranslation(0, 1.55, 0));
+  m.multiply(new THREE.Matrix4().makeRotationFromEuler(_e.set(P.headPitch, P.headYaw, P.hipTilt * -0.6)));
+  m.multiply(new THREE.Matrix4().makeTranslation(0, -1.55, 0));
+  return m;
+}
+function rifleM(P) { // diagonal across the chest, butt low-right -> muzzle high-left
+  const m = upperM(P);
+  m.multiply(TM(0.03, 1.27, 0.315, 0.10, 0, 0.75 + P.rifleTilt));
+  return m;
+}
+const applyTo = (m, x, y, z) => new THREE.Vector3(x, y, z).applyMatrix4(m); // point through a matrix
+
+/* per-part local matrix for a pose — the heart of the rebuild */
+function partMatrix(name, P) {
+  const J = joints(P), U = upperM(P), Hd = headM(P), Rf = rifleM(P);
+  const up = (x, y, z, ex = 0, ey = 0, ez = 0) => new THREE.Matrix4().multiplyMatrices(U, TM(x, y, z, ex, ey, ez));
+  const hd = (x, y, z, ex = 0, ey = 0, ez = 0) => new THREE.Matrix4().multiplyMatrices(Hd, TM(x, y, z, ex, ey, ez));
+  const rf = (x, y, z, ex = 0, ey = 0, ez = 0) => new THREE.Matrix4().multiplyMatrices(Rf, TM(x, y, z, ex, ey, ez));
+  const shL = applyTo(U, ...J.shL), shR = applyTo(U, ...J.shR);
+  const elL = applyTo(U, ...J.elbL), elR = applyTo(U, ...J.elbR);
+  const handR = applyTo(Rf, 0, -0.17, 0.045), handL = applyTo(Rf, 0, 0.25, 0.045);
+  switch (name) {
+    case 'thighL': return segM(J.L.hip, J.L.knee);
+    case 'shinL':  return segM(J.L.knee, J.L.ankle);
+    case 'thighR': return segM(J.R.hip, J.R.knee);
+    case 'shinR':  return segM(J.R.knee, J.R.ankle);
+    case 'bootL':  return TM(J.L.ankle[0], 0.055, J.L.ankle[2] + 0.045);
+    case 'bootR':  return TM(J.R.ankle[0], 0.055, J.R.ankle[2] + 0.045);
+    case 'torso':  return U.clone();
+    case 'vest':   return U.clone();
+    case 'pouchL': return up(-0.155, 1.10, 0.205);
+    case 'pouchC': return up(0, 1.09, 0.215);
+    case 'pouchR': return up(0.155, 1.10, 0.205);
+    case 'pack':   return up(0, 1.24, -0.245);
+    case 'neck':   return up(0, 1.545, 0);
+    case 'skull':  return hd(0, 1.685, 0.005);
+    case 'jaw':    return hd(0, 1.605, 0.028);
+    case 'brow':   return hd(0, 1.715, 0.118, 0.15, 0, 0);
+    case 'helmet': return hd(0, 1.715, -0.005, -0.07, 0, 0);
+    case 'brim':   return hd(0, 1.698, 0.008, -0.07, 0, 0);
+    case 'strapL': return hd(-0.148, 1.655, 0.015);
+    case 'strapR': return hd(0.148, 1.655, 0.015);
+    case 'chinStrap': return hd(0, 1.578, 0.035);
+    case 'armUpL': return segM(shL.toArray(), elL.toArray());
+    case 'armFoL': return segM(elL.toArray(), handL.toArray());
+    case 'armUpR': return segM(shR.toArray(), elR.toArray());
+    case 'armFoR': return segM(elR.toArray(), handR.toArray());
+    case 'bunchL': { const d = new THREE.Vector3().subVectors(handL, elL).normalize();
+                     const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), d);
+                     return new THREE.Matrix4().compose(elL, q, new THREE.Vector3(1, 1, 1)); }
+    case 'bunchR': { const d = new THREE.Vector3().subVectors(handR, elR).normalize();
+                     const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), d);
+                     return new THREE.Matrix4().compose(elR, q, new THREE.Vector3(1, 1, 1)); }
+    case 'handL':  return new THREE.Matrix4().setPosition(handL);
+    case 'handR':  return new THREE.Matrix4().setPosition(handR);
+    case 'rifleBody':  return Rf.clone();
+    case 'rifleBarrel': return rf(0, 0.66, 0);
+    case 'rifleMag':   return rf(0.02, -0.30, 0.03, 0, 0, 0.18);
+    case 'rifleStock': return rf(0, -0.56, -0.01);
+  }
+  return new THREE.Matrix4();
+}
+
 function soldierSpec({camo, vestCol, skinCol, helmetCol}) {
   const M = {
-    camo:   new THREE.MeshStandardMaterial({map: camo, roughness: 0.92, metalness: 0.02, envMapIntensity: 0.45}),
-    vest:   new THREE.MeshStandardMaterial({color: vestCol, roughness: 0.9, metalness: 0.02, envMapIntensity: 0.4}),
+    camo:   new THREE.MeshStandardMaterial({map: camo, normalMap: FOLD_N, normalScale: new THREE.Vector2(0.35, 0.35), roughness: 0.92, metalness: 0.02, envMapIntensity: 0.45}),
+    vest:   new THREE.MeshStandardMaterial({color: vestCol, normalMap: FOLD_N, normalScale: new THREE.Vector2(0.22, 0.22), roughness: 0.9, metalness: 0.02, envMapIntensity: 0.4}),
     skin:   new THREE.MeshStandardMaterial({color: skinCol, roughness: 0.65, metalness: 0.0, envMapIntensity: 0.5}),
     helmet: new THREE.MeshStandardMaterial({color: helmetCol, roughness: 0.85, metalness: 0.05, envMapIntensity: 0.45}),
     dark:   new THREE.MeshStandardMaterial({color: 0x1c1f22, roughness: 0.5, metalness: 0.6, envMapIntensity: 0.75}),
     boot:   new THREE.MeshStandardMaterial({color: 0x2e2419, roughness: 0.95, metalness: 0.0, envMapIntensity: 0.3}),
     faceDk: new THREE.MeshStandardMaterial({color: 0x2a1c12, roughness: 0.8, metalness: 0.0, envMapIntensity: 0.3}),
   };
-  const headGeo = new THREE.SphereGeometry(0.14, 14, 12); headGeo.scale(1, 1.12, 1.02);
-  const RIFLE_E = [0.15, 0, 0.78];   // diagonal across the chest
+  const pouchGeo = new THREE.SphereGeometry(0.085, 10, 8); pouchGeo.scale(0.95, 1.05, 0.55);
+  const skullGeo = new THREE.SphereGeometry(0.136, 14, 12); skullGeo.scale(0.92, 1.05, 0.98);
+  const jawGeo = new THREE.SphereGeometry(0.096, 12, 10); jawGeo.scale(0.85, 0.82, 0.90);
+  const helmetGeo = new THREE.SphereGeometry(0.158, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.55); helmetGeo.scale(1, 0.94, 1.06);
   const parts = [
-    // name, geometry, material, local pos, local euler, castShadow
-    ['legL',  new THREE.BoxGeometry(0.19, 0.82, 0.21), M.camo, [-0.115, 0.47, 0], [0, 0, 0], false],
-    ['legR',  new THREE.BoxGeometry(0.19, 0.82, 0.21), M.camo, [0.115, 0.47, 0], [0, 0, 0], false],
-    ['bootL', new THREE.BoxGeometry(0.20, 0.12, 0.33), M.boot, [-0.115, 0.06, 0.055], [0, 0, 0], false],
-    ['bootR', new THREE.BoxGeometry(0.20, 0.12, 0.33), M.boot, [0.115, 0.06, 0.055], [0, 0, 0], false],
-    ['torso', new THREE.BoxGeometry(0.56, 0.60, 0.30), M.camo, [0, 1.19, 0], [0, 0, 0], true],
-    ['vest',  new THREE.BoxGeometry(0.59, 0.46, 0.39), M.vest, [0, 1.21, 0.015], [0, 0, 0], true],
-    ['pouchL', new THREE.BoxGeometry(0.14, 0.17, 0.07), M.vest, [-0.155, 1.06, 0.225], [0, 0, 0], false],
-    ['pouchC', new THREE.BoxGeometry(0.14, 0.17, 0.07), M.vest, [0, 1.06, 0.225], [0, 0, 0], false],
-    ['pouchR', new THREE.BoxGeometry(0.14, 0.17, 0.07), M.vest, [0.155, 1.06, 0.225], [0, 0, 0], false],
-    ['pack',  new THREE.BoxGeometry(0.44, 0.50, 0.21), M.vest, [0, 1.22, -0.265], [0, 0, 0], false],
-    ['neck',  new THREE.CylinderGeometry(0.055, 0.062, 0.12, 8), M.skin, [0, 1.545, 0], [0, 0, 0], false],
-    ['head',  headGeo, M.skin, [0, 1.70, 0], [0, 0, 0], true],
-    ['eyeBand', new THREE.BoxGeometry(0.21, 0.05, 0.03), M.faceDk, [0, 1.66, 0.128], [0, 0, 0], false],
-    ['helmet', new THREE.SphereGeometry(0.17, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.58), M.helmet, [0, 1.735, 0], [0, 0, 0], true],
-    ['brim',  new THREE.CylinderGeometry(0.205, 0.21, 0.028, 14), M.helmet, [0, 1.715, 0], [0, 0, 0], false],
-    ['armL',  new THREE.BoxGeometry(0.14, 0.54, 0.14), M.camo, [-0.25, 1.34, 0.17], [0.55, 0, -0.45], false],
-    ['armR',  new THREE.BoxGeometry(0.14, 0.54, 0.14), M.camo, [0.315, 1.18, 0.16], [0.55, 0, 0.08], false],
-    ['handL', new THREE.SphereGeometry(0.052, 8, 8), M.skin, [-0.13, 1.40, 0.33], [0, 0, 0], false],
-    ['handR', new THREE.SphereGeometry(0.052, 8, 8), M.skin, [0.29, 1.04, 0.33], [0, 0, 0], false],
-    ['rifleBody', new THREE.BoxGeometry(0.09, 1.02, 0.12), M.dark, [0.02, 1.24, 0.31], RIFLE_E, false],
-    ['rifleBarrel', new THREE.CylinderGeometry(0.024, 0.024, 0.42, 8), M.dark, [-0.475, 1.755, 0.325], RIFLE_E, false],
-    ['rifleMag', new THREE.BoxGeometry(0.055, 0.18, 0.08), M.dark, [0.15, 1.05, 0.325], RIFLE_E, false],
-    ['rifleStock', new THREE.BoxGeometry(0.08, 0.24, 0.105), M.dark, [0.40, 0.90, 0.30], RIFLE_E, false],
+    // name, geometry, material, castShadow — transforms come from partMatrix(name, pose)
+    ['thighL', new THREE.CapsuleGeometry(0.088, 0.30, 3, 10), M.camo, false],
+    ['shinL',  new THREE.CapsuleGeometry(0.070, 0.31, 3, 10), M.camo, false],
+    ['thighR', new THREE.CapsuleGeometry(0.088, 0.30, 3, 10), M.camo, false],
+    ['shinR',  new THREE.CapsuleGeometry(0.070, 0.31, 3, 10), M.camo, false],
+    ['bootL',  new THREE.BoxGeometry(0.19, 0.11, 0.34), M.boot, false],
+    ['bootR',  new THREE.BoxGeometry(0.19, 0.11, 0.34), M.boot, false],
+    ['torso',  loftGeo(TORSO_SECTIONS), M.camo, true],
+    ['vest',   loftGeo(VEST_SECTIONS), M.vest, true],
+    ['pouchL', pouchGeo, M.vest, false],
+    ['pouchC', pouchGeo, M.vest, false],
+    ['pouchR', pouchGeo, M.vest, false],
+    ['pack',   new THREE.SphereGeometry(0.20, 12, 10), M.vest, false], // scaled in matrix? no — geometry pre-scaled below
+    ['neck',   new THREE.CylinderGeometry(0.055, 0.064, 0.13, 8), M.skin, false],
+    ['skull',  skullGeo, M.skin, true],
+    ['jaw',    jawGeo, M.skin, false],
+    ['brow',   new THREE.BoxGeometry(0.20, 0.045, 0.03), M.faceDk, false],
+    ['helmet', helmetGeo, M.helmet, true],
+    ['brim',   new THREE.CylinderGeometry(0.198, 0.212, 0.026, 16), M.helmet, false],
+    ['strapL', new THREE.BoxGeometry(0.018, 0.16, 0.018), M.dark, false],
+    ['strapR', new THREE.BoxGeometry(0.018, 0.16, 0.018), M.dark, false],
+    ['chinStrap', new THREE.BoxGeometry(0.16, 0.018, 0.018), M.dark, false],
+    ['armUpL', new THREE.CapsuleGeometry(0.066, 0.20, 3, 10), M.camo, false],
+    ['armFoL', new THREE.CapsuleGeometry(0.057, 0.19, 3, 10), M.camo, false],
+    ['armUpR', new THREE.CapsuleGeometry(0.066, 0.20, 3, 10), M.camo, false],
+    ['armFoR', new THREE.CapsuleGeometry(0.057, 0.19, 3, 10), M.camo, false],
+    ['bunchL', new THREE.TorusGeometry(0.072, 0.020, 6, 12), M.camo, false], // elbow bunching ring
+    ['bunchR', new THREE.TorusGeometry(0.072, 0.020, 6, 12), M.camo, false],
+    ['handL',  new THREE.SphereGeometry(0.052, 8, 8), M.skin, false],
+    ['handR',  new THREE.SphereGeometry(0.052, 8, 8), M.skin, false],
+    ['rifleBody',  new THREE.BoxGeometry(0.085, 0.98, 0.11), M.dark, false],
+    ['rifleBarrel', new THREE.CylinderGeometry(0.023, 0.023, 0.40, 8), M.dark, false],
+    ['rifleMag',   new THREE.BoxGeometry(0.05, 0.17, 0.075), M.dark, false],
+    ['rifleStock', new THREE.BoxGeometry(0.075, 0.23, 0.10), M.dark, false],
   ];
+  // pack reads as a rounded rucksack, not a ball: flatten via geometry scale
+  const packPart = parts.find(p => p[0] === 'pack'); packPart[1].scale(1.15, 1.30, 0.62);
   return {M, parts};
 }
 function buildArmy(spec, count) {
   const grp = new THREE.Group();
-  const meshes = spec.parts.map(([name, geo, mat, lp, le, shadow]) => {
+  const meshes = spec.parts.map(([name, geo, mat, shadow]) => {
     const m = new THREE.InstancedMesh(geo, mat, count);
     m.castShadow = !!shadow; m.receiveShadow = false;
-    m.userData.local = {lp, le};
     m.userData.name = name;
     grp.add(m);
     return m;
   });
   return {grp, meshes};
 }
-/* full-detail HERO: same spec as individual meshes + face features,
-   chin strap, helmet band, vest straps, knee pads, flag arm patches */
-function buildHero(spec, patchTex) {
+/* full-detail HERO: same posed parts as individual meshes + real face
+   (white+iris eyes, brows, nose, mouth), helmet band, vest straps,
+   knee pads, flag arm patches */
+function buildHero(spec, patchTex, P) {
   const grp = new THREE.Group();
-  for (const [name, geo, mat, lp, le, shadow] of spec.parts) {
-    const m = new THREE.Mesh(geo, mat);
-    m.position.set(lp[0], lp[1], lp[2]);
-    m.rotation.set(le[0], le[1], le[2]);
-    m.castShadow = !!shadow;
-    grp.add(m);
-  }
-  const M = spec.M;
-  const extra = (geo, mat, lp, le = [0, 0, 0]) => {
-    const m = new THREE.Mesh(geo, mat);
-    m.position.set(lp[0], lp[1], lp[2]); m.rotation.set(le[0], le[1], le[2]);
-    grp.add(m); return m;
+  const tmp = new THREE.Matrix4(), pv = new THREE.Vector3(), pq = new THREE.Quaternion(), ps = new THREE.Vector3();
+  const put = (mesh, mat4) => {
+    mat4.decompose(pv, pq, ps);
+    mesh.position.copy(pv); mesh.quaternion.copy(pq);
+    grp.add(mesh); return mesh;
   };
-  extra(new THREE.SphereGeometry(0.017, 6, 6), M.faceDk, [-0.052, 1.645, 0.132]);   // eyes
-  extra(new THREE.SphereGeometry(0.017, 6, 6), M.faceDk, [0.052, 1.645, 0.132]);
-  extra(new THREE.BoxGeometry(0.03, 0.05, 0.03), M.skin, [0, 1.615, 0.14]);          // nose
-  extra(new THREE.BoxGeometry(0.055, 0.012, 0.01), M.faceDk, [0, 1.572, 0.133]);     // mouth
-  extra(new THREE.BoxGeometry(0.02, 0.17, 0.02), M.dark, [-0.148, 1.65, 0.02]);      // chin strap sides
-  extra(new THREE.BoxGeometry(0.02, 0.17, 0.02), M.dark, [0.148, 1.65, 0.02]);
-  extra(new THREE.BoxGeometry(0.17, 0.02, 0.02), M.dark, [0, 1.575, 0.03]);          // chin strap under chin
-  extra(new THREE.CylinderGeometry(0.176, 0.176, 0.055, 14, 1, true), M.dark, [0, 1.775, 0]); // helmet band
-  extra(new THREE.BoxGeometry(0.09, 0.44, 0.02), M.vest, [-0.14, 1.22, 0.215]);      // vest straps
-  extra(new THREE.BoxGeometry(0.09, 0.44, 0.02), M.vest, [0.14, 1.22, 0.215]);
-  extra(new THREE.BoxGeometry(0.15, 0.16, 0.04), M.dark, [-0.115, 0.52, 0.115]);     // knee pads
-  extra(new THREE.BoxGeometry(0.15, 0.16, 0.04), M.dark, [0.115, 0.52, 0.115]);
+  for (const [name, geo, mat, shadow] of spec.parts) {
+    const m = new THREE.Mesh(geo, mat);
+    m.castShadow = !!shadow;
+    put(m, partMatrix(name, P));
+  }
+  const M = spec.M, J = joints(P), U = upperM(P), Hd = headM(P);
+  const extra = (geo, mat, mat4) => { const m = new THREE.Mesh(geo, mat); put(m, mat4); return m; };
+  const hd = (x, y, z, ex = 0, ey = 0, ez = 0) => new THREE.Matrix4().multiplyMatrices(Hd, TM(x, y, z, ex, ey, ez));
+  const up = (x, y, z, ex = 0, ey = 0, ez = 0) => new THREE.Matrix4().multiplyMatrices(U, TM(x, y, z, ex, ey, ez));
+  const eyeW = new THREE.MeshStandardMaterial({color: 0xf2ede2, roughness: 0.35, metalness: 0, envMapIntensity: 0.5});
+  const iris = new THREE.MeshStandardMaterial({color: 0x201409, roughness: 0.3, metalness: 0, envMapIntensity: 0.5});
+  for (const sx of [-1, 1]) {
+    extra(new THREE.SphereGeometry(0.0165, 8, 8), eyeW, hd(sx * 0.050, 1.692, 0.121));       // eye white
+    extra(new THREE.SphereGeometry(0.008, 6, 6), iris, hd(sx * 0.050, 1.692, 0.136));        // iris
+    extra(new THREE.BoxGeometry(0.052, 0.011, 0.010), M.faceDk, hd(sx * 0.050, 1.728, 0.124, 0, 0, sx * -0.16)); // brow
+  }
+  extra(new THREE.SphereGeometry(0.020, 8, 8), M.skin, hd(0, 1.652, 0.138));                  // nose hint
+  extra(new THREE.BoxGeometry(0.048, 0.010, 0.010), M.faceDk, hd(0, 1.598, 0.121));           // mouth line
+  extra(new THREE.CylinderGeometry(0.163, 0.163, 0.05, 16, 1, true), M.dark, hd(0, 1.752, -0.005, -0.07, 0, 0)); // helmet band
+  extra(new THREE.BoxGeometry(0.085, 0.42, 0.02), M.vest, up(-0.135, 1.24, 0.208));           // vest straps
+  extra(new THREE.BoxGeometry(0.085, 0.42, 0.02), M.vest, up(0.135, 1.24, 0.208));
+  extra(new THREE.BoxGeometry(0.15, 0.16, 0.04), M.dark, TM(J.L.knee[0], J.L.knee[1], J.L.knee[2] + 0.085)); // knee pads
+  extra(new THREE.BoxGeometry(0.15, 0.16, 0.04), M.dark, TM(J.R.knee[0], J.R.knee[1], J.R.knee[2] + 0.085));
   const patchMat = new THREE.MeshStandardMaterial({map: patchTex, roughness: 0.9, metalness: 0, envMapIntensity: 0.4});
-  extra(new THREE.PlaneGeometry(0.10, 0.065), patchMat, [-0.392, 1.36, 0.10], [0, -Math.PI / 2, 0]); // arm flag patches
-  extra(new THREE.PlaneGeometry(0.10, 0.065), patchMat, [0.392, 1.36, 0.10], [0, Math.PI / 2, 0]);
+  const midL = applyTo(U, (J.shL[0] + J.elbL[0]) / 2 - 0.085, (J.shL[1] + J.elbL[1]) / 2, (J.shL[2] + J.elbL[2]) / 2);
+  const midR = applyTo(U, (J.shR[0] + J.elbR[0]) / 2 + 0.085, (J.shR[1] + J.elbR[1]) / 2, (J.shR[2] + J.elbR[2]) / 2);
+  extra(new THREE.PlaneGeometry(0.10, 0.065), patchMat, TM(midL.x, midL.y, midL.z, 0, -Math.PI / 2, 0)); // arm flag patches
+  extra(new THREE.PlaneGeometry(0.10, 0.065), patchMat, TM(midR.x, midR.y, midR.z, 0, Math.PI / 2, 0));
   return grp;
 }
 
@@ -460,12 +640,12 @@ function buildHero(spec, patchTex) {
    full-detail heroes below — total per side stays exactly 1000. */
 const COLS = 40, ROWS = 25, PER_SIDE = COLS * ROWS, HEROES_PER_SIDE = 4;
 const INSTANCED_PER_SIDE = PER_SIDE - HEROES_PER_SIDE;
-const US_HERO_SLOTS = new Set(['0,18', '0,19', '0,20', '0,21']);   // front rank, mid — reads across the strip in Shot A
-const IN_HERO_SLOTS = new Set(['0,32', '0,33', '0,34', '0,35']);   // front rank, south end — foreground of Shot A
+const US_HERO_SLOTS = new Set(['0,18', '0,19', '0,20', '0,21']);   // front rank, mid — reads across the strip in Shot A depth
+const IN_HERO_SLOTS = new Set(['0,32', '0,33', '0,34', '0,35']);   // front rank, south end — two stand forward as colour party
 function placeArmy(army, sideSign, faceYaw, heroSlots) {
   const M = new THREE.Matrix4(), Ms = new THREE.Matrix4();
-  const Q = new THREE.Quaternion(), Qp = new THREE.Quaternion();
-  const E = new THREE.Euler(), V = new THREE.Vector3(), ONE = new THREE.Vector3(1, 1, 1);
+  const Q = new THREE.Quaternion();
+  const E = new THREE.Euler(), V = new THREE.Vector3();
   const colJit = new THREE.Color();
   let idx = 0;
   for (let r = 0; r < ROWS; r++) {
@@ -476,17 +656,13 @@ function placeArmy(army, sideSign, faceYaw, heroSlots) {
       const s = 0.97 + rnd() * 0.06;
       const shade = 0.92 + rnd() * 0.13;
       if (heroSlots.has(r + ',' + c)) continue;   // hero fills this slot (rnd state kept identical)
+      const P = makePose((r * COLS + c) % 3, rnd(), rnd(), rnd()); // 3 pose variants + jitter
       E.set(0, yaw, 0); Q.setFromEuler(E);
       V.set(x, 0, z);
-      const sVec = new THREE.Vector3(s, s, s);
-      M.compose(V, Q, sVec);
+      M.compose(V, Q, new THREE.Vector3(s, s, s));
       colJit.setScalar(shade);
       for (const mesh of army.meshes) {
-        const {lp, le} = mesh.userData.local;
-        E.set(le[0], le[1], le[2]); Qp.setFromEuler(E);
-        V.set(lp[0], lp[1], lp[2]);
-        Ms.compose(V, Qp, ONE);
-        Ms.premultiply(M);
+        Ms.multiplyMatrices(M, partMatrix(mesh.userData.name, P));
         mesh.setMatrixAt(idx, Ms);
         mesh.setColorAt(idx, colJit);
       }
@@ -501,31 +677,43 @@ function placeArmy(army, sideSign, faceYaw, heroSlots) {
   army.placed = idx;
   return idx;
 }
-const usSpec = soldierSpec({camo: US_CAMO, vestCol: 0x9a7f4a, skinCol: 0xa87a56, helmetCol: 0x59622f});
-const inSpec = soldierSpec({camo: IN_CAMO, vestCol: 0x51652f, skinCol: 0x8a5a38, helmetCol: 0x4c5c2a});
+const usSpec = soldierSpec({camo: US_CAMO, vestCol: 0xa8873f, skinCol: 0xa87a56, helmetCol: 0x59622f});
+const inSpec = soldierSpec({camo: IN_CAMO, vestCol: 0x5a7030, skinCol: 0x8a5a38, helmetCol: 0x4c5c2a});
 const usArmy = buildArmy(usSpec, INSTANCED_PER_SIDE);
 const inArmy = buildArmy(inSpec, INSTANCED_PER_SIDE);
 const usPlaced = placeArmy(usArmy, -1, Math.PI / 2, US_HERO_SLOTS);    // faces +X
 const inPlaced = placeArmy(inArmy, +1, -Math.PI / 2, IN_HERO_SLOTS);   // faces -X
 
-/* heroes placed exactly on their skipped front-rank slots (no jitter) */
+/* heroes: US on their front-rank slots; India — two on front-rank slots
+   (south end) + two standing forward in the strip as a colour party,
+   angled toward the Shot A camera so their FACES read three-quarter. */
 const heroPositions = [];
-function placeHeroes(spec, patchTex, sideSign, faceYaw, heroSlots) {
+function placeHeroList(list) {
   let n = 0;
-  for (const key of heroSlots) {
-    const [r, c] = key.split(',').map(Number);
-    const x = sideSign * (15 + r * 2.0), z = -42.9 + c * 2.2;
-    const hero = buildHero(spec, patchTex);
-    hero.position.set(x, 0, z);
-    hero.rotation.y = faceYaw;
+  for (const h of list) {
+    const hero = buildHero(h.spec, h.patch, makePose(h.variant, 0.5, 0.5, 0.5));
+    hero.position.set(h.x, 0, h.z);
+    hero.rotation.y = h.yaw;
     scene.add(hero);
-    heroPositions.push([x, z]);
+    heroPositions.push([h.x, h.z]);
     n++;
   }
   return n;
 }
-const usHeroes = placeHeroes(usSpec, US_FLAG_TEX, -1, Math.PI / 2, US_HERO_SLOTS);
-const inHeroes = placeHeroes(inSpec, IN_FLAG_TEX, +1, -Math.PI / 2, IN_HERO_SLOTS);
+const slotPos = (sideSign, key) => {
+  const [r, c] = key.split(',').map(Number);
+  return [sideSign * (15 + r * 2.0), -42.9 + c * 2.2];
+};
+const usHeroes = placeHeroList([...US_HERO_SLOTS].map((key, i) => {
+  const [x, z] = slotPos(-1, key);
+  return {spec: usSpec, patch: US_FLAG_TEX, x, z, yaw: Math.PI / 2, variant: i % 3};
+}));
+const inHeroes = placeHeroList([
+  (() => { const [x, z] = slotPos(1, '0,34'); return {spec: inSpec, patch: IN_FLAG_TEX, x, z, yaw: -Math.PI / 2, variant: 1}; })(),
+  (() => { const [x, z] = slotPos(1, '0,35'); return {spec: inSpec, patch: IN_FLAG_TEX, x, z, yaw: -Math.PI / 2, variant: 2}; })(),
+  {spec: inSpec, patch: IN_FLAG_TEX, x: 1.5, z: 35.8, yaw: -2.56, variant: 0},  // colour party mid-strip, faces SW toward Shot A camera
+  {spec: inSpec, patch: IN_FLAG_TEX, x: -1.8, z: 34.2, yaw: -2.84, variant: 2},
+]);
 const usCount = usPlaced + usHeroes;
 const inCount = inPlaced + inHeroes;
 
@@ -563,22 +751,21 @@ const inCount = inPlaced + inHeroes;
 }
 
 /* ---------------- cameras ---------------- */
-if (shot === 'b') { // WIDE / COUNT: OBLIQUE drone (80 m up, ~29 deg depression,
-                    // much closer than round 1's 185 m top-down) — both 1000-blocks
-                    // fill the frame width, far corners land just inside the frame
-                    // edges (ndc ~+-1.03), near outer corners overflow the bottom
-                    // (blocks read as filling the frame), soldiers 15-21 px tall,
-                    // all flags visible at an angle. Projection-checked.
-  camera.position.set(0, 80, 138);
-  camera.lookAt(0, 0, -6);
-} else {           // shot a (HERO): close to the Indian front rank's south end,
-                   // low (1.9 m), three-quarter NW with a ~7 deg downward pitch:
-                   // Indian heroes (front-rank slots z=27.5..34.1) are 6-10 m away
-                   // and 390-620 px tall; US block + US flags read across the strip;
-                   // the extra Indian strip flag stands ahead-right; the pitched-down
-                   // frame pushes the sun disc above the top edge (checked by math).
-  camera.position.set(20, 1.9, 35.5);
-  camera.lookAt(0.1, -1.8, 13.4);
+if (shot === 'b') { // WIDE / COUNT — ROUND 3: lower, closer DIAGONAL oblique
+                    // from the south-west (44 m up): blocks + strip overflow the
+                    // frame width, near soldiers ~33 px, mid ~28 px (round 2
+                    // was 15-21 px dots), flags visible. Projection-checked
+                    // with the vendor three.js camera model.
+  camera.position.set(-54, 44, 90);
+  camera.lookAt(4, 0, -6);
+} else {           // shot a (HERO) — ROUND 3: camera low in the strip south of
+                   // the Indian colour-party heroes, looking NNW: heroes face
+                   // SW toward camera -> front three-quarter, FACES visible.
+                   // Projection-checked: hero1 501 px (ndc x 0.80), hero2
+                   // 378 px, US flag (z=-32) in centre depth, US front rank
+                   // at left edge, sun disc OUT of frame.
+  camera.position.set(1.0, 2.0, 42.5);
+  camera.lookAt(-3.2, 1.35, 18.25);
 }
 
 /* ---------------- render + self-check (saturation gate, logged for the workflow) ---------------- */
