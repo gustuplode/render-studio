@@ -47,7 +47,12 @@ renderer.outputColorSpace = THREE.SRGBColorSpace;
 document.body.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
-scene.fog = new THREE.Fog(0xc4d6e6, 500, 3400);
+/* ROUND 7: aerial haze — fog colour matched to the sky's horizon
+   band, range pulled in so the far hills (~600-900 m) sit inside the
+   haze and distance melts like the warships demo instead of ending
+   on hard CG edges. Near end stays well past both shots' subjects
+   (Shot B camera ~110 m out), so the armies stay crisp. */
+scene.fog = new THREE.Fog(0xc9d9e8, 240, 2400);
 const camera = new THREE.PerspectiveCamera(58, W / H, 0.5, 7000);
 
 /* ---------------- procedural sky + PMREM environment ---------------- */
@@ -134,48 +139,69 @@ const cloudTex = canvasTex(256, 256, (g) => {
   });
 }
 
-/* ---------------- ground: fine, rich, saturated grass PBR ----------------
-   Round-1 fault: big high-alpha camo blotches -> camouflage carpet.
-   Now: subtle large patches (alpha ~0.12) + thousands of tiny blade
-   speckles; tile repeat raised so the pattern scale stays small. */
+/* ---------------- ground: REAL GRASSLAND (ROUND 7) ----------------
+   Abid on v6: "Poly jaisa dikh raha hai, ghaas graphics nahi lag raha
+   hai — jo ghaas pure hare maidan me hai WAHI SAB ghaas replace karo."
+   The old ground was a 512px carpet repeated 44x: flat uniform green
+   under the tufts — two different grasses. Now ONE system: a 2048
+   canvas painted as dense grass seen from above (multi-octave soft
+   patchiness ~70% lush / 30% dry + ~55k tiny blade strokes + sparse
+   dirt show-through), repeated 14x (tile ~171 m), with the big
+   non-repeating zone overlay below as the low-frequency second layer
+   so no tiling reads. Same texture family on the hills. */
 function groundTextures() {
-  const S = 512;
+  const S = 2048;
   const col = document.createElement('canvas'); col.width = col.height = S;
   const rgh = document.createElement('canvas'); rgh.width = rgh.height = S;
   const g = col.getContext('2d'), r = rgh.getContext('2d');
-  g.fillStyle = '#4e7d2e'; g.fillRect(0, 0, S, S);           // rich saturated green base (HSV sat ~0.63)
-  r.fillStyle = '#e8e8e8'; r.fillRect(0, 0, S, S);
-  const patches = ['#557f33', '#456e28', '#5d8a38', '#678a3a', '#51762c'];
-  for (let i = 0; i < 240; i++) {                            // large, LOW contrast variation
-    const x = rnd() * S, y = rnd() * S, rad = 26 + rnd() * 62;
-    g.fillStyle = patches[(rnd() * patches.length) | 0];
-    g.globalAlpha = 0.08 + rnd() * 0.08;
-    g.beginPath(); g.ellipse(x, y, rad, rad * (0.5 + rnd() * 0.7), rnd() * 3.2, 0, 6.3); g.fill();
+  const RGBA = (c, a) => 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + a + ')';
+  g.fillStyle = '#4c7a2c'; g.fillRect(0, 0, S, S);           // lush green base (HSV sat ~0.63)
+  r.fillStyle = '#e4e4e4'; r.fillRect(0, 0, S, S);
+  const LUSH = [[84, 130, 49], [73, 118, 42], [93, 138, 56], [82, 126, 48], [70, 112, 42], [64, 104, 38]];
+  const DRY  = [[125, 138, 62], [138, 133, 64], [118, 124, 56], [133, 120, 58]];
+  const pick = () => { const p = rnd() < 0.7 ? LUSH : DRY; return p[(rnd() * p.length) | 0]; };
+  /* soft patchiness blobs, drawn at 9 wrapped offsets so the tile
+     stays seamless at repeat 14 */
+  const blob = (ctx, x, y, rad, c, a) => {
+    const oxs = [0]; if (x < rad) oxs.push(S); if (x > S - rad) oxs.push(-S);
+    const oys = [0]; if (y < rad) oys.push(S); if (y > S - rad) oys.push(-S);
+    for (const ox of oxs) for (const oy of oys) {
+      const gr = ctx.createRadialGradient(x + ox, y + oy, 0, x + ox, y + oy, rad);
+      gr.addColorStop(0, RGBA(c, a)); gr.addColorStop(1, RGBA(c, 0));
+      ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(x + ox, y + oy, rad, 0, 6.3); ctx.fill();
+    }
+  };
+  for (let i = 0; i < 110; i++)                              // octave 1: field-scale zones
+    blob(g, rnd() * S, rnd() * S, 150 + rnd() * 330, pick(), 0.05 + rnd() * 0.06);
+  for (let i = 0; i < 650; i++)                              // octave 2: patch scale
+    blob(g, rnd() * S, rnd() * S, 26 + rnd() * 95, pick(), 0.06 + rnd() * 0.08);
+  for (let i = 0; i < 420; i++)                              // roughness follows the patches loosely
+    blob(r, rnd() * S, rnd() * S, 30 + rnd() * 100, rnd() < 0.5 ? [198, 198, 198] : [244, 244, 244], 0.20 + rnd() * 0.2);
+  for (let i = 0; i < 2600; i++)                             // octave 3: clump scale
+    blob(g, rnd() * S, rnd() * S, 5 + rnd() * 17, pick(), 0.08 + rnd() * 0.10);
+  /* blade strokes: dense tiny strokes = grass from above */
+  const BLADE = [[51, 89, 31], [93, 143, 54], [110, 164, 74], [134, 180, 90], [42, 76, 26], [74, 122, 44]];
+  const BDRY  = [[154, 138, 78], [170, 156, 92]];
+  g.lineCap = 'round';
+  for (let i = 0; i < 55000; i++) {
+    const c = rnd() < 0.12 ? BDRY[(rnd() * BDRY.length) | 0] : BLADE[(rnd() * BLADE.length) | 0];
+    const x = rnd() * S, y = rnd() * S, l = 3 + rnd() * 4.5, a = (rnd() - 0.5) * 1.1;
+    g.strokeStyle = RGBA(c, 0.30 + rnd() * 0.38); g.lineWidth = 1 + rnd() * 0.7;
+    g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.sin(a) * l, y - Math.cos(a) * l); g.stroke();
   }
-  for (let i = 0; i < 500; i++) {                            // mid patches, still subtle
-    const x = rnd() * S, y = rnd() * S, rad = 6 + rnd() * 15;
-    g.fillStyle = patches[(rnd() * patches.length) | 0];
-    g.globalAlpha = 0.10 + rnd() * 0.08;
-    g.beginPath(); g.ellipse(x, y, rad, rad * 0.6, rnd() * 3.2, 0, 6.3); g.fill();
-    r.fillStyle = rnd() > 0.5 ? '#d2d2d2' : '#f2f2f2'; r.globalAlpha = 0.25;
-    r.fillRect(x, y, rad, rad * 0.6);
+  for (let i = 0; i < 2400; i++) {                           // dirt show-through flecks (general wear)
+    g.fillStyle = RGBA([122, 94, 52], 0.05 + rnd() * 0.09);
+    g.beginPath(); g.ellipse(rnd() * S, rnd() * S, 1.5 + rnd() * 4, 1 + rnd() * 2.5, rnd() * 3.2, 0, 6.3); g.fill();
   }
-  const blades = ['#79a84a', '#3c6324', '#679a3c', '#8ab45c', '#2f5520'];
-  for (let i = 0; i < 9000; i++) {                           // fine blade-scale speckle
-    g.fillStyle = blades[(rnd() * blades.length) | 0];
-    g.globalAlpha = 0.35 + rnd() * 0.4;
-    g.fillRect(rnd() * S, rnd() * S, 1 + rnd() * 2.5, 1 + rnd() * 3.5);
+  for (let i = 0; i < 9000; i++) {                           // roughness speckle
+    r.fillStyle = rnd() < 0.5 ? 'rgba(190,190,190,0.25)' : 'rgba(248,248,248,0.25)';
+    r.fillRect(rnd() * S, rnd() * S, 1.5 + rnd() * 3, 1.5 + rnd() * 3);
   }
-  for (let i = 0; i < 260; i++) {                            // sparse dry flecks, low alpha
-    g.fillStyle = '#8a6c40'; g.globalAlpha = 0.10 + rnd() * 0.12;
-    g.fillRect(rnd() * S, rnd() * S, 2 + rnd() * 4, 2 + rnd() * 3);
-  }
-  g.globalAlpha = 1; r.globalAlpha = 1;
   const map = new THREE.CanvasTexture(col);
-  map.wrapS = map.wrapT = THREE.RepeatWrapping; map.repeat.set(44, 44);
+  map.wrapS = map.wrapT = THREE.RepeatWrapping; map.repeat.set(14, 14);
   map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 8;
   const roughnessMap = new THREE.CanvasTexture(rgh);
-  roughnessMap.wrapS = roughnessMap.wrapT = THREE.RepeatWrapping; roughnessMap.repeat.set(44, 44);
+  roughnessMap.wrapS = roughnessMap.wrapT = THREE.RepeatWrapping; roughnessMap.repeat.set(14, 14);
   return {map, roughnessMap};
 }
 {
@@ -191,17 +217,32 @@ function groundTextures() {
    soft dry / worn / lush patches (one huge non-repeating canvas,
    alpha-blended) so the field is not one flat green carpet */
 {
-  const zoneTex = canvasTex(512, 512, (g, w, h) => {
+  const zoneTex = canvasTex(1024, 1024, (g, w, h) => {
     g.clearRect(0, 0, w, h);
     const zones = [['154,138,77', 26], ['93,107,47', 30], ['48,120,28', 30], ['140,118,72', 16]];   // ROUND 6: lush patch richer — Shot B sat was 0.446, just under the 0.45 gate
-    for (let i = 0; i < 72; i++) {
+    for (let i = 0; i < 110; i++) {
       const [col, n] = zones[(rnd() * zones.length) | 0];
-      const x = rnd() * w, y = rnd() * h, r = 30 + rnd() * 95;
+      const x = rnd() * w, y = rnd() * h, r = 40 + rnd() * 150;
       const gr = g.createRadialGradient(x, y, 0, x, y, r);
-      gr.addColorStop(0, 'rgba(' + col + ',' + (0.10 + rnd() * 0.08) + ')');
+      gr.addColorStop(0, 'rgba(' + col + ',' + (0.09 + rnd() * 0.08) + ')');
       gr.addColorStop(1, 'rgba(' + col + ',0)');
       g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, 6.3); g.fill();
       void n;
+    }
+    /* ROUND 7: fine speckle so the overlay itself never reads flat,
+       plus WORN DIRT along the strip (canvas centre column = x 0):
+       elongated trampled smudges where 2000 soldiers face off */
+    for (let i = 0; i < 5200; i++) {
+      g.fillStyle = rnd() < 0.72 ? 'rgba(60,96,32,' + (0.05 + rnd() * 0.07) + ')' : 'rgba(146,134,70,' + (0.04 + rnd() * 0.06) + ')';
+      g.fillRect(rnd() * w, rnd() * h, 2 + rnd() * 5, 2 + rnd() * 4);
+    }
+    for (let i = 0; i < 30; i++) {
+      const x = w * 0.5 + (rnd() - 0.5) * w * 0.045, y = rnd() * h, rx = 9 + rnd() * 22, ry = 55 + rnd() * 150;
+      const gr = g.createRadialGradient(x, y, 0, x, y, ry);
+      gr.addColorStop(0, 'rgba(122,94,52,' + (0.05 + rnd() * 0.06) + ')');
+      gr.addColorStop(1, 'rgba(122,94,52,0)');
+      g.fillStyle = gr; g.save(); g.translate(x, y); g.scale(rx / ry, 1); g.translate(-x, -y);
+      g.beginPath(); g.arc(x, y, ry, 0, 6.3); g.fill(); g.restore();
     }
   }, {srgb: true});
   const zone = new THREE.Mesh(
@@ -283,27 +324,47 @@ const DIRT_TEX = dirtTexture();
    HILLS is shared with the tree system (clusters planted on the slopes). */
 const HILLS = [[-700, -620, 420, 60], [150, -760, 520, 80], [760, -480, 380, 52], [-820, 260, 460, 66], [820, 420, 500, 74], [0, 900, 620, 70]];
 {
-  const hillTex = canvasTex(256, 256, (g, w, h) => {
-    g.fillStyle = '#4a6d33'; g.fillRect(0, 0, w, h);
-    const tones = ['#3f6129', '#5d7f3d', '#6d8446', '#54743a', '#486e2c'];
-    for (let i = 0; i < 300; i++) {
-      g.fillStyle = tones[(rnd() * tones.length) | 0]; g.globalAlpha = 0.16 + rnd() * 0.2;
-      g.beginPath(); g.ellipse(rnd() * w, rnd() * h, 8 + rnd() * 30, 5 + rnd() * 18, rnd() * 3.2, 0, 6.3); g.fill();
+  /* ROUND 7: hills wear the SAME grassland family as the field —
+     slightly darker / desaturated (distance does the rest via fog),
+     blade-stroke speckle instead of flat tone ellipses */
+  const hillTex = canvasTex(512, 512, (g, w, h) => {
+    g.fillStyle = '#476b30'; g.fillRect(0, 0, w, h);
+    const tones = [[63, 97, 41], [93, 127, 61], [109, 132, 70], [84, 116, 58], [72, 110, 44], [58, 90, 38]];
+    for (let i = 0; i < 240; i++) {
+      const c = tones[(rnd() * tones.length) | 0];
+      const x = rnd() * w, y = rnd() * h, rad = 20 + rnd() * 80;
+      const gr = g.createRadialGradient(x, y, 0, x, y, rad);
+      gr.addColorStop(0, 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + (0.10 + rnd() * 0.14) + ')');
+      gr.addColorStop(1, 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',0)');
+      g.fillStyle = gr; g.beginPath(); g.arc(x, y, rad, 0, 6.3); g.fill();
     }
-    for (let i = 0; i < 1600; i++) {                          // scrub speckle
-      g.fillStyle = tones[(rnd() * tones.length) | 0]; g.globalAlpha = 0.3 + rnd() * 0.35;
-      g.fillRect(rnd() * w, rnd() * h, 1.5 + rnd() * 3, 1.5 + rnd() * 3);
+    g.lineCap = 'round';
+    for (let i = 0; i < 15000; i++) {                        // grass/scrub strokes
+      const c = tones[(rnd() * tones.length) | 0];
+      const x = rnd() * w, y = rnd() * h, l = 2.5 + rnd() * 4, a = (rnd() - 0.5) * 1.1;
+      g.strokeStyle = 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + (0.30 + rnd() * 0.38) + ')';
+      g.lineWidth = 1 + rnd() * 0.7;
+      g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.sin(a) * l, y - Math.cos(a) * l); g.stroke();
+    }
+    for (let i = 0; i < 500; i++) {                          // bare-earth flecks on the slopes
+      g.fillStyle = 'rgba(116,94,58,' + (0.06 + rnd() * 0.10) + ')';
+      g.beginPath(); g.ellipse(rnd() * w, rnd() * h, 1.5 + rnd() * 4, 1 + rnd() * 2.5, rnd() * 3.2, 0, 6.3); g.fill();
     }
     g.globalAlpha = 1;
-  }, {repeat: [3, 2], srgb: true});
+  }, {repeat: [6, 3], srgb: true});
   const hillMat = new THREE.MeshStandardMaterial({map: hillTex, roughness: 1, metalness: 0, envMapIntensity: 0.35});
   HILLS.forEach(([x, z, s, hh]) => {
-    const geo = new THREE.SphereGeometry(1, 30, 18);
+    const geo = new THREE.SphereGeometry(1, 56, 32);
     const pos = geo.attributes.position; const v = new THREE.Vector3();
     for (let i = 0; i < pos.count; i++) {
       v.fromBufferAttribute(pos, i);
+      /* ROUND 7: ridged octave + fine octave on top of the old broad
+         noise — crests break into spurs/gullies, no smooth dome left */
+      const ridge = Math.pow(1 - Math.abs(Math.sin(v.x * 3.4 + v.z * 2.2 + x * 0.013)), 3) * 0.055;
       const n = Math.sin(v.x * 7.3 + x) * 0.05 + Math.sin(v.z * 11.7 + z) * 0.04
-              + Math.sin((v.x + v.z) * 17.9) * 0.03 + Math.sin(v.y * 23.1 + x * 0.5) * 0.025;
+              + Math.sin((v.x + v.z) * 17.9) * 0.03 + Math.sin(v.y * 23.1 + x * 0.5) * 0.025
+              + Math.sin(v.x * 29.7 + z) * 0.018 + Math.sin(v.z * 34.3 + x) * 0.015
+              + ridge * (v.y > 0 ? 1 : 0.3);
       v.multiplyScalar(1 + n);
       pos.setXYZ(i, v.x, v.y, v.z);
     }
@@ -312,6 +373,32 @@ const HILLS = [[-700, -620, 420, 60], [150, -760, 520, 80], [760, -480, 380, 52]
     m.position.set(x, -hh * 0.35, z); m.scale.set(s, hh, s * 0.7);
     scene.add(m);
   });
+  /* ROUND 7: rock outcrops on the slopes — craggy flat-shaded lumps
+     half-sunk into the hillside so the silhouette breaks up */
+  {
+    const outMat = new THREE.MeshStandardMaterial({color: 0xffffff, roughness: 0.97, metalness: 0.02, envMapIntensity: 0.3, flatShading: true});
+    const out = new THREE.InstancedMesh(noiseDisplace(new THREE.IcosahedronGeometry(1, 1), 0.42, 1.4), outMat, 72);
+    const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), V = new THREE.Vector3(), SC = new THREE.Vector3();
+    const col = new THREE.Color();
+    const GREYS = ['#7a6a52', '#66573f', '#87755a', '#57482f', '#6e5f45'];
+    let oi = 0;
+    for (const [hx, hz, hs, hh] of HILLS) {
+      for (let k = 0; k < 12 && oi < 72; k++, oi++) {
+        const a = rnd() * Math.PI * 2, rr = 0.25 + rnd() * 0.5;
+        const dx = Math.cos(a) * rr * hs, dz = Math.sin(a) * rr * hs * 0.7;
+        const y = -hh * 0.35 + hh * Math.sqrt(Math.max(0.05, 1 - rr * rr)) - 0.8;
+        const s = 1.6 + rnd() * 4.6;
+        E.set(rnd() * 0.5, rnd() * 6.3, rnd() * 0.5); Q.setFromEuler(E);
+        SC.set(s * (0.8 + rnd() * 0.6), s * (0.55 + rnd() * 0.4), s * (0.8 + rnd() * 0.6));
+        V.set(hx + dx, y, hz + dz); M.compose(V, Q, SC); out.setMatrixAt(oi, M);
+        col.set(GREYS[(rnd() * GREYS.length) | 0]).multiplyScalar(0.85 + rnd() * 0.3);
+        out.setColorAt(oi, col);
+      }
+    }
+    out.instanceMatrix.needsUpdate = true;
+    if (out.instanceColor) out.instanceColor.needsUpdate = true;
+    scene.add(out);
+  }
 }
 /* ROUND 5 helpers — Abid's standing rule: an object that reads as a
    primitive SHAPE (cone / gola / dabba / smooth blob) = FAIL. Every
@@ -369,7 +456,41 @@ const LEAF_TEX = canvasTex(256, 256, (g, w, h) => {
     g.fillStyle = greens[(rnd() * greens.length) | 0]; g.globalAlpha = 0.5 + rnd() * 0.5;
     g.beginPath(); g.ellipse(rnd() * w, rnd() * h, 3 + rnd() * 5, 1.6 + rnd() * 2.6, rnd() * 3.2, 0, 6.3); g.fill();
   }
+  /* ROUND 7: clustered leaf bunches with a lit side and a shadow
+     side, so the canopy carries light/shadow structure instead of
+     one flat speckle — less "green lollipop" */
+  for (let i = 0; i < 240; i++) {
+    const cx = rnd() * w, cy = rnd() * h, cr = 7 + rnd() * 13, la = rnd() * 6.3;
+    for (let j = 0; j < 12; j++) {
+      const lx = cx + (rnd() - 0.5) * cr * 1.7, ly = cy + (rnd() - 0.5) * cr * 1.3;
+      const lit = Math.cos(Math.atan2(ly - cy, lx - cx) - la) > 0;
+      g.fillStyle = lit ? (rnd() < 0.4 ? '#8fbc5e' : '#6fa347') : (rnd() < 0.4 ? '#22401a' : '#2c5220');
+      g.globalAlpha = 0.45 + rnd() * 0.45;
+      g.beginPath(); g.ellipse(lx, ly, 2.2 + rnd() * 3.4, 1.2 + rnd() * 1.9, rnd() * 3.2, 0, 6.3); g.fill();
+    }
+  }
+  for (let i = 0; i < 500; i++) {                            // sunlit tip dots
+    g.fillStyle = '#9cc96e'; g.globalAlpha = 0.25 + rnd() * 0.4;
+    g.fillRect(rnd() * w, rnd() * h, 1.4 + rnd() * 2, 1.2 + rnd() * 1.6);
+  }
   g.globalAlpha = 1;
+}, {srgb: true});
+/* ROUND 7: bark — vertical streaky grain so trunks read as bark,
+   not brown sticks (trunk instance tints lightened to suit) */
+const BARK_TEX = canvasTex(128, 256, (g, w, h) => {
+  g.fillStyle = '#7d6244'; g.fillRect(0, 0, w, h);
+  for (let i = 0; i < 210; i++) {
+    const x = rnd() * w, dark = rnd() < 0.55;
+    g.strokeStyle = dark ? 'rgba(74,54,34,' + (0.25 + rnd() * 0.4) + ')' : 'rgba(150,121,90,' + (0.2 + rnd() * 0.35) + ')';
+    g.lineWidth = 1 + rnd() * 3;
+    g.beginPath(); g.moveTo(x, -4);
+    g.bezierCurveTo(x + (rnd() - 0.5) * 9, h * 0.33, x + (rnd() - 0.5) * 9, h * 0.66, x + (rnd() - 0.5) * 6, h + 4);
+    g.stroke();
+  }
+  for (let i = 0; i < 60; i++) {                             // short crack dashes
+    g.fillStyle = 'rgba(52,38,22,' + (0.3 + rnd() * 0.35) + ')';
+    g.fillRect(rnd() * w, rnd() * h, 1 + rnd() * 2, 4 + rnd() * 10);
+  }
 }, {srgb: true});
 const NEEDLE_TEX = canvasTex(256, 256, (g, w, h) => {
   g.fillStyle = '#2c4c22'; g.fillRect(0, 0, w, h);
@@ -402,12 +523,12 @@ function blobGeo(r, wobble, squashY) {
 }
 {
   const GREENS = ['#2f5520', '#3d6b28', '#557f2e', '#6b8f3a', '#476b26', '#7d9a44', '#365e24', '#1f6b1a', '#47851f'];   // ROUND 6: +2 deep saturated greens (Shot B saturation nudge)
-  const BROWNS = ['#4a3823', '#5a4430', '#3c2d1b', '#66503a'];
+  const BROWNS = ['#cbb79b', '#d8c6a8', '#bfae94', '#e2d2b4'];   // ROUND 7: light tints — BARK_TEX carries the brown now
   /* ROUND 5: foliage now has its own green TEXTURE, so instance colour
      is only a near-white tint (warm/cool/bright) — multiplying full
      greens over the texture would crush it to mud */
   const TINTS = ['#ffffff', '#eef3da', '#dce8c2', '#f4efdc', '#d2e2c8', '#e6ecd2'];
-  const trunkMat = new THREE.MeshStandardMaterial({color: 0xffffff, roughness: 1, metalness: 0, envMapIntensity: 0.3});
+  const trunkMat = new THREE.MeshStandardMaterial({map: BARK_TEX, color: 0xffffff, roughness: 1, metalness: 0, envMapIntensity: 0.3});
   /* ROUND 5: foliage materials carry a real leaf / needle surface */
   const leafMat   = new THREE.MeshStandardMaterial({map: LEAF_TEX, color: 0xffffff, roughness: 1, metalness: 0, envMapIntensity: 0.35});
   const leafDark  = new THREE.MeshStandardMaterial({map: LEAF_TEX, color: 0x6d7f57, roughness: 1, metalness: 0, envMapIntensity: 0.22});
@@ -469,7 +590,7 @@ function blobGeo(r, wobble, squashY) {
   clusters.push([-120, -150, 18], [130, -120, 16], [-150, 120, 15], [165, 95, 14]);
   clusters.push([-60, -185, 20], [70, -205, 22], [-15, -165, 15]);   // ROUND 6: denser north tree line — fills Shot B's upper frame + near-hill texture
   for (const [hx, hz, hs, hh] of HILLS) {                        // on the slopes
-    for (let k = 0; k < 2; k++) {
+    for (let k = 0; k < 3; k++) {                                // ROUND 7: 3 clusters per hill — slopes read wooded, not bare
       const a = rnd() * Math.PI * 2, rr = 0.45 + rnd() * 0.3;
       const dx = Math.cos(a) * rr * hs, dz = Math.sin(a) * rr * hs * 0.7;
       const y = -hh * 0.35 + hh * Math.sqrt(Math.max(0.05, 1 - rr * rr)) - 0.4;
@@ -566,16 +687,21 @@ function blobGeo(r, wobble, squashY) {
   }
 }
 
-/* ---------------- ROUND 6 — GHAAS: real grass tufts ----------------
-   Abid: "ghaas ko bada karo, bilkul natural lage, thoda bada, aur
-   animation me hilte hue lage." 6000 instanced tufts — each 3 crossed
-   blade-textured planes (canvas blades, alphaTest), 0.35-0.65 m tall.
-   Density: thick along both front ranks + the strip edges + the
-   Shot A foreground, sparser mid-field; never ON the dirt strip.
-   Per-instance phase is stored; window.__sway(t) (defined at the
-   render block) re-leans every tuft, and the proof calls it once at
-   t=1.7 — so even the still carries varied mid-sway bends instead of
-   planted-uniform cones. */
+/* ---------------- GHAAS: ONE grass system, WHOLE field ----------------
+   Round 6 (Abid): "ghaas ko bada karo, bilkul natural lage, thoda
+   bada, aur animation me hilte hue lage." Round 7 (Abid): the tufts
+   must BE the field's grass, not a separate planting near the ranks —
+   "jo ghaas pure hare maidan me hai wahi sab ghaas replace karo."
+   30,000 instanced tufts — each 3 crossed blade-textured planes
+   (canvas blades, alphaTest), 0.35-0.65 m tall — spread over the
+   ENTIRE field by density rejection sampling: a base carpet
+   everywhere (Shot B's drone view reads textured grassland over the
+   new blade-stroke ground texture, not lawn), boosted around both
+   blocks, along the strip edges and in Shot A's foreground, tapered
+   with distance; never ON the dirt strip / worn paths. Per-instance
+   phase is stored; window.__sway(t) (render block) re-leans every
+   tuft, and the proof calls it once at t=1.7 — so even the still
+   carries varied mid-sway bends instead of planted-uniform cones. */
 {
   const bladeTex = canvasTex(128, 256, (g, w, h) => {
     g.clearRect(0, 0, w, h);
@@ -600,7 +726,7 @@ function blobGeo(r, wobble, squashY) {
     p.computeVertexNormals(); return p;
   };
   const tuftGeo = mergeGeos([[bladePlane(), M4(0, 0, 0)], [bladePlane(), M4(0, 0, 0, 0, Math.PI / 3)], [bladePlane(), M4(0, 0, 0, 0, 2 * Math.PI / 3)]]);
-  const GN = 6000;
+  const GN = 30000;
   const gMesh = new THREE.InstancedMesh(tuftGeo,
     new THREE.MeshStandardMaterial({map: bladeTex, alphaTest: 0.42, side: THREE.DoubleSide, roughness: 1, metalness: 0, envMapIntensity: 0.35}), GN);
   const gx = new Float32Array(GN), gz = new Float32Array(GN), grot = new Float32Array(GN),
@@ -608,12 +734,25 @@ function blobGeo(r, wobble, squashY) {
   const GTINTS = ['#7fb84f', '#5da23c', '#93c465', '#b7ad62', '#4c8f31'];
   const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), V = new THREE.Vector3(), S = new THREE.Vector3();
   const col = new THREE.Color();
+  /* density field for rejection sampling (see header): base carpet
+     + block / strip-edge / Shot-A-foreground boosts, distance taper */
+  const dens = (x, z) => {
+    const r = Math.hypot(x, z);
+    let d = 0.13;
+    if (Math.abs(x) > 14 && Math.abs(x) < 92 && Math.abs(z) < 66) d += 0.85;        // both blocks
+    if (Math.abs(x) >= 14 && Math.abs(x) < 21 && Math.abs(z) < 112) d += 0.70;      // strip edges
+    if (z > 18 && z < 64 && x > -18 && x < 48) d += 0.85;                           // Shot A foreground / frustum
+    if (r > 190) d *= Math.max(0.10, 1 - (r - 190) / 170);                          // taper to the horizon
+    return d;
+  };
   for (let i = 0; i < GN; i++) {
-    let x, z; const zone = rnd();
-    if (zone < 0.45) { const side = rnd() < 0.5 ? -1 : 1; x = side * (14.3 + rnd() * 20); z = rnd() * 110 - 55; }   // thick near the front ranks
-    else if (zone < 0.70) { x = rnd() * 80 - 40; z = 25 + rnd() * 30; }                                               // Shot A foreground
-    else { x = rnd() * 170 - 85; z = rnd() * 130 - 65; }                                                              // mid-field
-    if (Math.abs(x) < 13.4) x += (x < 0 ? -1 : 1) * (13.4 - Math.abs(x) + rnd() * 2);                                 // never on the dirt strip — hug its edges
+    let x = 0, z = 0, ok = false;
+    for (let t = 0; t < 24 && !ok; t++) {
+      x = (rnd() - 0.5) * 560; z = (rnd() - 0.5) * 560;
+      if (Math.abs(x) < 14.2) continue;                                             // dirt strip + worn paths stay bare
+      ok = rnd() < dens(x, z);
+    }
+    if (!ok) { x = (rnd() < 0.5 ? -1 : 1) * (16 + rnd() * 60); z = (rnd() - 0.5) * 120; }
     gx[i] = x; gz[i] = z;
     grot[i] = rnd() * Math.PI; gs[i] = 0.75 + rnd() * 0.6; gh[i] = 0.35 + rnd() * 0.30; gph[i] = rnd() * 6.28;
     E.set(Math.sin(gph[i]) * 0.13, grot[i], Math.cos(gph[i] * 1.31) * 0.13); Q.setFromEuler(E);
@@ -632,23 +771,48 @@ function blobGeo(r, wobble, squashY) {
 function camoTex(base, patches, pixel) {
   return canvasTex(256, 256, (g, w, h) => {
     g.fillStyle = base; g.fillRect(0, 0, w, h);
+    /* ROUND 7: real camo is BLOTCHES, not stripes — the v6 crop read
+       streaky/pajama-like. Blotches are now finer, multi-lobed
+       (2-3 overlapping ellipses = organic outline) and denser, with
+       a fine micro-blotch pass; the pixel camo gets a soft blotch
+       underlay and smaller, denser pixel clusters. */
+    const blotch = (x, y, s) => {
+      const a = rnd() * 3.2;
+      for (let k = 0; k < 3; k++) {
+        g.beginPath();
+        g.ellipse(x + (rnd() - 0.5) * s * 0.9, y + (rnd() - 0.5) * s * 0.6,
+                  s * (0.45 + rnd() * 0.4), s * (0.26 + rnd() * 0.22), a + (rnd() - 0.5) * 0.7, 0, 6.3);
+        g.fill();
+      }
+    };
     patches.forEach(p => {
       g.fillStyle = p;
-      for (let i = 0; i < 90; i++) {
-        const x = rnd() * w, y = rnd() * h;
-        if (pixel) { const s = 6 + rnd() * 10; g.fillRect(x, y, s, s * 0.7); g.fillRect(x + s * 0.5, y - s * 0.4, s * 0.6, s * 0.5); }
-        else { g.beginPath(); g.ellipse(x, y, 8 + rnd() * 22, 5 + rnd() * 12, rnd() * 3.2, 0, 6.3); g.fill(); }
+      if (pixel) {
+        g.globalAlpha = 0.5;
+        for (let i = 0; i < 42; i++) blotch(rnd() * w, rnd() * h, 7 + rnd() * 10);
+        g.globalAlpha = 1;
+        for (let i = 0; i < 120; i++) {
+          const x = rnd() * w, y = rnd() * h, s = 4 + rnd() * 7;
+          g.fillRect(x, y, s, s * 0.7); g.fillRect(x + s * 0.5, y - s * 0.4, s * 0.6, s * 0.5);
+        }
+      } else {
+        for (let i = 0; i < 80; i++) blotch(rnd() * w, rnd() * h, 6 + rnd() * 13);
       }
     });
-    // ROUND 3 cloth: soft vertical fold shading (blurred light/shadow
-    // wrinkle stripes) + seam lines, so the camo reads as cloth, not print
-    for (let i = 0; i < 30; i++) {
-      const x = rnd() * w, wd = 4 + rnd() * 10, col = rnd() > 0.5 ? '255,255,230' : '10,16,6';
+    patches.forEach(p => {                                   // micro-blotch pass (both camos)
+      g.fillStyle = p; g.globalAlpha = 0.8;
+      for (let i = 0; i < 130; i++) blotch(rnd() * w, rnd() * h, 2 + rnd() * 4);
+      g.globalAlpha = 1;
+    });
+    // ROUND 3 cloth fold shading, ROUND 7 softened (alpha .13 -> .085,
+    // wider + fewer) — it was striping the v6 crop; seams stay, quieter
+    for (let i = 0; i < 22; i++) {
+      const x = rnd() * w, wd = 6 + rnd() * 13, col = rnd() > 0.5 ? '255,255,230' : '10,16,6';
       const gr = g.createLinearGradient(x, 0, x + wd, 0);
-      gr.addColorStop(0, 'rgba(' + col + ',0)'); gr.addColorStop(0.5, 'rgba(' + col + ',0.13)'); gr.addColorStop(1, 'rgba(' + col + ',0)');
+      gr.addColorStop(0, 'rgba(' + col + ',0)'); gr.addColorStop(0.5, 'rgba(' + col + ',0.085)'); gr.addColorStop(1, 'rgba(' + col + ',0)');
       g.fillStyle = gr; g.fillRect(x, 0, wd, h);
     }
-    g.fillStyle = 'rgba(20,26,10,0.35)';
+    g.fillStyle = 'rgba(20,26,10,0.28)';
     g.fillRect(w * 0.25, 0, 1.5, h); g.fillRect(w * 0.62, 0, 1.5, h); g.fillRect(0, h * 0.45, w, 1.5);
   }, {repeat: [1, 1], srgb: true});
 }
