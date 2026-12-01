@@ -38,31 +38,49 @@ const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(58, 1080 / 1920, 0.1, 4000);
 camera.position.set(0, 42, 60);
 
-/* ---------------- environment: procedural sunset sky -> PMREM ---------------- */
-function gradientCanvas(w, h, stops) {
-  const c = document.createElement('canvas'); c.width = w; c.height = h;
-  const g = c.getContext('2d');
-  const gr = g.createLinearGradient(0, 0, 0, h);
-  for (const [o, col] of stops) gr.addColorStop(o, col);
-  g.fillStyle = gr; g.fillRect(0, 0, w, h);
-  return c;
+/* ---------------- REAL PBR textures (Poly Haven CC0), .b64 route ----------------
+   Same proven shipping mechanism as soldiers-real3d: textures live as
+   .b64 text in tex/, decoded in-page to blob URLs and awaited here, so
+   window.__READY still means "textures in, frame rendered".
+   sky_env = kloppenheim_06_puresky HDRI (EXR -> warm-graded equirect
+   JPG, sun rolled to the scene light azimuth). facade =
+   concrete_wall_008 (dl.polyhaven.org). asphalt = local PH set.
+   rock = rock_face_01, grass = aerial_grass_rock (local ph_demo). */
+async function loadB64Tex(path, srgb) {
+  const res = await fetch(path + '.b64');
+  const b64 = (await res.text()).replace(/\s+/g, '');
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const url = URL.createObjectURL(new Blob([bytes], {type: 'image/jpeg'}));
+  const t = await new THREE.TextureLoader().loadAsync(url);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.anisotropy = 8;
+  if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+  return t;
 }
+const PHOTO = {};
 {
-  const envScene = new THREE.Scene();
-  const skyGeo = new THREE.SphereGeometry(50, 32, 16);
-  const skyTex = new THREE.CanvasTexture(gradientCanvas(64, 512, [
-    [0.0, '#2a2a72'], [0.35, '#7a2d6d'], [0.55, '#d94f30'],
-    [0.72, '#ff8c3a'], [0.85, '#ffc46b'], [1.0, '#ffe9b0']]));
-  skyTex.colorSpace = THREE.SRGBColorSpace;
-  const skyMat = new THREE.MeshBasicMaterial({map: skyTex, side: THREE.BackSide});
-  envScene.add(new THREE.Mesh(skyGeo, skyMat));
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  scene.environment = pmrem.fromScene(envScene, 0.04).texture;
-  pmrem.dispose();
+  const names = ['sky_env',
+    'rock_diff', 'rock_nor', 'rock_arm',
+    'grass_diff', 'grass_nor', 'grass_rough',
+    'facade_diff', 'facade_nor', 'facade_rough',
+    'asphalt_diff', 'asphalt_nor', 'asphalt_rough'];
+  const srgb = n => n.endsWith('_diff') || n === 'sky_env';
+  const loaded = await Promise.all(names.map(n => loadB64Tex('tex/' + n, srgb(n))));
+  names.forEach((n, i) => PHOTO[n] = loaded[i]);
+}
+/* cloned PBR set sharing the decoded images, with its own repeat */
+function photoSet(diff, nor, rough, rx, ry) {
+  const d = diff.clone(), n = nor.clone(), r = rough ? rough.clone() : null;
+  for (const t of [d, n, r]) if (t) { t.repeat.set(rx, ry); t.needsUpdate = true; }
+  const set = {map: d, normalMap: n};
+  if (r) set.roughnessMap = r;
+  return set;
 }
 
 /* ---------------- lights (R3 rig) ---------------- */
-const sun = new THREE.DirectionalLight(0xffe2b0, 2.8);
+const sun = new THREE.DirectionalLight(0xffd9ae, 2.85);
 sun.position.set(120, 180, 60);
 sun.castShadow = true;
 sun.shadow.mapSize.set(1024, 1024);
@@ -70,31 +88,29 @@ sun.shadow.camera.left = -90; sun.shadow.camera.right = 90;
 sun.shadow.camera.top = 90; sun.shadow.camera.bottom = -90;
 sun.shadow.camera.far = 700; sun.shadow.bias = -0.0006;
 scene.add(sun); scene.add(sun.target);
-scene.add(new THREE.HemisphereLight(0xffd9a8, 0x2a3a66, 0.65));
-const fill = new THREE.DirectionalLight(0xdfe8ff, 0.55);
+scene.add(new THREE.HemisphereLight(0xffd9a8, 0x39434e, 0.55));
+const fill = new THREE.DirectionalLight(0xdfe8ff, 0.45);
 fill.position.set(-80, 40, -120); scene.add(fill);
-const rim = new THREE.DirectionalLight(0xffe0b8, 0.8);
+const rim = new THREE.DirectionalLight(0xffe0b8, 0.7);
 rim.position.set(-30, 60, 160); scene.add(rim);
+renderer.toneMappingExposure = 1.05;
 
-/* ---------------- visible sky dome + sun disc + fog ---------------- */
-const skyDomeTex = new THREE.CanvasTexture(gradientCanvas(64, 1024, [
-  [0.0, '#23235e'], [0.30, '#6d2763'], [0.50, '#c7432b'],
-  [0.66, '#ff7b2f'], [0.80, '#ffb84d'], [1.0, '#ffd98a']]));
-skyDomeTex.colorSpace = THREE.SRGBColorSpace;
-const skyDome = new THREE.Mesh(
-  new THREE.SphereGeometry(2600, 32, 20),
-  new THREE.MeshBasicMaterial({map: skyDomeTex, side: THREE.BackSide, fog: false}));
-scene.add(skyDome);
-const sunTex = canvasTex(128, 128, (g) => {
-  const gr = g.createRadialGradient(64, 64, 4, 64, 64, 62);
-  gr.addColorStop(0, 'rgba(255,244,200,1)'); gr.addColorStop(0.45, 'rgba(255,205,110,0.95)');
-  gr.addColorStop(1, 'rgba(255,150,60,0)');
-  g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
-});
-const sunSprite = new THREE.Sprite(new THREE.SpriteMaterial({map: sunTex, fog: false, depthWrite: false}));
-sunSprite.scale.set(340, 340, 1);
-sunSprite.position.set(520, 300, -1950); scene.add(sunSprite);
-scene.fog = new THREE.Fog(0xe88a52, 260, 2100);
+/* ---------------- REAL SKY: background + PMREM environment ----------------
+   The kloppenheim equirect is BOTH the visible sky and the reflection
+   environment, so painted metal, canopy glass and the sea reflect the
+   actual sky the viewer sees. Warm haze fog for PUBG-style depth. */
+{
+  const skyTex = PHOTO.sky_env;
+  skyTex.mapping = THREE.EquirectangularReflectionMapping;
+  skyTex.needsUpdate = true;
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  scene.environment = pmrem.fromEquirectangular(skyTex).texture;
+  pmrem.dispose();
+  scene.background = skyTex;
+  scene.environmentIntensity = 0.6;
+  scene.backgroundIntensity = 1.0;
+}
+scene.fog = new THREE.Fog(0xe08e46, 230, 1850);
 
 /* ---------------- helpers ---------------- */
 const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -119,76 +135,153 @@ const std = (color, rough = 0.85, metal = 0.0, extra = {}) =>
    SKY z 60..-260 · CITY z -260..-900 · BRIDGE z -900..-1300
    COAST z -1300..-2100 · FINALE z -2100..-2620 (cliff wall)
    ================================================================ */
-/* --- clouds (sky + finale) --- */
+/* (no instanced clouds: the real HDRI sky already carries real clouds;
+   the old blob spheres read as cartoon props against it) */
+/* --- CITY: real asphalt ground, marked road, photo-facade towers --- */
 {
-  const cloudMat = std(0xfff2df, 1.0);
-  const cloudGeo = new THREE.SphereGeometry(1, 10, 8);
-  const clouds = new THREE.InstancedMesh(cloudGeo, cloudMat, 90);
-  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3();
-  for (let i = 0; i < 90; i++) {
-    const zone = i < 45 ? 0 : 1;
-    const z = zone === 0 ? lerp(80, -300, R()) : lerp(-2050, -2600, R());
-    s.set(18 + R() * 30, 5 + R() * 6, 10 + R() * 16);
-    m.compose(V3((R() - 0.5) * 420, 55 + R() * 70, z), q, s);
-    clouds.setMatrixAt(i, m);
-  }
-  clouds.instanceMatrix.needsUpdate = true; clouds.frustumCulled = false;
-  scene.add(clouds);
-}
-/* --- CITY: ground + instanced towers with lit windows --- */
-{
-  const streetTex = canvasTex(256, 256, (g, w, h) => {
-    g.fillStyle = '#33302e'; g.fillRect(0, 0, w, h);
-    g.fillStyle = '#454038'; g.fillRect(0, 0, w, 10); g.fillRect(0, 0, 10, h);
-    g.fillStyle = '#ffd23a'; for (let x = 20; x < w; x += 42) g.fillRect(x, h / 2 - 2, 22, 4);
-    g.fillStyle = '#5a5348'; for (let i = 0; i < 300; i++) g.fillRect(R() * w, R() * h, 3, 3);
-  }, 30, 90);
+  const gnd = photoSet(PHOTO.asphalt_diff, PHOTO.asphalt_nor, PHOTO.asphalt_rough, 26, 26);
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(700, 700),
-    new THREE.MeshStandardMaterial({map: streetTex, roughness: 0.95}));
+    new THREE.MeshStandardMaterial({...gnd, color: 0x8f8a82, normalScale: new THREE.Vector2(0.6, 0.6), roughness: 1.0}));
   ground.rotation.x = -Math.PI / 2; ground.position.set(0, 0, -580);
   ground.receiveShadow = true; scene.add(ground);
 
-  const winTex = canvasTex(128, 256, (g, w, h) => {
-    g.fillStyle = '#4a3f3a'; g.fillRect(0, 0, w, h);
-    for (let y = 8; y < h - 8; y += 16) for (let x = 8; x < w - 8; x += 16) {
-      const on = R() > 0.42;
-      g.fillStyle = on ? (R() > 0.5 ? '#ffca6a' : '#ffe9a8') : '#241f22';
-      g.fillRect(x, y, 9, 10);
+  /* the flight street: asphalt photo with painted lane markings baked in */
+  const roadTex = (() => {
+    const c = document.createElement('canvas'); c.width = 512; c.height = 512;
+    const g = c.getContext('2d');
+    g.drawImage(PHOTO.asphalt_diff.image, 0, 0, 512, 512);
+    g.fillStyle = 'rgba(20,18,16,0.25)'; g.fillRect(0, 0, 512, 512);
+    g.fillStyle = 'rgba(232,228,218,0.85)';
+    g.fillRect(14, 0, 7, 512); g.fillRect(491, 0, 7, 512);
+    g.fillStyle = 'rgba(216,164,60,0.9)';
+    for (let y = 8; y < 512; y += 64) g.fillRect(250, y, 11, 38);
+    g.fillStyle = 'rgba(0,0,0,0.16)';
+    for (let i = 0; i < 26; i++) g.fillRect(R() * 512, R() * 512, 20 + R() * 60, 8 + R() * 22);
+    const t = new THREE.CanvasTexture(c);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1, 22);
+    t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+    return t;
+  })();
+  const roadNor = PHOTO.asphalt_nor.clone(); roadNor.repeat.set(1, 22); roadNor.needsUpdate = true;
+  const road = new THREE.Mesh(new THREE.PlaneGeometry(27, 700),
+    new THREE.MeshStandardMaterial({map: roadTex, normalMap: roadNor, normalScale: new THREE.Vector2(0.5, 0.5), roughness: 0.94}));
+  road.rotation.x = -Math.PI / 2; road.position.set(0, 0.04, -580);
+  road.receiveShadow = true; scene.add(road);
+
+  /* facade composite: concrete_wall_008 photo + a real window grid cut
+     into it (dark glass insets, a few dim warm lit), grime streaks under
+     sills, dark parapet band on top, soot band at street level. The
+     matching roughness canvas makes glass read smoother than concrete. */
+  const facadeTex = (() => {
+    const W2 = 512, H2 = 1024;
+    const c = document.createElement('canvas'); c.width = W2; c.height = H2;
+    const g = c.getContext('2d');
+    g.drawImage(PHOTO.facade_diff.image, 0, 0, W2, H2);
+    const rc = document.createElement('canvas'); rc.width = W2; rc.height = H2;
+    const rg = rc.getContext('2d');
+    rg.drawImage(PHOTO.facade_rough.image, 0, 0, W2, H2);
+    const cols = 6, rows = 13, cw = W2 / cols, ch = H2 / rows;
+    for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
+      const wx = x * cw + cw * 0.22, wy = y * ch + ch * 0.2, ww = cw * 0.56, wh = ch * 0.55;
+      const lit = R() > 0.72;
+      g.fillStyle = 'rgba(28,30,34,0.9)'; g.fillRect(wx - 3, wy - 3, ww + 6, wh + 6);
+      g.fillStyle = lit ? '#c99a58' : (R() > 0.5 ? '#5d6a72' : '#454e55');
+      g.fillRect(wx, wy, ww, wh);
+      g.fillStyle = 'rgba(255,255,255,0.20)'; g.fillRect(wx, wy, ww, wh * 0.32);
+      g.fillStyle = 'rgba(30,26,22,0.55)'; g.fillRect(wx - 2, wy + wh + 3, ww + 4, 5);
+      rg.fillStyle = lit ? '#6a6a6a' : '#4d4d4d'; rg.fillRect(wx, wy, ww, wh);
+      if (R() > 0.6) { /* grime streak below the sill */
+        const gr2 = g.createLinearGradient(0, wy + wh, 0, wy + wh + ch * 1.6);
+        gr2.addColorStop(0, 'rgba(38,34,28,0.34)'); gr2.addColorStop(1, 'rgba(38,34,28,0)');
+        g.fillStyle = gr2; g.fillRect(wx + 2, wy + wh + 6, ww - 4, ch * 1.6);
+      }
     }
-    g.fillStyle = '#6b5a4a'; g.fillRect(0, 0, w, 6);
-  });
+    g.fillStyle = 'rgba(24,22,20,0.85)'; g.fillRect(0, 0, W2, 26);
+    g.fillStyle = 'rgba(30,26,22,0.5)'; g.fillRect(0, H2 - 60, W2, 60);
+    rg.fillStyle = 'rgba(255,255,255,0.25)'; rg.fillRect(0, 0, W2, 26);
+    const t = new THREE.CanvasTexture(c);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+    const rt = new THREE.CanvasTexture(rc);
+    rt.wrapS = rt.wrapT = THREE.RepeatWrapping; rt.anisotropy = 8;
+    return {map: t, rough: rt};
+  })();
   const towerGeo = new THREE.BoxGeometry(1, 1, 1); towerGeo.translate(0, 0.5, 0);
-  const towerMat = new THREE.MeshStandardMaterial({map: winTex, roughness: 0.8});
+  const towerMat = new THREE.MeshStandardMaterial({
+    map: facadeTex.map, roughnessMap: facadeTex.rough,
+    normalMap: PHOTO.facade_nor, normalScale: new THREE.Vector2(0.5, 0.5),
+    roughness: 1.0, metalness: 0.04, envMapIntensity: 0.55});
   const towers = new THREE.InstancedMesh(towerGeo, towerMat, 150);
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler();
-  let ti = 0;
+  const tint = new THREE.Color();
+  const placements = [];
   for (let side = -1; side <= 1; side += 2) {
     for (let i = 0; i < 75; i++) {
-      const z = -280 - i * 8.4 - R() * 4;
-      const x = side * (30 + R() * 46);
-      const hgt = 18 + R() * 46, wid = 10 + R() * 9;
-      e.set(0, (R() - 0.5) * 0.06, 0); q.setFromEuler(e);
-      m.compose(V3(x, 0, z), q, V3(wid, hgt, wid));
-      towers.setMatrixAt(ti++, m);
+      placements.push({
+        z: -280 - i * 8.4 - R() * 4,
+        x: side * (30 + R() * 46),
+        hgt: 18 + R() * 46, wid: 10 + R() * 9,
+        rot: (R() - 0.5) * 0.06, v: 0.82 + R() * 0.3,
+        tg: 0.96 + R() * 0.05, tb: 0.9 + R() * 0.06,
+      });
     }
   }
+  placements.forEach((p, ti) => {
+    e.set(0, p.rot, 0); q.setFromEuler(e);
+    m.compose(V3(p.x, 0, p.z), q, V3(p.wid, p.hgt, p.wid));
+    towers.setMatrixAt(ti, m);
+    tint.setRGB(p.v, p.v * p.tg, p.v * p.tb);
+    towers.setColorAt(ti, tint);
+  });
   towers.instanceMatrix.needsUpdate = true; towers.frustumCulled = false;
+  if (towers.instanceColor) towers.instanceColor.needsUpdate = true;
   towers.castShadow = true; towers.receiveShadow = true;
   scene.add(towers);
+  /* rooftops: dark caps with a parapet lip, so tops stop reading as the
+     same facade texture stretched over (same placements as the towers) */
+  const roofMat = std(0x3f3b37, 0.96);
+  const roofs = new THREE.InstancedMesh(new THREE.BoxGeometry(1.04, 0.05, 1.04), roofMat, 150);
+  placements.forEach((p, ti) => {
+    e.set(0, p.rot, 0); q.setFromEuler(e);
+    m.compose(V3(p.x, p.hgt, p.z), q, V3(p.wid, 1, p.wid));
+    roofs.setMatrixAt(ti, m);
+  });
+  roofs.instanceMatrix.needsUpdate = true; roofs.frustumCulled = false;
+  scene.add(roofs);
+}
+/* --- water factory: real normal detail (rock_face_01 normals reused
+   as moving water normals) + sky reflection via the PMREM env. The
+   normal/roughness offsets scroll as a pure function of t in
+   updateFilm, so renders stay deterministic. --- */
+const WATER_NORMS = [];
+function makeWater(rx, ry, rough) {
+  const n = PHOTO.rock_nor.clone(); n.repeat.set(rx, ry); n.needsUpdate = true;
+  WATER_NORMS.push({n});
+  /* fine, weak normals only: at coarse repeat the rock normals read as
+     shattered ice, not water. No roughnessMap — its contrast sparkled. */
+  return new THREE.MeshStandardMaterial({color: 0x173f4c, roughness: rough, metalness: 0.05,
+    normalMap: n, normalScale: new THREE.Vector2(0.22, 0.22), envMapIntensity: 1.1});
 }
 /* --- BRIDGE over a river (deck y=30, heli passes UNDER at y~15) --- */
 const BRIDGE_Z = -1100;
 {
-  const waterMat = new THREE.MeshStandardMaterial({color: 0x14607a, roughness: 0.22, metalness: 0.65});
-  const river = new THREE.Mesh(new THREE.PlaneGeometry(900, 340), waterMat);
+  const far = photoSet(PHOTO.grass_diff, PHOTO.grass_nor, PHOTO.grass_rough, 18, 8);
+  const farGround = new THREE.Mesh(new THREE.PlaneGeometry(1300, 560),
+    new THREE.MeshStandardMaterial({...far, color: 0x9c8a68, roughness: 1.0}));
+  farGround.rotation.x = -Math.PI / 2; farGround.position.set(0, -2, -1150);
+  farGround.receiveShadow = true; scene.add(farGround);
+  const river = new THREE.Mesh(new THREE.PlaneGeometry(900, 340), makeWater(48, 18, 0.17));
   river.rotation.x = -Math.PI / 2; river.position.set(0, -1, BRIDGE_Z);
   river.receiveShadow = true; scene.add(river);
-  const conc = std(0x8a7f74, 0.9), steel = std(0x37414c, 0.5, 0.7);
+  const deckSet = photoSet(PHOTO.facade_diff, PHOTO.facade_nor, PHOTO.facade_rough, 16, 1);
+  const conc = new THREE.MeshStandardMaterial({...deckSet, color: 0x8f887c, roughness: 1.0});
+  const pierSet = photoSet(PHOTO.facade_diff, PHOTO.facade_nor, PHOTO.facade_rough, 2, 2);
+  const pierMat = new THREE.MeshStandardMaterial({...pierSet, color: 0x8f887c, roughness: 1.0});
+  const steel = std(0x37414c, 0.5, 0.7);
   const deck = new THREE.Mesh(new THREE.BoxGeometry(460, 3, 16), conc);
   deck.position.set(0, 30, BRIDGE_Z); deck.castShadow = true; scene.add(deck);
-  const deckGlow = new THREE.Mesh(new THREE.BoxGeometry(460, 0.5, 16.4),
-    new THREE.MeshStandardMaterial({color: 0xff9a3c, emissive: 0xff7b1e, emissiveIntensity: 0.7}));
-  deckGlow.position.set(0, 28.4, BRIDGE_Z); scene.add(deckGlow);
+  const deckEdge = new THREE.Mesh(new THREE.BoxGeometry(460, 0.5, 16.4), std(0x8d8478, 0.9));
+  deckEdge.position.set(0, 28.4, BRIDGE_Z); scene.add(deckEdge);
   for (const tx of [-70, 70]) {
     const tower = new THREE.Mesh(new THREE.BoxGeometry(7, 74, 9), steel);
     tower.position.set(tx, 37, BRIDGE_Z); tower.castShadow = true; scene.add(tower);
@@ -202,31 +295,29 @@ const BRIDGE_Z = -1100;
     }
   }
   for (const px of [-150, -105, -35, 35, 105, 150]) {
-    const pier = new THREE.Mesh(new THREE.BoxGeometry(10, 30, 12), conc);
+    const pier = new THREE.Mesh(new THREE.BoxGeometry(10, 30, 12), pierMat);
     pier.position.set(px, 14, BRIDGE_Z); scene.add(pier);
   }
 }
-/* --- COAST: sea (-X), beach, cliffs (+X) --- */
+/* --- COAST: sea (-X), beach, cliffs (+X) — all real photo PBR --- */
 const CLIFF_FACE_Z = -2560;
 {
-  const seaTex = canvasTex(256, 256, (g, w, h) => {
-    g.fillStyle = '#0e7d8c'; g.fillRect(0, 0, w, h);
-    g.strokeStyle = 'rgba(255,255,255,0.35)'; g.lineWidth = 2;
-    for (let i = 0; i < 26; i++) {
-      g.beginPath();
-      const y = R() * h; g.moveTo(R() * w, y);
-      g.bezierCurveTo(R() * w, y + 6, R() * w, y - 6, R() * w, y + 3); g.stroke();
-    }
-    g.fillStyle = 'rgba(255,180,90,0.20)'; g.fillRect(0, 0, w, h);
-  }, 24, 60);
-  const sea = new THREE.Mesh(new THREE.PlaneGeometry(760, 1500),
-    new THREE.MeshStandardMaterial({map: seaTex, roughness: 0.3, metalness: 0.45}));
+  const sea = new THREE.Mesh(new THREE.PlaneGeometry(760, 1500), makeWater(90, 180, 0.15));
   sea.rotation.x = -Math.PI / 2; sea.position.set(-215, 0, -1970);
   sea.receiveShadow = true; scene.add(sea);
-  const sand = new THREE.Mesh(new THREE.PlaneGeometry(70, 1500), std(0xe0aa62, 1.0));
-  sand.rotation.x = -Math.PI / 2; sand.position.set(8, 0.15, -1970);
+  /* coastal plateau the cliffs stand on (aerial_grass_rock photo) */
+  const plat = photoSet(PHOTO.grass_diff, PHOTO.grass_nor, PHOTO.grass_rough, 10, 36);
+  const plateau = new THREE.Mesh(new THREE.PlaneGeometry(460, 1500),
+    new THREE.MeshStandardMaterial({...plat, color: 0xbfae94, normalScale: new THREE.Vector2(0.7, 0.7), roughness: 1.0}));
+  plateau.rotation.x = -Math.PI / 2; plateau.position.set(230, 0.4, -1970);
+  plateau.receiveShadow = true; scene.add(plateau);
+  const sandSet = photoSet(PHOTO.grass_diff, PHOTO.grass_nor, PHOTO.grass_rough, 3, 40);
+  const sand = new THREE.Mesh(new THREE.PlaneGeometry(70, 1500),
+    new THREE.MeshStandardMaterial({...sandSet, color: 0xd8b083, roughness: 1.0}));
+  sand.rotation.x = -Math.PI / 2; sand.position.set(8, 0.55, -1970);
   sand.receiveShadow = true; scene.add(sand);
-  const rockMat = std(0x7d6a58, 0.95); const rockMat2 = std(0x99805f, 0.95);
+  const rockSet = photoSet(PHOTO.rock_diff, PHOTO.rock_nor, null, 2, 2);
+  const rockMat = new THREE.MeshStandardMaterial({...rockSet, normalScale: new THREE.Vector2(0.9, 0.9), roughness: 1.0, flatShading: true});
   const rockGeo = new THREE.IcosahedronGeometry(1, 1);
   const rocks = new THREE.InstancedMesh(rockGeo, rockMat, 110);
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler();
@@ -234,143 +325,290 @@ const CLIFF_FACE_Z = -2560;
     const z = -1330 - R() * 720, x = 42 + R() * 90;
     const s = 6 + R() * 15;
     e.set(R() * 3, R() * 3, R() * 3); q.setFromEuler(e);
-    m.compose(V3(x, s * 0.32, z), q, V3(s, s * (0.8 + R() * 0.9), s));
+    m.compose(V3(x, 0.4 + s * 0.32, z), q, V3(s, s * (0.8 + R() * 0.9), s));
     rocks.setMatrixAt(i, m);
   }
   rocks.instanceMatrix.needsUpdate = true; rocks.frustumCulled = false;
   rocks.castShadow = true; rocks.receiveShadow = true;
   scene.add(rocks);
-  /* finale cliff wall — the swarm's end */
-  const cliffTex = canvasTex(256, 256, (g, w, h) => {
-    g.fillStyle = '#8a6f52'; g.fillRect(0, 0, w, h);
-    for (let i = 0; i < 900; i++) {
-      g.fillStyle = R() > 0.5 ? 'rgba(60,44,30,0.35)' : 'rgba(230,200,160,0.25)';
-      g.fillRect(R() * w, R() * h, 2 + R() * 9, 2 + R() * 22);
-    }
-    g.fillStyle = 'rgba(40,30,20,0.5)';
-    for (let x = 14; x < w; x += 34) g.fillRect(x, 0, 3, h);
-  }, 6, 2);
+  /* finale cliff wall — the swarm's end: rock_face_01 PBR, strong repeat */
+  const cliffSet = photoSet(PHOTO.rock_diff, PHOTO.rock_nor, null, 24, 7);
   const cliff = new THREE.Mesh(new THREE.BoxGeometry(560, 190, 30),
-    new THREE.MeshStandardMaterial({map: cliffTex, roughness: 0.95}));
+    new THREE.MeshStandardMaterial({...cliffSet, color: 0x8a7a66, normalScale: new THREE.Vector2(0.55, 0.55), roughness: 1.0, envMapIntensity: 0.35}));
   cliff.position.set(0, 62, CLIFF_FACE_Z - 15);
   cliff.castShadow = true; cliff.receiveShadow = true; scene.add(cliff);
-  const cliffTop = new THREE.Mesh(new THREE.BoxGeometry(560, 10, 90), std(0x5d7a3a, 1.0));
+  /* rubble talus slope at the cliff base (kept low: at the finale's
+     grazing camera angle a tall slope smears any tiled texture) */
+  const talusSet = photoSet(PHOTO.rock_diff, PHOTO.rock_nor, null, 12, 2);
+  const talus = new THREE.Mesh(new THREE.BoxGeometry(560, 10, 90),
+    new THREE.MeshStandardMaterial({...talusSet, color: 0x8a7a66, normalScale: new THREE.Vector2(0.6, 0.6), roughness: 1.0, envMapIntensity: 0.3}));
+  talus.rotation.x = -0.30; talus.position.set(0, 0, CLIFF_FACE_Z + 44);
+  talus.castShadow = true; talus.receiveShadow = true; scene.add(talus);
+  /* buttress rocks: a jagged row of large rock-textured masses in
+     front of the flat cliff wall, so the finale face reads as a real
+     broken cliff, not one tiled plane */
+  const buttress = new THREE.InstancedMesh(rockGeo, rockMat, 30);
+  const btint = new THREE.Color();
+  for (let i = 0; i < 30; i++) {
+    const s = 17 + R() * 26;
+    const x = -270 + (i / 29) * 540 + (R() - 0.5) * 22;
+    const z = CLIFF_FACE_Z + 4 + R() * 18;
+    e.set(R() * 3, R() * 3, R() * 3); q.setFromEuler(e);
+    m.compose(V3(x, s * 0.30, z), q, V3(s, s * (0.85 + R() * 0.8), s));
+    buttress.setMatrixAt(i, m);
+    const v = 0.72 + R() * 0.4;
+    btint.setRGB(v, v * 0.96, v * 0.9);
+    buttress.setColorAt(i, btint);
+  }
+  buttress.instanceMatrix.needsUpdate = true; buttress.frustumCulled = false;
+  if (buttress.instanceColor) buttress.instanceColor.needsUpdate = true;
+  buttress.castShadow = true; buttress.receiveShadow = true;
+  scene.add(buttress);
+  const topSet = photoSet(PHOTO.grass_diff, PHOTO.grass_nor, PHOTO.grass_rough, 12, 2);
+  const cliffTop = new THREE.Mesh(new THREE.BoxGeometry(560, 10, 90),
+    new THREE.MeshStandardMaterial({...topSet, color: 0xa79b7d, roughness: 1.0}));
   cliffTop.position.set(0, 160, CLIFF_FACE_Z - 40); scene.add(cliffTop);
 }
 
 /* ================================================================
-   HERO HELICOPTER — faces -Z. Rotor spins EVERY frame (angle is a
-   pure function of t). Pilot visible through the canopy.
+   HERO HELICOPTER — REALISTIC proportions (MD500 / OH-6 class):
+   elongated tapered fuselage (~4.5 long), long thin tail boom,
+   main rotor Ø10.8 (~2.4x cabin length), framed smoked-glass
+   canopy with a real-scale pilot inside, olive-drab painted
+   metal PBR with a canvas panel / rivet / grime skin. Faces -Z.
+   Rotor spin is a pure function of t.
    ================================================================ */
 const heli = new THREE.Group(); scene.add(heli);
-let mainRotor, tailRotor, searchCone;
+let mainRotor, tailRotor, searchCone, aoDisc;
 {
-  const paint = new THREE.MeshStandardMaterial({color: 0xd8481f, roughness: 0.38, metalness: 0.25});
-  const paint2 = new THREE.MeshStandardMaterial({color: 0xf2f0ea, roughness: 0.45, metalness: 0.15});
-  const darkMetal = std(0x2b2f36, 0.45, 0.7);
-  const body = new THREE.Mesh(new THREE.SphereGeometry(1.55, 24, 18), paint);
-  body.scale.set(0.94, 0.88, 1.95); body.castShadow = true; heli.add(body);
-  const belly = new THREE.Mesh(new THREE.SphereGeometry(1.3, 20, 14), paint2);
-  belly.scale.set(0.92, 0.7, 1.3); belly.position.set(0, -0.45, 0.25); heli.add(belly);
-  const stripe = new THREE.Mesh(new THREE.TorusGeometry(1.47, 0.09, 8, 32), paint2);
-  stripe.rotation.x = Math.PI / 2; stripe.scale.set(1, 1.5, 1); stripe.position.z = 0.35; heli.add(stripe);
-  /* canopy + PILOT (helmet + visor, readable in close shots) */
-  const canopy = new THREE.Mesh(new THREE.SphereGeometry(1.18, 24, 18),
-    new THREE.MeshStandardMaterial({color: 0x18222e, roughness: 0.12, metalness: 0.3, transparent: true, opacity: 0.82}));
-  canopy.scale.set(0.92, 0.85, 1.0); canopy.position.set(0, 0.28, -1.05); heli.add(canopy);
+  /* --- painted-metal skin: panel lines, rivets, grime, markings --- */
+  const skin = (() => {
+    const W2 = 1024, H2 = 512;
+    const rr = rng(5150);
+    const c = document.createElement('canvas'); c.width = W2; c.height = H2;
+    const g = c.getContext('2d');
+    g.fillStyle = '#5a6146'; g.fillRect(0, 0, W2, H2);
+    for (let i = 0; i < 60; i++) {
+      g.fillStyle = `rgba(${40 + rr() * 40 | 0},${46 + rr() * 40 | 0},${30 + rr() * 26 | 0},0.13)`;
+      g.fillRect(rr() * W2, rr() * H2, 40 + rr() * 150, 26 + rr() * 80);
+    }
+    g.strokeStyle = 'rgba(18,20,14,0.55)'; g.lineWidth = 2;
+    for (const x of [90, 250, 430, 610, 780, 920]) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, H2); g.stroke(); }
+    for (const y of [110, 250, 390]) { g.beginPath(); g.moveTo(0, y); g.lineTo(W2, y); g.stroke(); }
+    g.fillStyle = 'rgba(20,22,16,0.6)';
+    for (const x of [90, 250, 430, 610, 780, 920]) for (let y = 8; y < H2; y += 16) { g.beginPath(); g.arc(x + 5, y, 1.6, 0, 7); g.fill(); }
+    for (let i = 0; i < 46; i++) {
+      const x = rr() * W2, y = rr() * H2 * 0.7, l = 24 + rr() * 70;
+      const gr = g.createLinearGradient(0, y, 0, y + l);
+      gr.addColorStop(0, 'rgba(24,22,16,0.30)'); gr.addColorStop(1, 'rgba(24,22,16,0)');
+      g.fillStyle = gr; g.fillRect(x, y, 3 + rr() * 5, l);
+    }
+    g.fillStyle = 'rgba(15,14,12,0.5)';
+    g.beginPath(); g.ellipse(660, 60, 90, 26, 0, 0, 7); g.fill();
+    g.fillStyle = 'rgba(232,230,220,0.85)';
+    g.font = 'bold 54px sans-serif'; g.fillText('07', 838, 300);
+    g.fillStyle = 'rgba(200,60,30,0.8)'; g.fillRect(60, 236, 130, 16);
+    const map = new THREE.CanvasTexture(c);
+    map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 8;
+    map.wrapS = map.wrapT = THREE.RepeatWrapping;
+    const rc = document.createElement('canvas'); rc.width = W2; rc.height = H2;
+    const rg = rc.getContext('2d');
+    rg.fillStyle = '#737373'; rg.fillRect(0, 0, W2, H2);
+    rg.strokeStyle = 'rgba(200,200,200,0.5)'; rg.lineWidth = 2;
+    for (const x of [90, 250, 430, 610, 780, 920]) { rg.beginPath(); rg.moveTo(x, 0); rg.lineTo(x, H2); rg.stroke(); }
+    for (let i = 0; i < 40; i++) { rg.fillStyle = 'rgba(215,215,215,0.35)'; rg.fillRect(rr() * W2, rr() * H2, 30 + rr() * 90, 20 + rr() * 50); }
+    const rough = new THREE.CanvasTexture(rc);
+    rough.wrapS = rough.wrapT = THREE.RepeatWrapping;
+    return {map, rough};
+  })();
+  const paint = new THREE.MeshStandardMaterial({map: skin.map, roughnessMap: skin.rough,
+    roughness: 1.0, metalness: 0.5, envMapIntensity: 1.1});
+  const boomMap = skin.map.clone(); boomMap.repeat.set(2.5, 1); boomMap.needsUpdate = true;
+  const boomRough = skin.rough.clone(); boomRough.repeat.set(2.5, 1); boomRough.needsUpdate = true;
+  const paintBoom = new THREE.MeshStandardMaterial({map: boomMap, roughnessMap: boomRough,
+    roughness: 1.0, metalness: 0.5, envMapIntensity: 1.1});
+  const paintDark = new THREE.MeshStandardMaterial({color: 0x474e38, roughness: 0.52, metalness: 0.5, envMapIntensity: 1.0});
+  const gunmetal = new THREE.MeshStandardMaterial({color: 0x2a2d31, roughness: 0.35, metalness: 0.85, envMapIntensity: 1.1});
+
+  /* fuselage: elongated ellipsoid cabin (egg-profile like a real MD500) */
+  const body = new THREE.Mesh(new THREE.SphereGeometry(1, 28, 20), paint);
+  body.scale.set(0.78, 0.82, 2.25); body.castShadow = true; heli.add(body);
+  const belly = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), paintDark);
+  belly.scale.set(0.68, 0.55, 1.65); belly.position.set(0, -0.42, -0.1); heli.add(belly);
+  /* engine deck + exhausts */
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.34, 1.7), paintDark);
+  deck.position.set(0, 0.82, 0.75); deck.castShadow = true; heli.add(deck);
+  const intake = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.16, 0.7), paintDark);
+  intake.position.set(0, 1.05, 0.45); heli.add(intake);
+  for (const ex of [-0.3, 0.3]) {
+    const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.1, 0.55, 10), gunmetal);
+    pipe.rotation.x = 1.15; pipe.position.set(ex, 0.86, 1.75); heli.add(pipe);
+  }
+  /* canopy: smoked-glass bubble proud of the nose + dark frame posts */
+  const canopy = new THREE.Mesh(new THREE.SphereGeometry(1, 28, 20),
+    new THREE.MeshStandardMaterial({color: 0x11181f, roughness: 0.06, metalness: 0.1,
+      transparent: true, opacity: 0.88, envMapIntensity: 1.7}));
+  canopy.scale.set(0.74, 0.76, 1.25); canopy.position.set(0, 0.10, -1.28); heli.add(canopy);
+  for (const px of [-0.55, 0.55]) {
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.07, 1.15, 0.07), gunmetal);
+    post.position.set(px, 0.12, -1.98); post.rotation.x = 0.48; heli.add(post);
+  }
+  const postC = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.05, 0.06), gunmetal);
+  postC.position.set(0, 0.16, -2.2); postC.rotation.x = 0.55; heli.add(postC);
+  const brow = new THREE.Mesh(new THREE.BoxGeometry(1.14, 0.07, 0.07), gunmetal);
+  brow.position.set(0, 0.74, -1.72); brow.rotation.x = 0.3; heli.add(brow);
+  /* PILOT — real human scale, flight helmet + dark visor */
   const pilot = new THREE.Group();
-  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.34, 0.5, 4, 10), std(0x2e5d3a, 0.8));
-  torso.position.set(0, -0.15, 0); pilot.add(torso);
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.30, 16, 12), std(0xe8b08a, 0.6));
-  head.position.set(0, 0.48, 0); pilot.add(head);
-  const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.335, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.62),
-    new THREE.MeshStandardMaterial({color: 0xffd23a, roughness: 0.3, metalness: 0.2}));
-  helmet.position.copy(head.position); pilot.add(helmet);
-  const visor = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.16, 0.1), std(0x10151c, 0.15, 0.4));
-  visor.position.set(0, 0.5, -0.27); pilot.add(visor);
-  pilot.position.set(0, 0.25, -1.1); heli.add(pilot);
-  /* tail boom + fin + tail rotor */
-  const boom = new THREE.Mesh(new THREE.CylinderGeometry(0.30, 0.52, 5.8, 12), paint);
-  boom.rotation.x = Math.PI / 2; boom.position.set(0, 0.32, 4.1); boom.castShadow = true; heli.add(boom);
-  const fin = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.15, 0.9), paint);
-  fin.position.set(0, 0.72, 6.35); heli.add(fin);
+  const suit = new THREE.MeshStandardMaterial({color: 0x46503c, roughness: 0.85});
+  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.27, 0.42, 4, 12), suit);
+  torso.position.set(0, 0.02, 0); pilot.add(torso);
+  const shoulders = new THREE.Mesh(new THREE.SphereGeometry(0.28, 14, 10), suit);
+  shoulders.scale.set(1.25, 0.6, 0.85); shoulders.position.set(0, 0.33, 0); pilot.add(shoulders);
+  for (const ax of [-0.34, 0.34]) {
+    const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.075, 0.38, 4, 8), suit);
+    arm.position.set(ax, -0.08, -0.2); arm.rotation.x = -0.75; arm.rotation.z = ax > 0 ? 0.35 : -0.35;
+    pilot.add(arm);
+  }
+  const pHead = new THREE.Mesh(new THREE.SphereGeometry(0.20, 16, 12),
+    new THREE.MeshStandardMaterial({color: 0xd9a37e, roughness: 0.6}));
+  pHead.position.set(0, 0.64, -0.02); pilot.add(pHead);
+  const pHelmet = new THREE.Mesh(new THREE.SphereGeometry(0.228, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.66),
+    new THREE.MeshStandardMaterial({color: 0xd9d6cd, roughness: 0.32, metalness: 0.1, envMapIntensity: 0.9}));
+  pHelmet.position.copy(pHead.position); pilot.add(pHelmet);
+  const pVisor = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.11, 0.07),
+    new THREE.MeshStandardMaterial({color: 0x0d1116, roughness: 0.12, metalness: 0.4, envMapIntensity: 1.4}));
+  pVisor.position.set(0, 0.66, -0.19); pilot.add(pVisor);
+  pilot.position.set(0, -0.12, -1.3); heli.add(pilot);
+  /* tail boom: long, thin, tapered */
+  const boom = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.34, 5.6, 14), paintBoom);
+  boom.rotation.x = Math.PI / 2; boom.position.set(0, 0.30, 4.55); boom.castShadow = true; heli.add(boom);
+  const fin = new THREE.Mesh(new THREE.BoxGeometry(0.09, 1.3, 0.75), paint);
+  fin.position.set(0, 0.78, 7.15); heli.add(fin);
+  const stab = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.07, 0.45), paintDark);
+  stab.position.set(0, 0.42, 6.95); heli.add(stab);
+  const finLow = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.5, 0.5), paint);
+  finLow.position.set(0, -0.18, 7.2); heli.add(finLow);
   tailRotor = new THREE.Group();
+  const trHub = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.18, 8), gunmetal);
+  trHub.rotation.z = Math.PI / 2; tailRotor.add(trHub);
   for (let i = 0; i < 2; i++) {
-    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.5, 0.16), darkMetal);
-    blade.rotation.z = i * Math.PI / 2; tailRotor.add(blade);
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.04, 1.3, 0.13), gunmetal);
+    blade.rotation.x = i * Math.PI / 2; tailRotor.add(blade);
   }
-  tailRotor.position.set(0.16, 0.78, 6.35); heli.add(tailRotor);
-  /* main rotor */
+  tailRotor.position.set(0.15, 0.8, 7.15); heli.add(tailRotor);
+  /* main rotor: Ø10.8 — about 2.4x the cabin length, thin blades */
   mainRotor = new THREE.Group();
-  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.5, 8), darkMetal);
-  mainRotor.add(mast);
+  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 0.55, 10), gunmetal);
+  mast.position.y = -0.24; mainRotor.add(mast);
+  const hub = new THREE.Mesh(new THREE.SphereGeometry(0.15, 12, 8), gunmetal);
+  mainRotor.add(hub);
   for (let i = 0; i < 2; i++) {
-    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.05, 10.6), darkMetal);
-    blade.rotation.y = i * Math.PI / 2; blade.position.y = 0.28; mainRotor.add(blade);
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.04, 10.8), gunmetal);
+    blade.rotation.y = i * Math.PI / 2; blade.position.y = 0.03; mainRotor.add(blade);
   }
-  const blurDisc = new THREE.Mesh(new THREE.CircleGeometry(5.3, 32),
-    new THREE.MeshBasicMaterial({color: 0x222222, transparent: true, opacity: 0.13, side: THREE.DoubleSide, depthWrite: false}));
-  blurDisc.rotation.x = -Math.PI / 2; blurDisc.position.y = 0.28; mainRotor.add(blurDisc);
-  mainRotor.position.set(0, 1.55, 0.1); heli.add(mainRotor);
-  /* skids */
-  for (const sx of [-0.85, 0.85]) {
-    const skid = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 3.4, 8), darkMetal);
-    skid.rotation.x = Math.PI / 2; skid.position.set(sx, -1.62, 0); heli.add(skid);
-    for (const sz of [-0.8, 0.8]) {
-      const strut = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.8, 6), darkMetal);
-      strut.position.set(sx * 0.8, -1.25, sz); strut.rotation.z = sx > 0 ? 0.5 : -0.5; heli.add(strut);
+  const blurDisc = new THREE.Mesh(new THREE.CircleGeometry(5.4, 40),
+    new THREE.MeshBasicMaterial({color: 0x14161a, transparent: true, opacity: 0.05, side: THREE.DoubleSide, depthWrite: false}));
+  blurDisc.rotation.x = -Math.PI / 2; blurDisc.position.y = 0.03; mainRotor.add(blurDisc);
+  mainRotor.position.set(0, 1.48, 0.15); heli.add(mainRotor);
+  /* skids: proportional tubes + angled struts + upturned toes */
+  for (const sx of [-0.8, 0.8]) {
+    const skid = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 3.9, 8), gunmetal);
+    skid.rotation.x = Math.PI / 2; skid.position.set(sx, -1.48, -0.1); heli.add(skid);
+    const toe = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.055, 0.55, 8), gunmetal);
+    toe.rotation.x = Math.PI / 2 - 0.55; toe.position.set(sx, -1.4, -2.12); heli.add(toe);
+    for (const sz of [-0.85, 0.85]) {
+      const strut = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.85, 6), gunmetal);
+      strut.position.set(sx * 0.9, -1.12, sz); strut.rotation.z = sx > 0 ? 0.42 : -0.42; heli.add(strut);
     }
   }
-  /* searchlight: visible cone + real spotlight (no shadow) */
-  searchCone = new THREE.Mesh(new THREE.ConeGeometry(1.8, 8.5, 20, 1, true),
+  /* small real details: pitot, wire cutter, nav lights */
+  const pitot = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.7, 6), gunmetal);
+  pitot.rotation.x = Math.PI / 2; pitot.position.set(0.3, 0.05, -2.6); heli.add(pitot);
+  const cutter = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.3, 0.12), gunmetal);
+  cutter.position.set(0, 1.02, -0.9); cutter.rotation.x = -0.4; heli.add(cutter);
+  const navL = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 6), new THREE.MeshBasicMaterial({color: 0xff2a22}));
+  navL.position.set(-0.82, 0, 0.4); heli.add(navL);
+  const navR = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 6), new THREE.MeshBasicMaterial({color: 0x2aff5a}));
+  navR.position.set(0.82, 0, 0.4); heli.add(navR);
+  /* searchlight: housing + visible cone + real spotlight (no shadow) */
+  const slHouse = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.17, 0.26, 10), gunmetal);
+  slHouse.rotation.x = 0.9; slHouse.position.set(0.45, -0.74, -1.5); heli.add(slHouse);
+  searchCone = new THREE.Mesh(new THREE.ConeGeometry(1.5, 7.0, 20, 1, true),
     new THREE.MeshBasicMaterial({color: 0xffeebb, transparent: true, opacity: 0.16,
       blending: THREE.AdditiveBlending, side: THREE.DoubleSide, depthWrite: false, fog: false}));
-  searchCone.rotation.x = Math.PI / 2 + 0.5; searchCone.position.set(0, -1.2, -5.6);
+  searchCone.rotation.x = Math.PI / 2 + 0.5; searchCone.position.set(0.3, -1.3, -5.6);
   heli.add(searchCone);
   const spot = new THREE.SpotLight(0xffeebb, 60, 60, 0.42, 0.5, 1.2);
   spot.position.set(0, -0.8, -0.6); heli.add(spot); heli.add(spot.target);
   spot.target.position.set(0, -3.5, -12);
-  const tailLight = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 6),
+  const tailLight = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 6),
     new THREE.MeshBasicMaterial({color: 0xff2222}));
-  tailLight.position.set(0, 0.4, 6.7); tailLight.name = 'tailLight'; heli.add(tailLight);
+  tailLight.position.set(0, 0.35, 7.55); tailLight.name = 'tailLight'; heli.add(tailLight);
+  /* soft AO blob that grounds the heli on low passes (fades with height) */
+  const aoTex = canvasTex(128, 128, (g) => {
+    const gr = g.createRadialGradient(64, 64, 6, 64, 64, 62);
+    gr.addColorStop(0, 'rgba(10,10,8,0.55)'); gr.addColorStop(0.7, 'rgba(10,10,8,0.28)');
+    gr.addColorStop(1, 'rgba(10,10,8,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+  });
+  aoTex.wrapS = aoTex.wrapT = THREE.ClampToEdgeWrapping;
+  aoDisc = new THREE.Mesh(new THREE.CircleGeometry(3.6, 24),
+    new THREE.MeshBasicMaterial({map: aoTex, transparent: true, opacity: 0, depthWrite: false}));
+  aoDisc.rotation.x = -Math.PI / 2; aoDisc.renderOrder = 2;
+  scene.add(aoDisc);
 }
 
 /* ================================================================
-   100 DRONES — InstancedMesh bodies + props + red eyes.
-   Formation trails the heli path (sampled with per-drone delay),
-   so the swarm bends through every turn exactly like the hero.
+   100 DRONES — realistic military quadcopters: small central body,
+   thin X arms, motor pods, camera gimbal nub, red LED. Gunmetal /
+   carbon PBR with per-instance tint variation. Formation trails
+   the heli path (sampled with per-drone delay), so the swarm
+   bends through every turn exactly like the hero.
    ================================================================ */
 const DRONE_N = 100;
+const droneMat = new THREE.MeshStandardMaterial({color: 0x9aa0a6, roughness: 0.52, metalness: 0.45, envMapIntensity: 0.6});
 const droneBody = new THREE.InstancedMesh(
-  new THREE.BoxGeometry(0.8, 0.26, 0.8),
-  new THREE.MeshStandardMaterial({color: 0x23262b, roughness: 0.5, metalness: 0.6}), DRONE_N);
+  new THREE.BoxGeometry(0.46, 0.17, 0.52), droneMat, DRONE_N);
+const droneGimbal = new THREE.InstancedMesh(
+  new THREE.SphereGeometry(0.085, 10, 8),
+  new THREE.MeshStandardMaterial({color: 0x14171b, roughness: 0.25, metalness: 0.4, envMapIntensity: 1.2}), DRONE_N);
 const droneArm = new THREE.InstancedMesh(
-  new THREE.BoxGeometry(1.34, 0.08, 1.34),
-  new THREE.MeshStandardMaterial({color: 0x33373e, roughness: 0.5, metalness: 0.6}), DRONE_N);
+  new THREE.BoxGeometry(1.16, 0.045, 0.13),
+  new THREE.MeshStandardMaterial({color: 0x2e3237, roughness: 0.5, metalness: 0.6}), DRONE_N * 2);
+const droneMotor = new THREE.InstancedMesh(
+  new THREE.CylinderGeometry(0.075, 0.09, 0.09, 8),
+  new THREE.MeshStandardMaterial({color: 0x22252a, roughness: 0.42, metalness: 0.7}), DRONE_N * 4);
 const droneProp = new THREE.InstancedMesh(
-  new THREE.CylinderGeometry(0.40, 0.40, 0.03, 12),
+  new THREE.CylinderGeometry(0.30, 0.30, 0.02, 10),
   new THREE.MeshBasicMaterial({color: 0x111111, transparent: true, opacity: 0.4, depthWrite: false}), DRONE_N * 4);
-const droneEye = new THREE.InstancedMesh(
-  new THREE.SphereGeometry(0.105, 8, 6),
+const droneLed = new THREE.InstancedMesh(
+  new THREE.SphereGeometry(0.045, 8, 6),
   new THREE.MeshBasicMaterial({color: 0xff2020}), DRONE_N);
-droneBody.frustumCulled = droneArm.frustumCulled = droneProp.frustumCulled = droneEye.frustumCulled = false;
-droneBody.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-droneArm.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-droneProp.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-droneEye.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-scene.add(droneBody, droneArm, droneProp, droneEye);
+for (const im of [droneBody, droneGimbal, droneArm, droneMotor, droneProp, droneLed]) {
+  im.frustumCulled = false;
+  im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  scene.add(im);
+}
 const drones = [];
 {
   const r2 = rng(4242);
+  const tint = new THREE.Color();
   for (let i = 0; i < DRONE_N; i++) {
     drones.push({
       off: V3((r2() - 0.5) * 21, (r2() - 0.5) * 11, 6 + r2() * 24),
       delay: 0.18 + r2() * 0.55,
       bobPh: r2() * Math.PI * 2, bobAmp: 0.5 + r2() * 0.9,
+      yawJit: (r2() - 0.5) * 0.35,
       state: 'fly', crashT: -1, crashFrom: new THREE.Vector3(), crashTo: new THREE.Vector3(),
     });
+    const v = 0.7 + r2() * 0.32;   /* military grey variation, a few olive */
+    if (r2() > 0.82) tint.setRGB(v * 0.82, v * 0.88, v * 0.66);
+    else tint.setRGB(v * 0.92, v * 0.95, v);
+    droneBody.setColorAt(i, tint);
   }
+  if (droneBody.instanceColor) droneBody.instanceColor.needsUpdate = true;
 }
+
 /* crash schedule — counts must total exactly 100 by the end */
 const CRASH_POINTS = {
   city: [V3(33, 26, -545), V3(-34, 31, -585)],
@@ -413,7 +651,13 @@ let streaks, streakPos;
   const N = 260; streakPos = new Float32Array(N * 3);
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(streakPos, 3));
-  streaks = new THREE.Points(g, new THREE.PointsMaterial({color: 0xfff4d6, size: 1.6, sizeAttenuation: true, transparent: true, opacity: 0}));
+  const dotTex = canvasTex(64, 64, (g2) => {
+    const gr = g2.createRadialGradient(32, 32, 2, 32, 32, 30);
+    gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g2.fillStyle = gr; g2.fillRect(0, 0, 64, 64);
+  });
+  dotTex.wrapS = dotTex.wrapT = THREE.ClampToEdgeWrapping;
+  streaks = new THREE.Points(g, new THREE.PointsMaterial({color: 0xfff4d6, size: 1.6, sizeAttenuation: true, transparent: true, opacity: 0, map: dotTex, depthWrite: false}));
   streaks.frustumCulled = false; scene.add(streaks);
 }
 
@@ -499,6 +743,7 @@ function updateHeli(t) {
   heliPosAt(t + 0.06, _v2).sub(_v1);
   heli.position.copy(_v1);
   const yaw = Math.atan2(-_v2.x, -_v2.z);
+  heliYaw = yaw;
   const pitch = Math.atan2(_v2.y, Math.hypot(_v2.x, _v2.z) + 0.001);
   const i = lineAt(t);
   const bank = Math.sin(t * 1.7) * 0.16 + (LINE_BANK[i] || 0) * sstep((t - lineStart(i)) / Math.max(0.01, lineEnd(i) - lineStart(i)));
@@ -506,15 +751,26 @@ function updateHeli(t) {
   heli.rotation.set(pitch, yaw, bank);
   mainRotor.rotation.y = t * 46;
   tailRotor.rotation.x = t * 58;
-  searchCone.material.opacity = (i === 5 || i === 12 || i === 13) ? 0.11 + 0.03 * Math.sin(t * 9) : 0.04;
+  searchCone.material.opacity = (i === 5 || i === 12 || i === 13) ? 0.055 + 0.015 * Math.sin(t * 9) : 0.02;
   const tl = heli.getObjectByName('tailLight');
   if (tl) tl.material.color.setHex(Math.sin(t * 6) > 0 ? 0xff2222 : 0x661111);
   sun.position.copy(_v1).add(_v3.set(120, 180, 60));
   sun.target.position.copy(_v1);
+  if (aoDisc) {
+    aoDisc.position.set(_v1.x, 0.3, _v1.z);
+    const o = clamp01(1 - _v1.y / 30) * 0.42;
+    aoDisc.material.opacity = o;
+    aoDisc.visible = o > 0.02;
+    const sc = 1 + Math.max(0, _v1.y) * 0.03;
+    aoDisc.scale.set(sc, sc, sc);
+  }
 }
+let heliYaw = 0;
+const _q2 = new THREE.Quaternion(), _oq = new THREE.Quaternion(), _off = new THREE.Vector3();
+const UP_Y = new THREE.Vector3(0, 1, 0);
 function updateDrones(t) {
   const blink = Math.sin(t * 7) > 0.35;
-  droneEye.material.color.setHex(blink ? 0xff2020 : 0x5a0d0d);
+  droneLed.material.color.setHex(blink ? 0xff2020 : 0x5a0d0d);
   const propSpin = t * 90;
   for (let i = 0; i < DRONE_N; i++) {
     const d = drones[i], ev = d.crashEv;
@@ -533,25 +789,40 @@ function updateDrones(t) {
     if (!dead && !(ev && t >= ev.t0)) flyPos(d, t, _v1);
     if (dead) {
       _m.compose(_zero, _q.identity(), _zero);
-      droneBody.setMatrixAt(i, _m); droneArm.setMatrixAt(i, _m); droneEye.setMatrixAt(i, _m);
-      for (let k = 0; k < 4; k++) droneProp.setMatrixAt(i * 4 + k, _m);
+      droneBody.setMatrixAt(i, _m); droneGimbal.setMatrixAt(i, _m); droneLed.setMatrixAt(i, _m);
+      for (let k = 0; k < 2; k++) droneArm.setMatrixAt(i * 2 + k, _m);
+      for (let k = 0; k < 4; k++) { droneMotor.setMatrixAt(i * 4 + k, _m); droneProp.setMatrixAt(i * 4 + k, _m); }
       continue;
     }
-    _e.set(spin, spin * 0.7, spin * 0.4); _q.setFromEuler(_e);
+    if (spin > 0) _e.set(spin, spin * 0.7 + heliYaw + d.yawJit, spin * 0.4);
+    else _e.set(0.12 + Math.sin(t * 3.1 + d.bobPh) * 0.04, heliYaw + d.yawJit, Math.sin(t * 2.6 + d.bobPh) * 0.06);
+    _q.setFromEuler(_e);
     _m.compose(_v1, _q, _s.set(1, 1, 1));
-    droneBody.setMatrixAt(i, _m); droneArm.setMatrixAt(i, _m);
-    _v3.copy(_v1); _v3.z -= 0.43; _v3.y += 0.02;
-    _m.compose(_v3, _q, _s); droneEye.setMatrixAt(i, _m);
+    droneBody.setMatrixAt(i, _m);
+    /* parts ride the body quaternion; offsets are drone-local */
+    const part = (ox, oy, oz, extraYaw) => {
+      _off.set(ox, oy, oz).applyQuaternion(_q);
+      _v3.copy(_v1).add(_off);
+      _oq.copy(_q);
+      if (extraYaw) { _q2.setFromAxisAngle(UP_Y, extraYaw); _oq.multiply(_q2); }
+      _m.compose(_v3, _oq, _s.set(1, 1, 1));
+    };
+    part(0, -0.10, -0.24, 0); droneGimbal.setMatrixAt(i, _m);
+    part(0, 0.03, -0.29, 0); droneLed.setMatrixAt(i, _m);
+    part(0, 0.02, 0, Math.PI / 4); droneArm.setMatrixAt(i * 2, _m);
+    part(0, 0.02, 0, -Math.PI / 4); droneArm.setMatrixAt(i * 2 + 1, _m);
     for (let k = 0; k < 4; k++) {
-      _v3.set(_v1.x + (k % 2 ? 0.52 : -0.52), _v1.y + 0.18, _v1.z + (k < 2 ? 0.52 : -0.52));
-      _e.set(0, propSpin + k * 1.7, 0); _q.setFromEuler(_e);
-      _m.compose(_v3, _q, _s); droneProp.setMatrixAt(i * 4 + k, _m);
+      const mx = (k % 2 ? 0.41 : -0.41), mz = (k < 2 ? 0.41 : -0.41);
+      part(mx, 0.07, mz, 0); droneMotor.setMatrixAt(i * 4 + k, _m);
+      part(mx, 0.13, mz, propSpin + k * 1.7); droneProp.setMatrixAt(i * 4 + k, _m);
     }
   }
   droneBody.instanceMatrix.needsUpdate = true;
+  droneGimbal.instanceMatrix.needsUpdate = true;
   droneArm.instanceMatrix.needsUpdate = true;
+  droneMotor.instanceMatrix.needsUpdate = true;
   droneProp.instanceMatrix.needsUpdate = true;
-  droneEye.instanceMatrix.needsUpdate = true;
+  droneLed.instanceMatrix.needsUpdate = true;
 }
 function updateFX(t) {
   let fi = 0, si = 0;
@@ -596,6 +867,10 @@ function updateFilm(t) {
   updateHeli(t);
   updateDrones(t);
   updateFX(t);
+  /* water: fine normal detail scrolling (pure function of t) */
+  for (let i = 0; i < WATER_NORMS.length; i++) {
+    WATER_NORMS[i].n.offset.set(t * (0.006 + 0.004 * i), t * 0.013);
+  }
 }
 
 /* ---------------- frame entry ---------------- */
@@ -616,7 +891,6 @@ window.__renderFrame = (n) => {
   camera.lookAt(_ct);
   camera.fov = lerp(S.fov[0], S.fov[1], p);
   camera.updateProjectionMatrix();
-  skyDome.position.copy(_cp);
   updateFilm(t);
   updateStreaks(t);
   if (n - lastShadow >= 10) { renderer.shadowMap.needsUpdate = true; lastShadow = n; }
@@ -647,11 +921,12 @@ function saturationOfCurrentRender() {
   console.log('SCENE_OK drones=' + DRONE_N + ' heli=1 scenes=4 lines=' + beats.length);
   console.log('CRASH_PLAN city=2 bridge=5 water=3 cliff=90 total=' + crashEvents.length + ' activeAtEnd=' + activeEnd);
   console.log('FILM_OK total_frames=' + TOTAL_F + ' lines=' + beats.length + ' duration_s=' + BEATMAP.total.toFixed(2));
+  console.log('MAT_OK sky=kloppenheim_06_puresky(exr->jpg2048,pmrem+bkg) facade=concrete_wall_008(2k,window-composite) asphalt=ph_1k(local) rock=rock_face_01(2k) grass=aerial_grass_rock(2k) heli=canvas_panel_rivet_grime_1024+glass_env drones=gunmetal_pbr water=rocknor_scroll+env1.25');
   window.__renderFrame(0);
 }
 if (PAGE_MODE === 'proof') {
   const shot = qs.get('shot') || 'a';
-  const li = shot === 'b' ? 5 : 0;
+  const li = shot === 'b' ? 3 : 0;
   const f = Math.round((lineStart(li) + (lineEnd(li) - lineStart(li)) / 2) * FPS);
   window.__renderFrame(f);
   console.log('PROOF shot=' + shot + ' frame=' + f);
