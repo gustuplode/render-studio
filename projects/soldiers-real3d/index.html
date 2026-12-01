@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>1000 US Soldiers vs 1000 Indian Soldiers — REAL-3D proof frame</title>
+<style>html,body{margin:0;padding:0;background:#000;overflow:hidden}canvas{display:block}</style>
+<script type="importmap">
+{"imports":{"three":"./vendor/three.module.js"}}
+</script>
+</head>
+<body>
+<script type="module">
+window.addEventListener('error', e => console.error('PAGE ERROR: ' + e.message));
+import * as THREE from 'three';
+
+/* ================================================================
+   CODED REAL-3D (R3 masterkit) — LOCKED blocks copied verbatim from
+   the approved warships proof (renderer / procedural-sky PMREM /
+   three-point rig / saturation self-measure). Topic scene below.
+   Units are metres. US block faces +X, Indian block faces -X,
+   a dirt strip runs between them along Z. 1080x1920.
+   ================================================================ */
+const W = 1080, H = 1920;
+const shot = new URLSearchParams(location.search).get('shot') || 'a';
+
+const renderer = new THREE.WebGLRenderer({antialias: true, preserveDrawingBuffer: true});
+renderer.setSize(W, H);
+renderer.setPixelRatio(1);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.1;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.fog = new THREE.Fog(0xc4d6e6, 500, 3400);
+const camera = new THREE.PerspectiveCamera(58, W / H, 0.5, 7000);
+
+/* ---------------- procedural sky + PMREM environment ---------------- */
+const SUN_DIR = new THREE.Vector3(-0.55, 0.42, -0.72).normalize();
+const skyVert = `
+  varying vec3 vDir;
+  void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
+const skyFrag = `
+  varying vec3 vDir; uniform vec3 sunDir;
+  void main(){
+    float h = clamp(vDir.y, -0.08, 1.0);
+    vec3 zen = vec3(0.075, 0.30, 0.68);
+    vec3 mid = vec3(0.24, 0.50, 0.83);
+    vec3 hor = vec3(0.83, 0.89, 0.95);
+    vec3 col = mix(hor, mid, smoothstep(0.0, 0.22, h));
+    col = mix(col, zen, smoothstep(0.18, 0.75, h));
+    float s = max(dot(normalize(vDir), normalize(sunDir)), 0.0);
+    col += vec3(1.0, 0.82, 0.55) * pow(s, 350.0) * 3.0;   // sun disc
+    col += vec3(1.0, 0.75, 0.45) * pow(s, 18.0) * 0.28;   // warm glow
+    col += vec3(0.45, 0.55, 0.70) * pow(1.0 - abs(vDir.y), 6.0) * 0.12; // horizon sheen
+    gl_FragColor = vec4(col, 1.0);
+  }`;
+const skyMat = new THREE.ShaderMaterial({side: THREE.BackSide, depthWrite: false, fog: false,
+  uniforms: {sunDir: {value: SUN_DIR}}, vertexShader: skyVert, fragmentShader: skyFrag});
+const skyMesh = new THREE.Mesh(new THREE.SphereGeometry(3200, 40, 20), skyMat);
+scene.add(skyMesh);
+
+// PMREM the sky ALONE so PBR materials pick up sky light + sun highlight
+{
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const skyOnly = new THREE.Scene();
+  skyOnly.add(new THREE.Mesh(new THREE.SphereGeometry(50, 40, 20), skyMat));
+  const envRT = pmrem.fromScene(skyOnly, 0.04);
+  scene.environment = envRT.texture;
+  scene.environmentIntensity = 1.0;
+  pmrem.dispose();
+}
+
+/* ---------------- lights: sun + hemi + three-point (LOCKED rig) ---------------- */
+const sun = new THREE.DirectionalLight(0xffe2b0, 2.8);
+sun.position.copy(SUN_DIR).multiplyScalar(900);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+/* shadow camera fitted to THIS scene's scale (formation ~150 m wide):
+   +-190 instead of the warships +-300 (600 m fleet) — same 2048 map,
+   tighter texel density on the soldiers. All other rig values verbatim. */
+sun.shadow.camera.left = -190; sun.shadow.camera.right = 190;
+sun.shadow.camera.top = 190; sun.shadow.camera.bottom = -190;
+sun.shadow.camera.near = 200; sun.shadow.camera.far = 2000;
+sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.6; sun.shadow.radius = 4;
+scene.add(sun); scene.add(sun.target);
+scene.add(new THREE.HemisphereLight(0xbdd5ee, 0x2c4a63, 0.65));
+const fill = new THREE.DirectionalLight(0xdfe8ff, 0.55); fill.position.set(250, 300, 800); scene.add(fill);
+const rim = new THREE.DirectionalLight(0xffe0b8, 0.8); rim.position.set(-300, 400, -800); scene.add(rim);
+
+/* ---------------- canvas texture helpers ---------------- */
+function canvasTex(w, h, draw, opts = {}) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  draw(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c);
+  if (opts.repeat) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(opts.repeat[0], opts.repeat[1]); }
+  if (opts.srgb) t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  return t;
+}
+let seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+
+/* ---------------- ground: rich patchy grass/dirt PBR ---------------- */
+function groundTextures() {
+  const S = 512;
+  const col = document.createElement('canvas'); col.width = col.height = S;
+  const rgh = document.createElement('canvas'); rgh.width = rgh.height = S;
+  const g = col.getContext('2d'), r = rgh.getContext('2d');
+  g.fillStyle = '#527a32'; g.fillRect(0, 0, S, S);           // rich saturated green base
+  r.fillStyle = '#e8e8e8'; r.fillRect(0, 0, S, S);
+  const tones = ['#5d8a38', '#486e2c', '#679640', '#6d8a3a', '#7a7a3c', '#8a6f3e', '#5a7a30'];
+  for (let i = 0; i < 2600; i++) {
+    const x = rnd() * S, y = rnd() * S, rad = 4 + rnd() * 22;
+    g.fillStyle = tones[(rnd() * tones.length) | 0];
+    g.globalAlpha = 0.25 + rnd() * 0.4;
+    g.beginPath(); g.ellipse(x, y, rad, rad * (0.5 + rnd() * 0.7), rnd() * 3.2, 0, 6.3); g.fill();
+    r.fillStyle = rnd() > 0.5 ? '#c9c9c9' : '#f4f4f4'; r.globalAlpha = 0.3;
+    r.fillRect(x, y, rad, rad * 0.6);
+  }
+  g.globalAlpha = 1; r.globalAlpha = 1;
+  // dry dirt flecks
+  for (let i = 0; i < 500; i++) {
+    g.fillStyle = '#8a6c40'; g.globalAlpha = 0.2 + rnd() * 0.3;
+    g.fillRect(rnd() * S, rnd() * S, 2 + rnd() * 5, 2 + rnd() * 4);
+  }
+  g.globalAlpha = 1;
+  const map = new THREE.CanvasTexture(col);
+  map.wrapS = map.wrapT = THREE.RepeatWrapping; map.repeat.set(26, 26);
+  map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 8;
+  const roughnessMap = new THREE.CanvasTexture(rgh);
+  roughnessMap.wrapS = roughnessMap.wrapT = THREE.RepeatWrapping; roughnessMap.repeat.set(26, 26);
+  return {map, roughnessMap};
+}
+{
+  const {map, roughnessMap} = groundTextures();
+  const ground = new THREE.Mesh(
+    new THREE.PlaneGeometry(2400, 2400),
+    new THREE.MeshStandardMaterial({map, roughnessMap, roughness: 1.0, metalness: 0.0, envMapIntensity: 0.45}));
+  ground.rotation.x = -Math.PI / 2;
+  ground.receiveShadow = true;
+  scene.add(ground);
+}
+/* middle dirt strip between the armies (trampled earth, saturated brown) */
+{
+  const tex = canvasTex(256, 256, (g, w, h) => {
+    g.fillStyle = '#82653c'; g.fillRect(0, 0, w, h);
+    const tones = ['#75582f', '#8f7046', '#6d5130', '#9a7c4c', '#7d6238'];
+    for (let i = 0; i < 1500; i++) {
+      g.fillStyle = tones[(rnd() * tones.length) | 0]; g.globalAlpha = 0.3 + rnd() * 0.4;
+      g.beginPath(); g.ellipse(rnd() * w, rnd() * h, 3 + rnd() * 14, 2 + rnd() * 8, rnd() * 3.2, 0, 6.3); g.fill();
+    }
+    g.globalAlpha = 1;
+  }, {repeat: [3, 18], srgb: true});
+  const strip = new THREE.Mesh(
+    new THREE.PlaneGeometry(28, 210),
+    new THREE.MeshStandardMaterial({map: tex, roughness: 0.96, metalness: 0.0, envMapIntensity: 0.4}));
+  strip.rotation.x = -Math.PI / 2; strip.position.y = 0.02;
+  strip.receiveShadow = true;
+  scene.add(strip);
+}
+/* distant low hills (haze does the rest) */
+{
+  const hillMat = new THREE.MeshStandardMaterial({color: 0x5d7d4a, roughness: 1, metalness: 0, envMapIntensity: 0.35});
+  const hillGeo = new THREE.SphereGeometry(1, 20, 12);
+  [[-700, -620, 420, 60], [150, -760, 520, 80], [760, -480, 380, 52], [-820, 260, 460, 66], [820, 420, 500, 74], [0, 900, 620, 70]].forEach(([x, z, s, hh]) => {
+    const m = new THREE.Mesh(hillGeo, hillMat);
+    m.position.set(x, -hh * 0.35, z); m.scale.set(s, hh, s * 0.7);
+    scene.add(m);
+  });
+}
+/* scattered rocks + grass tufts (cheap instancing, outside the blocks) */
+{
+  const rock = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(0.32, 0),
+    new THREE.MeshStandardMaterial({color: 0x8a8578, roughness: 0.95, metalness: 0.05, envMapIntensity: 0.4}), 90);
+  const tuft = new THREE.InstancedMesh(new THREE.ConeGeometry(0.16, 0.5, 5),
+    new THREE.MeshStandardMaterial({color: 0x5d8f36, roughness: 1, metalness: 0, envMapIntensity: 0.4}), 700);
+  const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), V = new THREE.Vector3(), SC = new THREE.Vector3();
+  const scatter = (mesh, i, y) => {
+    let x, z; do { x = (rnd() - 0.5) * 420; z = (rnd() - 0.5) * 420; }
+    while (Math.abs(x) > 12 && Math.abs(x) < 78 && Math.abs(z) < 58); // keep out of both blocks
+    E.set((rnd() - 0.5) * 0.4, rnd() * 6.3, (rnd() - 0.5) * 0.4); Q.setFromEuler(E);
+    const s = 0.6 + rnd() * 1.1; SC.set(s, s * (0.7 + rnd() * 0.5), s);
+    V.set(x, y, z); M.compose(V, Q, SC); mesh.setMatrixAt(i, M);
+  };
+  for (let i = 0; i < 90; i++) scatter(rock, i, 0.1);
+  for (let i = 0; i < 700; i++) scatter(tuft, i, 0.22);
+  rock.instanceMatrix.needsUpdate = true; tuft.instanceMatrix.needsUpdate = true;
+  scene.add(rock); scene.add(tuft);
+}
+
+/* ---------------- camo textures (distinct per army) ---------------- */
+function camoTex(base, patches, pixel) {
+  return canvasTex(256, 256, (g, w, h) => {
+    g.fillStyle = base; g.fillRect(0, 0, w, h);
+    patches.forEach(p => {
+      g.fillStyle = p;
+      for (let i = 0; i < 90; i++) {
+        const x = rnd() * w, y = rnd() * h;
+        if (pixel) { const s = 6 + rnd() * 10; g.fillRect(x, y, s, s * 0.7); g.fillRect(x + s * 0.5, y - s * 0.4, s * 0.6, s * 0.5); }
+        else { g.beginPath(); g.ellipse(x, y, 8 + rnd() * 22, 5 + rnd() * 12, rnd() * 3.2, 0, 6.3); g.fill(); }
+      }
+    });
+  }, {repeat: [1, 1], srgb: true});
+}
+const US_CAMO  = camoTex('#6d7050', ['#585c3c', '#7f7c60', '#4c4f36', '#8a8668'], false); // olive-drab / tan woodland
+const IN_CAMO  = camoTex('#5f6a42', ['#77683f', '#475430', '#86744a', '#3d4c2a'], true);  // browner/greener pixel camo
+
+/* ---------------- flags (canvas-drawn, waving planes) ---------------- */
+function usFlagTex() {
+  return canvasTex(512, 288, (g, w, h) => {
+    for (let i = 0; i < 13; i++) { g.fillStyle = i % 2 ? '#f2f2f2' : '#b22234'; g.fillRect(0, (h / 13) * i, w, h / 13 + 1); }
+    g.fillStyle = '#3c3b6e'; g.fillRect(0, 0, w * 0.42, (h / 13) * 7);
+    g.fillStyle = '#ffffff';
+    for (let r = 0; r < 5; r++) for (let c = 0; c < 6; c++) {
+      const x = 18 + c * 34, y = 16 + r * 30;
+      g.beginPath(); g.arc(x, y, 6.5, 0, 6.3); g.fill();
+    }
+    for (let r = 0; r < 4; r++) for (let c = 0; c < 5; c++) {
+      const x = 35 + c * 34, y = 31 + r * 30;
+      g.beginPath(); g.arc(x, y, 6.5, 0, 6.3); g.fill();
+    }
+  }, {srgb: true});
+}
+function inFlagTex() {
+  return canvasTex(512, 288, (g, w, h) => {
+    g.fillStyle = '#e07f24'; g.fillRect(0, 0, w, h / 3);            // deep saffron
+    g.fillStyle = '#f5f2ea'; g.fillRect(0, h / 3, w, h / 3);
+    g.fillStyle = '#128807'; g.fillRect(0, (2 * h) / 3, w, h / 3 + 1);
+    g.strokeStyle = '#000080'; g.lineWidth = 7;
+    g.beginPath(); g.arc(w / 2, h / 2, 34, 0, 6.3); g.stroke();     // Ashoka Chakra
+    g.lineWidth = 3;
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      g.beginPath(); g.moveTo(w / 2, h / 2);
+      g.lineTo(w / 2 + Math.cos(a) * 32, h / 2 + Math.sin(a) * 32); g.stroke();
+    }
+    g.fillStyle = '#000080'; g.beginPath(); g.arc(w / 2, h / 2, 6, 0, 6.3); g.fill();
+  }, {srgb: true});
+}
+const poleMat = new THREE.MeshStandardMaterial({color: 0x3a3f45, metalness: 0.8, roughness: 0.4, envMapIntensity: 0.9});
+function addFlag(tex, x, z, phase) {
+  const grp = new THREE.Group();
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.12, 11, 8), poleMat);
+  pole.position.y = 5.5; pole.castShadow = true; grp.add(pole);
+  const geo = new THREE.PlaneGeometry(5.0, 2.9, 14, 8);
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const px = pos.getX(i);
+    pos.setZ(i, Math.sin(px * 1.6 + phase) * 0.28 * ((px + 2.5) / 5.0));
+  }
+  geo.computeVertexNormals();
+  const flag = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({map: tex, side: THREE.DoubleSide, roughness: 0.9, metalness: 0, envMapIntensity: 0.4}));
+  flag.rotation.y = Math.PI / 2;                 // cloth runs along Z, face reads from the south cameras
+  flag.position.set(0, 9.2, 2.55);
+  flag.castShadow = true;
+  grp.add(flag);
+  grp.position.set(x, 0, z);
+  scene.add(grp);
+}
+const US_FLAG_TEX = usFlagTex(), IN_FLAG_TEX = inFlagTex();
+[-32, 4, 38].forEach((z, i) => addFlag(US_FLAG_TEX, -20.5, z, i * 1.7));   // behind US front rank (front at x=-15)
+[-32, 4, 38].forEach((z, i) => addFlag(IN_FLAG_TEX,  20.5, z, i * 2.3));   // behind Indian front rank (front at x=+15)
+
+/* ---------------- soldier build (parts, instanced) ----------------
+   Local space: soldier faces +Z, feet at y=0, height ~1.8 m.
+   Pose: rifle held diagonally across the chest, both arms bent to it. */
+function buildArmy({camo, vestCol, skinCol, count}) {
+  const grp = new THREE.Group();
+  const camoMat  = new THREE.MeshStandardMaterial({map: camo, roughness: 0.92, metalness: 0.02, envMapIntensity: 0.45});
+  const vestMat  = new THREE.MeshStandardMaterial({color: vestCol, roughness: 0.9, metalness: 0.02, envMapIntensity: 0.4});
+  const skinMat  = new THREE.MeshStandardMaterial({color: skinCol, roughness: 0.65, metalness: 0.0, envMapIntensity: 0.5});
+  const darkMat  = new THREE.MeshStandardMaterial({color: 0x24282c, roughness: 0.55, metalness: 0.55, envMapIntensity: 0.7});
+  const bootMat  = new THREE.MeshStandardMaterial({color: 0x2e2419, roughness: 0.95, metalness: 0.0, envMapIntensity: 0.3});
+  const parts = [
+    // name, geometry, material, local pos, local euler, castShadow
+    ['legL',  new THREE.BoxGeometry(0.17, 0.78, 0.19), camoMat, [-0.11, 0.45, 0], [0, 0, 0], false],
+    ['legR',  new THREE.BoxGeometry(0.17, 0.78, 0.19), camoMat, [0.11, 0.45, 0], [0, 0, 0], false],
+    ['bootL', new THREE.BoxGeometry(0.18, 0.13, 0.30), bootMat, [-0.11, 0.065, 0.05], [0, 0, 0], false],
+    ['bootR', new THREE.BoxGeometry(0.18, 0.13, 0.30), bootMat, [0.11, 0.065, 0.05], [0, 0, 0], false],
+    ['torso', new THREE.BoxGeometry(0.52, 0.62, 0.30), camoMat, [0, 1.13, 0], [0, 0, 0], true],
+    ['vest',  new THREE.BoxGeometry(0.55, 0.44, 0.37), vestMat, [0, 1.16, 0.01], [0, 0, 0], true],
+    ['pouch', new THREE.BoxGeometry(0.34, 0.16, 0.10), vestMat, [0, 0.90, 0.20], [0, 0, 0], false],
+    ['pack',  new THREE.BoxGeometry(0.42, 0.48, 0.20), vestMat, [0, 1.18, -0.26], [0, 0, 0], false],
+    ['head',  new THREE.SphereGeometry(0.135, 12, 10), skinMat, [0, 1.58, 0], [0, 0, 0], true],
+    ['helmet', new THREE.SphereGeometry(0.165, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), camoMat, [0, 1.615, 0], [0, 0, 0], true],
+    ['brim',  new THREE.CylinderGeometry(0.185, 0.19, 0.03, 12), camoMat, [0, 1.60, 0], [0, 0, 0], false],
+    ['armL',  new THREE.BoxGeometry(0.13, 0.52, 0.13), camoMat, [-0.30, 1.13, 0.13], [0.9, 0, 0.55], false],
+    ['armR',  new THREE.BoxGeometry(0.13, 0.52, 0.13), camoMat, [0.30, 1.20, 0.10], [1.15, 0, -0.75], false],
+    ['rifleBody', new THREE.BoxGeometry(0.07, 0.10, 0.88), darkMat, [0.02, 1.22, 0.30], [0.12, 0, 0.62], false],
+    ['rifleBarrel', new THREE.CylinderGeometry(0.022, 0.022, 0.42, 6), darkMat, [0.155, 1.335, 0.30], [Math.PI / 2 + 0.12, 0, 0.62], false],
+    ['rifleMag', new THREE.BoxGeometry(0.06, 0.17, 0.09), darkMat, [-0.045, 1.115, 0.315], [0.12, 0, 0.62], false],
+  ];
+  const meshes = parts.map(([name, geo, mat, lp, le, shadow]) => {
+    const m = new THREE.InstancedMesh(geo, mat, count);
+    m.castShadow = !!shadow; m.receiveShadow = false;
+    m.userData.local = {lp, le};
+    grp.add(m);
+    return m;
+  });
+  return {grp, meshes};
+}
+
+/* formation: exactly 25 (depth) x 40 (along Z) = 1000 per side */
+const COLS = 40, ROWS = 25, PER_SIDE = COLS * ROWS;
+function placeArmy(army, sideSign, faceYaw) {
+  // sideSign -1 = US (west, x<0), +1 = India (east, x>0); front rank |x|=15
+  const M = new THREE.Matrix4(), Ms = new THREE.Matrix4();
+  const Q = new THREE.Quaternion(), Qp = new THREE.Quaternion();
+  const E = new THREE.Euler(), V = new THREE.Vector3(), ONE = new THREE.Vector3(1, 1, 1);
+  const colJit = new THREE.Color();
+  let idx = 0;
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      const x = sideSign * (15 + r * 2.0) + (rnd() - 0.5) * 0.24;
+      const z = -42.9 + c * 2.2 + (rnd() - 0.5) * 0.24;
+      const yaw = faceYaw + (rnd() - 0.5) * 0.07;
+      const s = 0.97 + rnd() * 0.06;
+      E.set(0, yaw, 0); Q.setFromEuler(E);
+      V.set(x, 0, z);
+      const sVec = new THREE.Vector3(s, s, s);
+      M.compose(V, Q, sVec);
+      const shade = 0.92 + rnd() * 0.13;
+      colJit.setScalar(shade);
+      for (const mesh of army.meshes) {
+        const {lp, le} = mesh.userData.local;
+        E.set(le[0], le[1], le[2]); Qp.setFromEuler(E);
+        V.set(lp[0], lp[1], lp[2]);
+        Ms.compose(V, Qp, ONE);
+        Ms.premultiply(M);
+        mesh.setMatrixAt(idx, Ms);
+        mesh.setColorAt(idx, colJit);
+      }
+      idx++;
+    }
+  }
+  for (const mesh of army.meshes) {
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    scene.add(mesh);
+  }
+  return idx;
+}
+const usArmy = buildArmy({camo: US_CAMO, vestCol: 0x8a7a56, skinCol: 0xa87a56, count: PER_SIDE});
+const inArmy = buildArmy({camo: IN_CAMO, vestCol: 0x4c5a36, skinCol: 0x8a5a38, count: PER_SIDE});
+const usCount = placeArmy(usArmy, -1, Math.PI / 2);    // faces +X
+const inCount = placeArmy(inArmy, +1, -Math.PI / 2);   // faces -X
+
+/* soft blob contact shadow under every soldier (grounding, on top of real sun shadows) */
+{
+  const blobTex = canvasTex(128, 128, (g, w, h) => {
+    const gr = g.createRadialGradient(64, 64, 6, 64, 64, 62);
+    gr.addColorStop(0, 'rgba(0,0,0,0.42)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, w, h);
+  });
+  const blobs = new THREE.InstancedMesh(
+    new THREE.PlaneGeometry(1.15, 1.15),
+    new THREE.MeshBasicMaterial({map: blobTex, transparent: true, depthWrite: false}),
+    PER_SIDE * 2);
+  const M = new THREE.Matrix4(), Q = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0));
+  const V = new THREE.Vector3(), ONE = new THREE.Vector3(1, 1, 1);
+  // re-walk the same seeded layout: positions must match placeArmy — instead
+  // read them back from a torso instance matrix (part index 4 = torso).
+  const tmp = new THREE.Matrix4(), p = new THREE.Vector3(), q = new THREE.Quaternion(), sc = new THREE.Vector3();
+  let bi = 0;
+  for (const army of [usArmy, inArmy]) {
+    const torso = army.meshes[4];
+    for (let i = 0; i < PER_SIDE; i++) {
+      torso.getMatrixAt(i, tmp); tmp.decompose(p, q, sc);
+      V.set(p.x, 0.03, p.z); M.compose(V, Q, ONE);
+      blobs.setMatrixAt(bi++, M);
+    }
+  }
+  blobs.instanceMatrix.needsUpdate = true;
+  blobs.renderOrder = 1;
+  scene.add(blobs);
+}
+
+/* ---------------- cameras ---------------- */
+if (shot === 'b') { // WIDE / COUNT: high crane — both full 1000-blocks + the divide in one frame
+  camera.position.set(0, 185, 168);
+  camera.lookAt(0, 0, -12);
+} else {           // shot a (HERO): low in the middle strip's south end, three-quarter
+                   // diagonal NW: Indian south-end rank LARGE in the foreground,
+                   // US block + both flag sets stretching back across the strip.
+  camera.position.set(38, 2.6, 58);
+  camera.lookAt(-20, 1.8, -25);
+}
+
+/* ---------------- render + self-check (saturation gate, logged for the workflow) ---------------- */
+renderer.render(scene, camera);
+{
+  const c2 = document.createElement('canvas'); c2.width = 135; c2.height = 240;
+  const g2 = c2.getContext('2d'); g2.drawImage(renderer.domElement, 0, 0, 135, 240);
+  const d = g2.getImageData(0, 0, 135, 240).data;
+  let sat = 0, n = 0;
+  for (let i = 0; i < d.length; i += 16) {
+    const r = d[i] / 255, gg = d[i + 1] / 255, b = d[i + 2] / 255;
+    const mx = Math.max(r, gg, b), mn = Math.min(r, gg, b);
+    sat += mx === 0 ? 0 : (mx - mn) / mx; n++;
+  }
+  console.log('SATURATION_MEAN ' + (sat / n).toFixed(3) + ' (gate >= 0.45)');
+  console.log('SCENE_OK us=' + usCount + ' in=' + inCount + ' shot=' + shot);
+}
+window.__READY = true;
+</script>
+</body>
+</html>
