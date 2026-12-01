@@ -1,0 +1,53 @@
+name: Soldiers Real-3D Proof (two stills)
+
+# Follows the repo's single-frame-proof pattern (warships proof): a small
+# self-contained project under projects/, frames only, result as artifact.
+# Lives at .github/workflows/soldiers-proof.yml; a push to main touching
+# the project (or this file) runs it; also workflow_dispatch.
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/soldiers-proof.yml'
+      - 'projects/soldiers-real3d/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  render-soldiers-stills:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install headless Chromium shell (same binary family as the local real-3D line)
+        run: |
+          npx -y @puppeteer/browsers install chrome-headless-shell@stable --path "$HOME/browsers"
+          find "$HOME/browsers" -name 'chrome-headless-shell' -type f
+
+      - name: Render two proof stills (1080x1920)
+        working-directory: projects/soldiers-real3d
+        run: |
+          export CHROME_PATH="$(find "$HOME/browsers" -name 'chrome-headless-shell' -type f | head -1)"
+          echo "CHROME_PATH=$CHROME_PATH"
+          python3 -m http.server 8077 --bind 127.0.0.1 &
+          sleep 2
+          mkdir -p out
+          node shoot.mjs out/soldiers_a.png "http://127.0.0.1:8077/index.html?shot=a"
+          node shoot.mjs out/soldiers_b.png "http://127.0.0.1:8077/index.html?shot=b"
+          ls -lh out/
+          test -s out/soldiers_a.png
+          test -s out/soldiers_b.png
+
+      - name: Upload proof stills
+        uses: actions/upload-artifact@v4
+        with:
+          name: soldiers-frames
+          path: projects/soldiers-real3d/out/*.png
+          retention-days: 7
