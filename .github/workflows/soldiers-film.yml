@@ -1,0 +1,72 @@
+name: Soldiers Film (frames)
+
+# Film-stage renderer for projects/soldiers-real3d/video.html.
+# workflow_dispatch only. Two modes:
+#   smoke — a handful of sample frames (hook / mid / beats / last)
+#   chunk — one of 8 near-equal frame ranges for a full video;
+#           run all 8 chunks, then mux the frames locally.
+# Artifact: frames-v<video>-smoke or frames-v<video>-c<chunk>.
+on:
+  workflow_dispatch:
+    inputs:
+      video:
+        description: 'Which video (1 = Aamna-Saamna, 2 = Jab 1000 American Bharat Aaye)'
+        type: choice
+        options: ['1', '2']
+        default: '1'
+      mode:
+        description: 'smoke = sample frames, chunk = full range'
+        type: choice
+        options: ['smoke', 'chunk']
+        default: 'smoke'
+      chunk:
+        description: 'Chunk index 0-7 (chunk mode only)'
+        type: choice
+        options: ['0', '1', '2', '3', '4', '5', '6', '7']
+        default: '0'
+
+permissions:
+  contents: read
+
+jobs:
+  render-soldiers-film:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install headless Chromium shell (same binary family as the proof workflow)
+        run: |
+          npx -y @puppeteer/browsers install chrome-headless-shell@stable --path "$HOME/browsers"
+          find "$HOME/browsers" -name 'chrome-headless-shell' -type f
+
+      - name: Render film frames (1080x1920)
+        working-directory: projects/soldiers-real3d
+        run: |
+          export CHROME_PATH="$(find "$HOME/browsers" -name 'chrome-headless-shell' -type f | head -1)"
+          echo "CHROME_PATH=$CHROME_PATH"
+          python3 -m http.server 8077 --bind 127.0.0.1 &
+          sleep 2
+          mkdir -p out
+          if [ "${{ inputs.mode }}" = "smoke" ]; then
+            FRAMES="0,90,300,700,1200,last" node film.mjs out "http://127.0.0.1:8077/video.html?v=${{ inputs.video }}"
+          else
+            TOTAL=1707; [ "${{ inputs.video }}" = "2" ] && TOTAL=1768
+            PER=$(( (TOTAL + 7) / 8 ))
+            F0=$(( ${{ inputs.chunk }} * PER ))
+            F1=$(( F0 + PER - 1 )); [ $F1 -ge $TOTAL ] && F1=$(( TOTAL - 1 ))
+            echo "chunk ${{ inputs.chunk }}: frames $F0..$F1 of $TOTAL"
+            F0=$F0 F1=$F1 node film.mjs out "http://127.0.0.1:8077/video.html?v=${{ inputs.video }}"
+          fi
+          ls -lh out/ | head -20
+
+      - name: Upload film frames
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.mode == 'smoke' && format('frames-v{0}-smoke', inputs.video) || format('frames-v{0}-c{1}', inputs.video, inputs.chunk) }}
+          path: projects/soldiers-real3d/out/*.png
+          retention-days: 7
