@@ -352,13 +352,21 @@ const std = (color, rough = 0.85, metal = 0.0, extra = {}) =>
     skySpots.push({x: x + (sr() - 0.5) * 8, z: -992 - sr() * 48, w: 24 + sr() * 16, h: 55 + sr() * 68});
   }
   const skyGeo = new THREE.BoxGeometry(1, 1, 1); skyGeo.translate(0, 0.5, 0);
-  const skyline = new THREE.InstancedMesh(skyGeo, std(0xb08a64, 1.0), skySpots.length);
+  /* fog:false + pre-hazed blue-grey: the warm scene fog (0xe08e46,
+     far 1480) turns ANY mesh beyond ~1.5km into a flat orange
+     silhouette — from the coast/finale the skyline sits 1.4-2.2km
+     away and read as glowing orange placeholder blocks. Carrying
+     its own hazy blue-grey tone (fog disabled) keeps it reading as
+     low-contrast distant buildings in every shot. */
+  const skyline = new THREE.InstancedMesh(skyGeo,
+    new THREE.MeshStandardMaterial({color: 0x7e8894, roughness: 1.0, metalness: 0.0, envMapIntensity: 0.35, fog: false}),
+    skySpots.length);
   const skyTint = new THREE.Color();
   skySpots.forEach((p, ti) => {
     m.compose(V3(p.x, 0, p.z), q.identity(), V3(p.w, p.h, p.w));
     skyline.setMatrixAt(ti, m);
-    const v = 0.85 + sr() * 0.2;
-    skyTint.setRGB(v, v * 0.97, v * 0.93);
+    const v = 0.82 + sr() * 0.25;
+    skyTint.setRGB(v * 0.92, v * 0.97, v * 1.05);
     skyline.setColorAt(ti, skyTint);
   });
   skyline.instanceMatrix.needsUpdate = true; skyline.frustumCulled = false;
@@ -532,7 +540,7 @@ function makeRockGeo(seed, radius, detail) {
     v.fromBufferAttribute(pos, i);
     const n1 = fbm3(v.x * fq + seed * 3.1, v.y * fq + seed, v.z * fq - seed * 1.7, seed, 4);
     const n2 = fbm3(v.x * fq * 3.9 - seed, v.y * fq * 3.9 + seed * 2.3, v.z * fq * 3.9, seed + 77, 3);
-    const strata = Math.sin((v.y + n1 * 0.7) * 5.2 + seed) * 0.028;
+    const strata = Math.sin((v.y + n1 * 0.7) * (4.4 + (seed % 7) * 0.45) + seed * 1.7) * 0.028;
     const d = (1 + (n1 - 0.5) * 2 * amp + (n2 - 0.5) * 0.85 * amp + strata) * radius;
     pos.setXYZ(i, v.x * d, v.y * d, v.z * d);
   }
@@ -562,10 +570,36 @@ const CLIFF_FACE_Z = -2560;
   const sea = new THREE.Mesh(new THREE.PlaneGeometry(760, 1500), makeWater(760, 1500));
   sea.rotation.x = -Math.PI / 2; sea.position.set(-215, 0, -1970);
   sea.receiveShadow = true; scene.add(sea);
-  /* coastal plateau the cliffs stand on (aerial_grass_rock photo) */
+  /* coastal plateau the cliffs stand on (aerial_grass_rock photo).
+     The diffuse goes through a blotch-variation canvas first (the
+     cliff-wall trick): the raw photo tiled 24x84 read as a woven
+     checker grid at the grazing angles of the victory orbit. The
+     photo normal/roughness stay at full repeat for fine detail. */
+  const platCanvas = (() => {
+    const S = 1024;
+    const c = document.createElement('canvas'); c.width = S; c.height = S;
+    const g = c.getContext('2d');
+    g.drawImage(PHOTO.grass_diff.image, 0, 0, S / 2, S / 2);
+    g.drawImage(PHOTO.grass_diff.image, S / 2, 0, S / 2, S / 2);
+    g.drawImage(PHOTO.grass_diff.image, 0, S / 2, S / 2, S / 2);
+    g.drawImage(PHOTO.grass_diff.image, S / 2, S / 2, S / 2, S / 2);
+    const cr = rng(777);
+    for (let i = 0; i < 60; i++) {
+      const x = cr() * S, y = cr() * S, rad = 50 + cr() * 190;
+      const dark = cr() > 0.45;
+      const gr = g.createRadialGradient(x, y, 2, x, y, rad);
+      gr.addColorStop(0, dark ? 'rgba(40,32,18,0.28)' : 'rgba(226,208,168,0.20)');
+      gr.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = gr; g.fillRect(x - rad, y - rad, rad * 2, rad * 2);
+    }
+    return c;
+  })();
+  const platMap = new THREE.CanvasTexture(platCanvas);
+  platMap.wrapS = platMap.wrapT = THREE.RepeatWrapping; platMap.repeat.set(10, 34);
+  platMap.colorSpace = THREE.SRGBColorSpace; platMap.anisotropy = 8;
   const plat = photoSet(PHOTO.grass_diff, PHOTO.grass_nor, PHOTO.grass_rough, 24, 84);
   const plateau = new THREE.Mesh(new THREE.PlaneGeometry(460, 1500),
-    new THREE.MeshStandardMaterial({...plat, color: 0xbfae94, normalScale: new THREE.Vector2(0.7, 0.7), roughness: 1.0}));
+    new THREE.MeshStandardMaterial({map: platMap, normalMap: plat.normalMap, roughnessMap: plat.roughnessMap, color: 0xbfae94, normalScale: new THREE.Vector2(0.7, 0.7), roughness: 1.0}));
   plateau.rotation.x = -Math.PI / 2; plateau.position.set(230, 0.4, -1970);
   plateau.receiveShadow = true; scene.add(plateau);
   const sandSet = photoSet(PHOTO.grass_diff, PHOTO.grass_nor, PHOTO.grass_rough, 6, 120);
@@ -576,16 +610,17 @@ const CLIFF_FACE_Z = -2560;
   const rockMassSet = photoSet(PHOTO.rock_diff, PHOTO.rock_nor, null, 1, 1);
   const rockMassMat = new THREE.MeshStandardMaterial({...rockMassSet, color: 0xcabda9,
     normalScale: new THREE.Vector2(0.85, 0.85), roughness: 1.0, envMapIntensity: 0.35, vertexColors: true});
-  const rockGeos = [makeRockGeo(11, 26, 3), makeRockGeo(47, 30, 3), makeRockGeo(83, 22, 3)];
+  const rockGeos = [makeRockGeo(11, 26, 3), makeRockGeo(47, 30, 3), makeRockGeo(83, 22, 3),
+    makeRockGeo(29, 28, 3), makeRockGeo(61, 24, 3)];
   /* coastal cliff line: large sculpted masses along the +X shore,
      sunk into the plateau edge — an irregular cliff face toward the
      sea instead of a row of faceted shards */
   const cliffMasses = [[64, -1405, 1.0], [88, -1520, 1.15], [70, -1635, 0.9], [96, -1755, 1.05],
     [76, -1865, 1.2], [92, -1980, 0.95], [66, -2075, 1.1]];
   cliffMasses.forEach(([x, z, s], i) => {
-    const mesh = new THREE.Mesh(rockGeos[i % 3], rockMassMat);
+    const mesh = new THREE.Mesh(rockGeos[i % 5], rockMassMat);
     mesh.position.set(x, -6, z);
-    mesh.scale.set(s, s * 1.25, s);
+    mesh.scale.set(s, s * (1.16 + (i % 4) * 0.09), s);
     mesh.rotation.y = i * 1.93;
     mesh.castShadow = true; mesh.receiveShadow = true; scene.add(mesh);
   });
@@ -691,7 +726,7 @@ const CLIFF_FACE_Z = -2560;
   const buttressPos = [[-238, 30, 1.1], [-178, 24, 0.9], [-118, 34, 1.2], [-52, 26, 1.0],
     [8, 36, 1.15], [70, 25, 0.9], [128, 33, 1.05], [188, 27, 1.2], [242, 31, 0.95]];
   buttressPos.forEach(([x, r, s], i) => {
-    const mesh = new THREE.Mesh(rockGeos[i % 3], rockMassMat);
+    const mesh = new THREE.Mesh(rockGeos[i % 5], rockMassMat);
     mesh.position.set(x, r * 0.18, CLIFF_FACE_Z + 10);
     mesh.scale.set(s, s * (1.5 + (i % 3) * 0.22), s);
     mesh.rotation.y = i * 2.39;
@@ -1057,9 +1092,9 @@ const W = [
   V3(8, 22, -470), V3(-2, 16, -960), V3(0, 15, -1240),
   V3(-6, 12, -1440), V3(-14, 10, -1650), V3(-16, 7, -1870),
   V3(-10, 24, -2070), V3(-4, 9, -2290), V3(8, 15, -2450),
-  V3(12, 19, -2490), V3(2, 32, -2520),
+  V3(12, 19, -2490), V3(-72, 33, -2340),
 ];
-const LINE_BANK = [0, 0.1, -0.2, 0.25, -0.15, 0, 0.1, 0.15, -0.1, -0.35, -0.15, -0.75, 0.2, 0];
+const LINE_BANK = [0, 0.1, -0.2, 0.25, -0.15, 0, 0.1, 0.15, -0.1, -0.35, -0.15, -0.75, 0.2, -0.6];
 function heliPosRaw(t, out) {
   const i = lineAt(t), p = sstep((t - lineStart(i)) / Math.max(0.01, lineEnd(i) - lineStart(i)));
   return out.copy(W[i]).lerp(W[i + 1], p);
@@ -1086,7 +1121,7 @@ const SHOTS = [
   {a: V3(7, 11, 19), b: V3(4, 6, 12), la: V3(0, -2, -8), lb: V3(0, -2, -10), fov: [62, 71]},   // 11 THE DIVE
   {a: V3(17, 4, 11), b: V3(-15, 5, 13), la: V3(0, 1, -4), lb: V3(0, 1, -6), fov: [62, 66]},    // 12 orbit swing, overshoot
   {a: V3(9, 4, 15), b: V3(12, 5, 17), la: V3(0, 2, -9), lb: V3(0, 3, -11), fov: [58, 58]},    // 13 shoulder -> cliff crashes
-  {a: V3(13, 2, -11), b: V3(-13, 3, -9), la: V3(0, 1, 0), lb: V3(0, 1, 0), fov: [58, 58]},     // 14 victory orbit
+  {a: V3(18, 4, -13), b: V3(-15, 6, -12), la: V3(0, 1, 0), lb: V3(0, 1, 0), fov: [58, 58]},     // 14 victory orbit: heli banks away from the cliff out over the sea, camera arcs across its front
 ];
 /* crash events from the script's count math: 2 + 5 + 3 + 90 = 100 */
 {
