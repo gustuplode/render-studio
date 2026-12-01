@@ -1000,6 +1000,13 @@ function segM(a, b) { // matrix placing a +Y capsule between points a and b
   const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.clone().normalize());
   return new THREE.Matrix4().compose(A.add(B).multiplyScalar(0.5), q, new THREE.Vector3(1, 1, 1));
 }
+function blendM(A, B, k) { // decompose -> lerp/slerp -> recompose (FILM: rifle carry blend)
+  const pa = new THREE.Vector3(), qa = new THREE.Quaternion(), sa = new THREE.Vector3();
+  const pb = new THREE.Vector3(), qb = new THREE.Quaternion(), sb = new THREE.Vector3();
+  A.decompose(pa, qa, sa); B.decompose(pb, qb, sb);
+  pa.lerp(pb, k); qa.slerp(qb, k); sa.lerp(sb, k);
+  return new THREE.Matrix4().compose(pa, qa, sa);
+}
 function upperM(P) { // hip tilt + lean, pivoting at the pelvis (y=0.95)
   const m = new THREE.Matrix4().makeTranslation(0, 0.95, 0);
   m.multiply(new THREE.Matrix4().makeRotationFromEuler(_e.set(P.lean, 0, P.hipTilt)));
@@ -1033,18 +1040,26 @@ const GRIP_FRONT = [0, 0.20, 0.052];   // handguard centre, rifle frame
 
 /* per-part local matrix for a pose — the heart of the rebuild */
 function partMatrix(name, P) {
-  const J = joints(P), U = upperM(P), Hd = headM(P), Rf = rifleM(P);
+  const J = joints(P), U = upperM(P), Hd = headM(P);
+  /* FILM (V2 handshake): P.rifleS 0..1 blends the rifle from the chest
+     carry to a slung barrel-down hang at the right side. At rifleS 0
+     (or unset) Rf is rifleM(P) exactly — GRIP construction untouched. */
+  let Rf = rifleM(P);
+  if (P.rifleS) {
+    const slung = new THREE.Matrix4().multiplyMatrices(U, TM(0.40, 1.00, 0.05, 0.12, 0, Math.PI - 0.10));
+    Rf = blendM(Rf, slung, P.rifleS);
+  }
   const up = (x, y, z, ex = 0, ey = 0, ez = 0) => new THREE.Matrix4().multiplyMatrices(U, TM(x, y, z, ex, ey, ez));
   const hd = (x, y, z, ex = 0, ey = 0, ez = 0) => new THREE.Matrix4().multiplyMatrices(Hd, TM(x, y, z, ex, ey, ez));
   const rf = (x, y, z, ex = 0, ey = 0, ez = 0) => new THREE.Matrix4().multiplyMatrices(Rf, TM(x, y, z, ex, ey, ez));
   const shL = applyTo(U, ...J.shL), shR = applyTo(U, ...J.shR);
-  const elL = applyTo(U, ...J.elbL);
-  /* FILM: optional right-arm override (salute / handshake) — hand and
-     elbow targets given directly in soldier-local space; the rifle
-     stays in the left hand, GRIP construction untouched. */
+  /* FILM: optional arm overrides (salute / handshake / sling release) —
+     hand and elbow targets given directly in soldier-local space. */
+  const elL = P.elbLOver ? new THREE.Vector3(...P.elbLOver) : applyTo(U, ...J.elbL);
   const elR = P.elbROver ? new THREE.Vector3(...P.elbROver) : applyTo(U, ...J.elbR);
   const handR = P.handROver ? new THREE.Vector3(...P.handROver) : applyTo(Rf, ...GRIP_REAR);
-  const handL = applyTo(Rf, ...GRIP_FRONT);
+  const handLBase = applyTo(Rf, ...GRIP_FRONT);
+  const handL = P.handLOver ? handLBase.lerp(new THREE.Vector3(...P.handLOver), P.leftS == null ? 1 : P.leftS) : handLBase;
   switch (name) {
     case 'thighL': return segM(J.L.hip, J.L.knee);
     case 'shinL':  return segM(J.L.knee, J.L.ankle);
@@ -1077,6 +1092,8 @@ function partMatrix(name, P) {
     case 'strapL': return hd(-0.148, 1.655, 0.015);
     case 'strapR': return hd(0.148, 1.655, 0.015);
     case 'chinStrap': return hd(0, 1.578, 0.035);
+    case 'patchL': { const mid = shL.clone().add(elL).multiplyScalar(0.5); return TM(mid.x - 0.085, mid.y, mid.z, 0, -Math.PI / 2, 0); }
+    case 'patchR': { const mid = shR.clone().add(elR).multiplyScalar(0.5); return TM(mid.x + 0.085, mid.y, mid.z, 0, Math.PI / 2, 0); }
     case 'armUpL': return segM(shL.toArray(), elL.toArray());
     case 'armFoL': return segM(elL.toArray(), handL.toArray());
     case 'armUpR': return segM(shR.toArray(), elR.toArray());
@@ -1301,8 +1318,9 @@ function buildHero(spec, patchTex, P) {
   const patchMat = new THREE.MeshStandardMaterial({map: patchTex, roughness: 0.9, metalness: 0, envMapIntensity: 0.4});
   const midL = applyTo(U, (J.shL[0] + J.elbL[0]) / 2 - 0.085, (J.shL[1] + J.elbL[1]) / 2, (J.shL[2] + J.elbL[2]) / 2);
   const midR = applyTo(U, (J.shR[0] + J.elbR[0]) / 2 + 0.085, (J.shR[1] + J.elbR[1]) / 2, (J.shR[2] + J.elbR[2]) / 2);
-  extra(new THREE.PlaneGeometry(0.10, 0.065), patchMat, TM(midL.x, midL.y, midL.z, 0, -Math.PI / 2, 0)); // arm flag patches
-  extra(new THREE.PlaneGeometry(0.10, 0.065), patchMat, TM(midR.x, midR.y, midR.z, 0, Math.PI / 2, 0));
+  const patchLMesh = extra(new THREE.PlaneGeometry(0.10, 0.065), patchMat, TM(midL.x, midL.y, midL.z, 0, -Math.PI / 2, 0)); // arm flag patches
+  const patchRMesh = extra(new THREE.PlaneGeometry(0.10, 0.065), patchMat, TM(midR.x, midR.y, midR.z, 0, Math.PI / 2, 0));
+  patchLMesh.userData.part = 'patchL'; patchRMesh.userData.part = 'patchR';   // FILM: re-placed with the arm so the flag stays on the sleeve
   /* ROUND 6 — hero FINGERS wrapped on the grip anchors: curled torus
      arcs (palm + 4 fingers + thumb per hand) placed in RIFLE-FRAME
      space through rifleM(P), centred on GRIP_REAR / GRIP_FRONT, so the
@@ -1599,7 +1617,9 @@ scene.traverse(o => { if (o.isInstancedMesh) o.frustumCulled = false; });
 const hemi = scene.children.find(o => o.isHemisphereLight);
 
 /* ---------------- hero registry ---------------- */
-const ARM_R = ['armUpR', 'armFoR', 'handR', 'bunchR'];
+const ARM_R = ['armUpR', 'armFoR', 'handR', 'bunchR', 'patchR'];
+const ARM_L = ['armUpL', 'armFoL', 'handL', 'bunchL', 'patchL'];
+const GUN_PARTS = ['gunMetal', 'gunPoly', 'gunWood', 'gunVent', 'gunSling'];
 const LEGS = ['thighL', 'shinL', 'thighR', 'shinR', 'bootL', 'bootR', 'foldL', 'foldR'];
 const ALL_PARTS = Object.keys(HEROES[0] ? (function () { const o = {}; for (const m of HEROES[0].grp.children) if (m.userData.part) o[m.userData.part] = 1; return o; })() : {});
 for (const h of HEROES) {
@@ -1607,6 +1627,7 @@ for (const h of HEROES) {
   for (const m of h.grp.children) if (m.userData.part) h.parts[m.userData.part] = m;
   const kids = h.grp.children;   // buildHero adds the 10 finger meshes LAST: R0 F0 R1 F1 R2 F2 R3 F3 Rthumb Fthumb
   h.finsR = [kids[kids.length - 10], kids[kids.length - 8], kids[kids.length - 6], kids[kids.length - 4], kids[kids.length - 2]];
+  h.finsL = [kids[kids.length - 9], kids[kids.length - 7], kids[kids.length - 5], kids[kids.length - 3], kids[kids.length - 1]];
   const J0 = joints(h.P), U0 = upperM(h.P);
   h.gripHand = applyTo(rifleM(h.P), ...GRIP_REAR);          // where the right hand rests at base pose
   h.gripElb = applyTo(U0, ...J0.elbR);
@@ -1615,7 +1636,7 @@ for (const h of HEROES) {
   h.saluteElb = new THREE.Vector3(0.47, 1.16, 0.09);
   h.basePos = new THREE.Vector3(h.x, 0, h.z);
   h.basePos = new THREE.Vector3(h.x, 0, h.z);
-  h._sw = false; h._arm = false; h._cr = false; h._finHide = false;
+  h._sw = false; h._arm = false; h._cr = false; h._finHide = false; h._rf = false; h._finHideL = false;
 }
 const US_CMD = HEROES[2], IN_CMD = HEROES[4];               // slot heroes facing across the strip
 const _sv = new THREE.Vector3();
@@ -1686,7 +1707,7 @@ const SHOTS2 = [
   {a: V3(-21, 1.9, 8), b: V3(-20, 1.8, 6), ta: V3(-15.2, 1.2, 1.4), tb: V3(-15.1, 1.25, 1.2)},       // 8 US heroes duck / cover gear
   {a: V3(20, 0.9, 20), b: V3(19, 1.0, 14), ta: V3(15.5, 1.7, 8), tb: V3(15.4, 1.7, 6)},              // 9 IN block, rain, heroic low — not an inch moved
   {a: V3(-6, 3.4, 36), b: V3(-4, 3.0, 28), ta: V3(0, 1.2, 15), tb: V3(0, 1.2, 14.5)},               // 10 commanders walk to the centre
-  {a: V3(0, 1.5, 20.6), b: V3(0, 1.45, 19.4), ta: V3(0, 1.12, 14.3), tb: V3(0, 1.12, 14.3)},         // 11 handshake close — hands meet at the centre point
+  {a: V3(0, 1.45, 17.7), b: V3(0, 1.40, 17.3), ta: V3(0, 1.14, 14.3), tb: V3(0, 1.14, 14.3)},         // 11 handshake close two-shot — waist-up, joined hands at frame centre
   {a: V3(-28, 12, 44), b: V3(-24, 10, 38), ta: V3(0, 0, 10), tb: V3(0, 0, 12)},                     // 12 wide golden, rain gone
   {a: V3(0, 26, 58), b: V3(0, 22, 50), ta: V3(0, 0, 8), tb: V3(0, 0, 10)},                          // 13 both blocks relax, wide
   {a: V3(-18.3, 1.85, 0.4), b: V3(-17.9, 1.8, -0.6), ta: V3(-15.1, 1.62, -3.2), tb: V3(-15.05, 1.64, -3.25)}, // 14 tiranga badge close on US hero
@@ -1699,6 +1720,7 @@ const _v1 = new THREE.Vector3(), _v2 = new THREE.Vector3(), _wv = new THREE.Vect
 function heroFrame(h, ch) {
   let P2 = null; const need = new Set();
   const swingOn = ch.swingAmp > 0.002, armOn = ch.armS > 0.002, crOn = ch.crouch > 0.002;
+  const rifleOn = ch.rifleS > 0.002;
   if (swingOn || h._sw) {
     P2 = P2 || Object.assign({}, h.P);
     P2.swingAmp = swingOn ? ch.swingAmp : 0; P2.swingPhase = ch.swingPhase || 0;
@@ -1712,15 +1734,26 @@ function heroFrame(h, ch) {
     P2.handROver = [_v1.x, _v1.y, _v1.z]; P2.elbROver = [_v2.x, _v2.y, _v2.z];
     ARM_R.forEach(n => need.add(n));
   }
+  if (rifleOn || h._rf) {
+    P2 = P2 || Object.assign({}, h.P);
+    const s = rifleOn ? ch.rifleS : 0;
+    P2.rifleS = s;
+    if (ch.armLHand) { P2.handLOver = ch.armLHand; P2.elbLOver = ch.armLElb; P2.leftS = s; }
+    for (const n of GUN_PARTS) need.add(n);
+    for (const n of ARM_L) need.add(n);
+    for (const n of ARM_R) need.add(n);   // right hand tracks the blended rifle until the handshake override takes it
+  }
   if (crOn || h._cr) {
     P2 = P2 || Object.assign({}, h.P);
     P2.lean = h.P.lean + 0.17 * (crOn ? ch.crouch : 0);
     for (const n of ALL_PARTS) need.add(n);
   }
   if (P2) { rePlace(h, P2, [...need]); filmAnimActive = true; }
-  const hideF = armOn && ch.armS > 0.4;
-  if (hideF !== h._finHide) { for (const m of h.finsR) m.visible = !hideF; h._finHide = hideF; }
-  h._sw = swingOn; h._arm = armOn; h._cr = crOn;
+  const hideR = (armOn && ch.armS > 0.4) || (rifleOn && ch.rifleS > 0.4);
+  if (hideR !== h._finHide) { for (const m of h.finsR) m.visible = !hideR; h._finHide = hideR; }
+  const hideL = rifleOn && ch.rifleS > 0.4;
+  if (hideL !== h._finHideL) { for (const m of h.finsL) m.visible = !hideL; h._finHideL = hideL; }
+  h._sw = swingOn; h._arm = armOn; h._cr = crOn; h._rf = rifleOn;
 }
 const MEET = new THREE.Vector3(0, 0, 14.3);   // strip-centre handshake point (z midway between the two commanders)
 function updateFilm(t) {
@@ -1765,13 +1798,24 @@ function updateFilm(t) {
     const cIn = sstep((t - lineStart(7)) / 0.7), cOut = sstep((t - lineStart(8)) / 0.9);
     const cr = cIn * (1 - cOut);
     for (let i = 0; i < 4; i++) { CH[i].crouch = cr; HEROES[i].grp.position.y = -0.09 * cr; }
-    /* lines 10-11: both commanders walk to the strip centre, handshake */
+    /* lines 10-12: both commanders walk to the strip centre, rifles
+       sling, handshake. US_CMD is the US hero (olive-tan US_CAMO + US
+       flag patch), IN_CMD the IN hero (IN_CAMO + tiranga patch); the
+       final facing is three-quarter toward the line-11 camera (+z) so
+       each man's camera-near arm patch reads (US left, IN right).
+       They stop ±0.44 m from centre: at the old ±0.62 the shoulder->
+       meet distance was ~0.79 m against ~0.64 m of arm, the forearm
+       fell ~0.2 m short and the joined hands never read. */
     const W0 = lineStart(9), W1 = lineStart(10) + 1.2;
     if (t >= W0) {
       const q2 = sstep((t - W0) / (W1 - W0));
+      /* IN_CMD stops 0.56 m north of US_CMD's line: with mirrored
+         three-quarter yaws the model-right shoulders sit at z 14.02
+         (US) and z 14.58 (IN) on the same z only after this stagger —
+         aligned, both shoulders are ~0.56 m from the meet point. */
       const cmds = [
-        {h: US_CMD, ch: CH[2], from: US_CMD.basePos, to: new THREE.Vector3(-0.62, 0, MEET.z), face: Math.PI / 2},
-        {h: IN_CMD, ch: CH[4], from: IN_CMD.basePos, to: new THREE.Vector3(0.62, 0, MEET.z), face: -Math.PI / 2},
+        {h: US_CMD, ch: CH[2], from: US_CMD.basePos, to: new THREE.Vector3(-0.44, 0, MEET.z), face: Math.PI / 2 - 0.38},
+        {h: IN_CMD, ch: CH[4], from: IN_CMD.basePos, to: new THREE.Vector3(0.44, 0, MEET.z - 0.56), face: -Math.PI / 2 + 0.38},
       ];
       for (const c of cmds) {
         const dx = c.to.x - c.from.x, dz = c.to.z - c.from.z;
@@ -1782,18 +1826,30 @@ function updateFilm(t) {
         c.ch.swingAmp = wob * 0.9; c.ch.swingPhase = q2 * path * (Math.PI * 2 / 1.5);
         if (t < W1) filmAnimActive = true;
       }
-      /* handshake: right hands extend and MEET at (0, ~1.06, 14.3) by
-         construction — commanders stand symmetric ±0.62 m, each hand
-         target converted into hero-local space through worldToLocal */
-      const hs = sstep((t - (lineStart(10) + 0.55)) / 0.8);
-      if (hs > 0) {
-        _wv.set(MEET.x, 1.06 + Math.sin(t * 8.5) * 0.018 * hs, MEET.z);
+      /* line 11: rifles lower to the slung barrel-down carry (left
+         hand releases to the thigh), right hands extend and MEET at
+         (0.11, ~1.10, 14.02) by construction — the same world point
+         converted into each hero's local space through worldToLocal.
+         The joined hands HOLD through line 11 into line 12's first
+         half with a 2-cycle ±0.03 m up-down shake, then release
+         during line 12's second half (rifles come back up). */
+      const L11 = lineStart(10), L12 = lineStart(11);
+      const relStart = L12 + (lineEnd(11) - L12) * 0.5;
+      const sling = sstep((t - L11) / 0.9) * (1 - sstep((t - relStart) / 0.9));
+      const hs = sstep((t - (L11 + 0.55)) / 0.8) * (1 - sstep((t - relStart) / 0.8));
+      if (sling > 0 || hs > 0) {
+        const hold0 = L11 + 1.35, ph = clamp01((t - hold0) / Math.max(0.01, relStart - hold0));
+        const meetY = 1.10 + Math.sin(ph * Math.PI * 4) * 0.03 * Math.sin(Math.PI * ph) * hs;
+        _wv.set(0.11, meetY, 14.02);   // exact midpoint of the two right shoulders (see stagger note above)
         for (const c of cmds) {
           c.h.grp.updateMatrixWorld();
+          c.ch.rifleS = sling;
+          c.ch.armLHand = [-0.36, 0.82, 0.04]; c.ch.armLElb = [-0.40, 1.08, 0.03];
           c.ch.armS = hs;
           c.ch.armHand = c.h.grp.worldToLocal(_wv.clone());
-          c.ch.armElb = c.h.shR.clone(); c.ch.armElb.x += 0.13; c.ch.armElb.y -= 0.34; c.ch.armElb.z += 0.30;
+          c.ch.armElb = c.h.shR.clone(); c.ch.armElb.x += 0.12; c.ch.armElb.y -= 0.30; c.ch.armElb.z += 0.14;
         }
+        if (t < relStart + 1) filmAnimActive = true;
       }
     }
     /* line 14: tiranga badge appears on US hero 0's helmet */
