@@ -1,0 +1,668 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>100 Drone vs 1 Helicopter — film</title>
+<style>html,body{margin:0;padding:0;background:#000;overflow:hidden}canvas{display:block}</style>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script>
+</head>
+<body>
+<script type="module">
+import * as THREE from 'three';
+
+/* ================================================================
+   100 DRONE vs 1 HELICOPTER — coded real-3D film (R3 line).
+   One long flight track, 4 scene zones keyed to the beatmap:
+   SKY (lines 1-2) -> CITY (3-4) -> BRIDGE (5-7) -> COAST (8-10)
+   -> FINALE open sky + cliff (11-14). Everything is a pure
+   function of t: window.__renderFrame(n) is deterministic.
+   PAGE_MODE 'film' = full driver page. 'proof' renders ONE still
+   (?shot=a -> line 1 mid, ?shot=b -> line 6 mid) for shoot.mjs.
+   ================================================================ */
+const PAGE_MODE = 'film';
+const FPS = 30;
+const qs = new URLSearchParams(location.search);
+
+/* ---------------- renderer / camera (R3 locked blocks) ---------------- */
+const renderer = new THREE.WebGLRenderer({antialias: true, preserveDrawingBuffer: true});
+renderer.setSize(1080, 1920);
+renderer.setPixelRatio(1);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.1;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(58, 1080 / 1920, 0.1, 4000);
+camera.position.set(0, 42, 60);
+
+/* ---------------- environment: procedural sunset sky -> PMREM ---------------- */
+function gradientCanvas(w, h, stops) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const g = c.getContext('2d');
+  const gr = g.createLinearGradient(0, 0, 0, h);
+  for (const [o, col] of stops) gr.addColorStop(o, col);
+  g.fillStyle = gr; g.fillRect(0, 0, w, h);
+  return c;
+}
+{
+  const envScene = new THREE.Scene();
+  const skyGeo = new THREE.SphereGeometry(50, 32, 16);
+  const skyTex = new THREE.CanvasTexture(gradientCanvas(64, 512, [
+    [0.0, '#2a2a72'], [0.35, '#7a2d6d'], [0.55, '#d94f30'],
+    [0.72, '#ff8c3a'], [0.85, '#ffc46b'], [1.0, '#ffe9b0']]));
+  skyTex.colorSpace = THREE.SRGBColorSpace;
+  const skyMat = new THREE.MeshBasicMaterial({map: skyTex, side: THREE.BackSide});
+  envScene.add(new THREE.Mesh(skyGeo, skyMat));
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  scene.environment = pmrem.fromScene(envScene, 0.04).texture;
+  pmrem.dispose();
+}
+
+/* ---------------- lights (R3 rig) ---------------- */
+const sun = new THREE.DirectionalLight(0xffe2b0, 2.8);
+sun.position.set(120, 180, 60);
+sun.castShadow = true;
+sun.shadow.mapSize.set(1024, 1024);
+sun.shadow.camera.left = -90; sun.shadow.camera.right = 90;
+sun.shadow.camera.top = 90; sun.shadow.camera.bottom = -90;
+sun.shadow.camera.far = 700; sun.shadow.bias = -0.0006;
+scene.add(sun); scene.add(sun.target);
+scene.add(new THREE.HemisphereLight(0xffd9a8, 0x2a3a66, 0.65));
+const fill = new THREE.DirectionalLight(0xdfe8ff, 0.55);
+fill.position.set(-80, 40, -120); scene.add(fill);
+const rim = new THREE.DirectionalLight(0xffe0b8, 0.8);
+rim.position.set(-30, 60, 160); scene.add(rim);
+
+/* ---------------- visible sky dome + sun disc + fog ---------------- */
+const skyDomeTex = new THREE.CanvasTexture(gradientCanvas(64, 1024, [
+  [0.0, '#23235e'], [0.30, '#6d2763'], [0.50, '#c7432b'],
+  [0.66, '#ff7b2f'], [0.80, '#ffb84d'], [1.0, '#ffd98a']]));
+skyDomeTex.colorSpace = THREE.SRGBColorSpace;
+const skyDome = new THREE.Mesh(
+  new THREE.SphereGeometry(2600, 32, 20),
+  new THREE.MeshBasicMaterial({map: skyDomeTex, side: THREE.BackSide, fog: false}));
+scene.add(skyDome);
+const sunTex = canvasTex(128, 128, (g) => {
+  const gr = g.createRadialGradient(64, 64, 4, 64, 64, 62);
+  gr.addColorStop(0, 'rgba(255,244,200,1)'); gr.addColorStop(0.45, 'rgba(255,205,110,0.95)');
+  gr.addColorStop(1, 'rgba(255,150,60,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+});
+const sunSprite = new THREE.Sprite(new THREE.SpriteMaterial({map: sunTex, fog: false, depthWrite: false}));
+sunSprite.scale.set(340, 340, 1);
+sunSprite.position.set(520, 300, -1950); scene.add(sunSprite);
+scene.fog = new THREE.Fog(0xe88a52, 260, 2100);
+
+/* ---------------- helpers ---------------- */
+const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
+const clamp01 = v => Math.max(0, Math.min(1, v));
+const sstep = p => { p = clamp01(p); return p * p * (3 - 2 * p); };
+const lerp = (a, b, p) => a + (b - a) * p;
+function rng(seed) { let s = seed >>> 0; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }
+const R = rng(1337);
+function canvasTex(w, h, draw, rx = 1, ry = 1) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  draw(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rx, ry);
+  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  return t;
+}
+const std = (color, rough = 0.85, metal = 0.0, extra = {}) =>
+  new THREE.MeshStandardMaterial({color, roughness: rough, metalness: metal, ...extra});
+
+/* ================================================================
+   WORLD ZONES along the track (heli flies toward -Z)
+   SKY z 60..-260 · CITY z -260..-900 · BRIDGE z -900..-1300
+   COAST z -1300..-2100 · FINALE z -2100..-2620 (cliff wall)
+   ================================================================ */
+/* --- clouds (sky + finale) --- */
+{
+  const cloudMat = std(0xfff2df, 1.0);
+  const cloudGeo = new THREE.SphereGeometry(1, 10, 8);
+  const clouds = new THREE.InstancedMesh(cloudGeo, cloudMat, 90);
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3();
+  for (let i = 0; i < 90; i++) {
+    const zone = i < 45 ? 0 : 1;
+    const z = zone === 0 ? lerp(80, -300, R()) : lerp(-2050, -2600, R());
+    s.set(18 + R() * 30, 5 + R() * 6, 10 + R() * 16);
+    m.compose(V3((R() - 0.5) * 420, 55 + R() * 70, z), q, s);
+    clouds.setMatrixAt(i, m);
+  }
+  clouds.instanceMatrix.needsUpdate = true; clouds.frustumCulled = false;
+  scene.add(clouds);
+}
+/* --- CITY: ground + instanced towers with lit windows --- */
+{
+  const streetTex = canvasTex(256, 256, (g, w, h) => {
+    g.fillStyle = '#33302e'; g.fillRect(0, 0, w, h);
+    g.fillStyle = '#454038'; g.fillRect(0, 0, w, 10); g.fillRect(0, 0, 10, h);
+    g.fillStyle = '#ffd23a'; for (let x = 20; x < w; x += 42) g.fillRect(x, h / 2 - 2, 22, 4);
+    g.fillStyle = '#5a5348'; for (let i = 0; i < 300; i++) g.fillRect(R() * w, R() * h, 3, 3);
+  }, 30, 90);
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(700, 700),
+    new THREE.MeshStandardMaterial({map: streetTex, roughness: 0.95}));
+  ground.rotation.x = -Math.PI / 2; ground.position.set(0, 0, -580);
+  ground.receiveShadow = true; scene.add(ground);
+
+  const winTex = canvasTex(128, 256, (g, w, h) => {
+    g.fillStyle = '#4a3f3a'; g.fillRect(0, 0, w, h);
+    for (let y = 8; y < h - 8; y += 16) for (let x = 8; x < w - 8; x += 16) {
+      const on = R() > 0.42;
+      g.fillStyle = on ? (R() > 0.5 ? '#ffca6a' : '#ffe9a8') : '#241f22';
+      g.fillRect(x, y, 9, 10);
+    }
+    g.fillStyle = '#6b5a4a'; g.fillRect(0, 0, w, 6);
+  });
+  const towerGeo = new THREE.BoxGeometry(1, 1, 1); towerGeo.translate(0, 0.5, 0);
+  const towerMat = new THREE.MeshStandardMaterial({map: winTex, roughness: 0.8});
+  const towers = new THREE.InstancedMesh(towerGeo, towerMat, 150);
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler();
+  let ti = 0;
+  for (let side = -1; side <= 1; side += 2) {
+    for (let i = 0; i < 75; i++) {
+      const z = -280 - i * 8.4 - R() * 4;
+      const x = side * (30 + R() * 46);
+      const hgt = 18 + R() * 46, wid = 10 + R() * 9;
+      e.set(0, (R() - 0.5) * 0.06, 0); q.setFromEuler(e);
+      m.compose(V3(x, 0, z), q, V3(wid, hgt, wid));
+      towers.setMatrixAt(ti++, m);
+    }
+  }
+  towers.instanceMatrix.needsUpdate = true; towers.frustumCulled = false;
+  towers.castShadow = true; towers.receiveShadow = true;
+  scene.add(towers);
+}
+/* --- BRIDGE over a river (deck y=30, heli passes UNDER at y~15) --- */
+const BRIDGE_Z = -1100;
+{
+  const waterMat = new THREE.MeshStandardMaterial({color: 0x14607a, roughness: 0.22, metalness: 0.65});
+  const river = new THREE.Mesh(new THREE.PlaneGeometry(900, 340), waterMat);
+  river.rotation.x = -Math.PI / 2; river.position.set(0, -1, BRIDGE_Z);
+  river.receiveShadow = true; scene.add(river);
+  const conc = std(0x8a7f74, 0.9), steel = std(0x37414c, 0.5, 0.7);
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(460, 3, 16), conc);
+  deck.position.set(0, 30, BRIDGE_Z); deck.castShadow = true; scene.add(deck);
+  const deckGlow = new THREE.Mesh(new THREE.BoxGeometry(460, 0.5, 16.4),
+    new THREE.MeshStandardMaterial({color: 0xff9a3c, emissive: 0xff7b1e, emissiveIntensity: 0.7}));
+  deckGlow.position.set(0, 28.4, BRIDGE_Z); scene.add(deckGlow);
+  for (const tx of [-70, 70]) {
+    const tower = new THREE.Mesh(new THREE.BoxGeometry(7, 74, 9), steel);
+    tower.position.set(tx, 37, BRIDGE_Z); tower.castShadow = true; scene.add(tower);
+    for (let i = 0; i < 6; i++) {
+      const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 1, 5), steel);
+      const top = V3(tx, 72, BRIDGE_Z), bot = V3(tx + (i - 2.5) * 26, 31.5, BRIDGE_Z);
+      cable.position.copy(top).lerp(bot, 0.5);
+      cable.scale.y = top.distanceTo(bot);
+      cable.lookAt(bot); cable.rotateX(Math.PI / 2);
+      scene.add(cable);
+    }
+  }
+  for (const px of [-150, -105, -35, 35, 105, 150]) {
+    const pier = new THREE.Mesh(new THREE.BoxGeometry(10, 30, 12), conc);
+    pier.position.set(px, 14, BRIDGE_Z); scene.add(pier);
+  }
+}
+/* --- COAST: sea (-X), beach, cliffs (+X) --- */
+const CLIFF_FACE_Z = -2560;
+{
+  const seaTex = canvasTex(256, 256, (g, w, h) => {
+    g.fillStyle = '#0e7d8c'; g.fillRect(0, 0, w, h);
+    g.strokeStyle = 'rgba(255,255,255,0.35)'; g.lineWidth = 2;
+    for (let i = 0; i < 26; i++) {
+      g.beginPath();
+      const y = R() * h; g.moveTo(R() * w, y);
+      g.bezierCurveTo(R() * w, y + 6, R() * w, y - 6, R() * w, y + 3); g.stroke();
+    }
+    g.fillStyle = 'rgba(255,180,90,0.20)'; g.fillRect(0, 0, w, h);
+  }, 24, 60);
+  const sea = new THREE.Mesh(new THREE.PlaneGeometry(760, 1500),
+    new THREE.MeshStandardMaterial({map: seaTex, roughness: 0.3, metalness: 0.45}));
+  sea.rotation.x = -Math.PI / 2; sea.position.set(-215, 0, -1970);
+  sea.receiveShadow = true; scene.add(sea);
+  const sand = new THREE.Mesh(new THREE.PlaneGeometry(70, 1500), std(0xe0aa62, 1.0));
+  sand.rotation.x = -Math.PI / 2; sand.position.set(8, 0.15, -1970);
+  sand.receiveShadow = true; scene.add(sand);
+  const rockMat = std(0x7d6a58, 0.95); const rockMat2 = std(0x99805f, 0.95);
+  const rockGeo = new THREE.IcosahedronGeometry(1, 1);
+  const rocks = new THREE.InstancedMesh(rockGeo, rockMat, 110);
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler();
+  for (let i = 0; i < 110; i++) {
+    const z = -1330 - R() * 720, x = 42 + R() * 90;
+    const s = 6 + R() * 15;
+    e.set(R() * 3, R() * 3, R() * 3); q.setFromEuler(e);
+    m.compose(V3(x, s * 0.32, z), q, V3(s, s * (0.8 + R() * 0.9), s));
+    rocks.setMatrixAt(i, m);
+  }
+  rocks.instanceMatrix.needsUpdate = true; rocks.frustumCulled = false;
+  rocks.castShadow = true; rocks.receiveShadow = true;
+  scene.add(rocks);
+  /* finale cliff wall — the swarm's end */
+  const cliffTex = canvasTex(256, 256, (g, w, h) => {
+    g.fillStyle = '#8a6f52'; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 900; i++) {
+      g.fillStyle = R() > 0.5 ? 'rgba(60,44,30,0.35)' : 'rgba(230,200,160,0.25)';
+      g.fillRect(R() * w, R() * h, 2 + R() * 9, 2 + R() * 22);
+    }
+    g.fillStyle = 'rgba(40,30,20,0.5)';
+    for (let x = 14; x < w; x += 34) g.fillRect(x, 0, 3, h);
+  }, 6, 2);
+  const cliff = new THREE.Mesh(new THREE.BoxGeometry(560, 190, 30),
+    new THREE.MeshStandardMaterial({map: cliffTex, roughness: 0.95}));
+  cliff.position.set(0, 62, CLIFF_FACE_Z - 15);
+  cliff.castShadow = true; cliff.receiveShadow = true; scene.add(cliff);
+  const cliffTop = new THREE.Mesh(new THREE.BoxGeometry(560, 10, 90), std(0x5d7a3a, 1.0));
+  cliffTop.position.set(0, 160, CLIFF_FACE_Z - 40); scene.add(cliffTop);
+}
+
+/* ================================================================
+   HERO HELICOPTER — faces -Z. Rotor spins EVERY frame (angle is a
+   pure function of t). Pilot visible through the canopy.
+   ================================================================ */
+const heli = new THREE.Group(); scene.add(heli);
+let mainRotor, tailRotor, searchCone;
+{
+  const paint = new THREE.MeshStandardMaterial({color: 0xd8481f, roughness: 0.38, metalness: 0.25});
+  const paint2 = new THREE.MeshStandardMaterial({color: 0xf2f0ea, roughness: 0.45, metalness: 0.15});
+  const darkMetal = std(0x2b2f36, 0.45, 0.7);
+  const body = new THREE.Mesh(new THREE.SphereGeometry(1.55, 24, 18), paint);
+  body.scale.set(0.94, 0.88, 1.95); body.castShadow = true; heli.add(body);
+  const belly = new THREE.Mesh(new THREE.SphereGeometry(1.3, 20, 14), paint2);
+  belly.scale.set(0.92, 0.7, 1.3); belly.position.set(0, -0.45, 0.25); heli.add(belly);
+  const stripe = new THREE.Mesh(new THREE.TorusGeometry(1.47, 0.09, 8, 32), paint2);
+  stripe.rotation.x = Math.PI / 2; stripe.scale.set(1, 1.5, 1); stripe.position.z = 0.35; heli.add(stripe);
+  /* canopy + PILOT (helmet + visor, readable in close shots) */
+  const canopy = new THREE.Mesh(new THREE.SphereGeometry(1.18, 24, 18),
+    new THREE.MeshStandardMaterial({color: 0x18222e, roughness: 0.12, metalness: 0.3, transparent: true, opacity: 0.82}));
+  canopy.scale.set(0.92, 0.85, 1.0); canopy.position.set(0, 0.28, -1.05); heli.add(canopy);
+  const pilot = new THREE.Group();
+  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.34, 0.5, 4, 10), std(0x2e5d3a, 0.8));
+  torso.position.set(0, -0.15, 0); pilot.add(torso);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.30, 16, 12), std(0xe8b08a, 0.6));
+  head.position.set(0, 0.48, 0); pilot.add(head);
+  const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.335, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.62),
+    new THREE.MeshStandardMaterial({color: 0xffd23a, roughness: 0.3, metalness: 0.2}));
+  helmet.position.copy(head.position); pilot.add(helmet);
+  const visor = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.16, 0.1), std(0x10151c, 0.15, 0.4));
+  visor.position.set(0, 0.5, -0.27); pilot.add(visor);
+  pilot.position.set(0, 0.25, -1.1); heli.add(pilot);
+  /* tail boom + fin + tail rotor */
+  const boom = new THREE.Mesh(new THREE.CylinderGeometry(0.30, 0.52, 5.8, 12), paint);
+  boom.rotation.x = Math.PI / 2; boom.position.set(0, 0.32, 4.1); boom.castShadow = true; heli.add(boom);
+  const fin = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.15, 0.9), paint);
+  fin.position.set(0, 0.72, 6.35); heli.add(fin);
+  tailRotor = new THREE.Group();
+  for (let i = 0; i < 2; i++) {
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.5, 0.16), darkMetal);
+    blade.rotation.z = i * Math.PI / 2; tailRotor.add(blade);
+  }
+  tailRotor.position.set(0.16, 0.78, 6.35); heli.add(tailRotor);
+  /* main rotor */
+  mainRotor = new THREE.Group();
+  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.5, 8), darkMetal);
+  mainRotor.add(mast);
+  for (let i = 0; i < 2; i++) {
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.05, 10.6), darkMetal);
+    blade.rotation.y = i * Math.PI / 2; blade.position.y = 0.28; mainRotor.add(blade);
+  }
+  const blurDisc = new THREE.Mesh(new THREE.CircleGeometry(5.3, 32),
+    new THREE.MeshBasicMaterial({color: 0x222222, transparent: true, opacity: 0.13, side: THREE.DoubleSide, depthWrite: false}));
+  blurDisc.rotation.x = -Math.PI / 2; blurDisc.position.y = 0.28; mainRotor.add(blurDisc);
+  mainRotor.position.set(0, 1.55, 0.1); heli.add(mainRotor);
+  /* skids */
+  for (const sx of [-0.85, 0.85]) {
+    const skid = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 3.4, 8), darkMetal);
+    skid.rotation.x = Math.PI / 2; skid.position.set(sx, -1.62, 0); heli.add(skid);
+    for (const sz of [-0.8, 0.8]) {
+      const strut = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.8, 6), darkMetal);
+      strut.position.set(sx * 0.8, -1.25, sz); strut.rotation.z = sx > 0 ? 0.5 : -0.5; heli.add(strut);
+    }
+  }
+  /* searchlight: visible cone + real spotlight (no shadow) */
+  searchCone = new THREE.Mesh(new THREE.ConeGeometry(1.8, 8.5, 20, 1, true),
+    new THREE.MeshBasicMaterial({color: 0xffeebb, transparent: true, opacity: 0.16,
+      blending: THREE.AdditiveBlending, side: THREE.DoubleSide, depthWrite: false, fog: false}));
+  searchCone.rotation.x = Math.PI / 2 + 0.5; searchCone.position.set(0, -1.2, -5.6);
+  heli.add(searchCone);
+  const spot = new THREE.SpotLight(0xffeebb, 60, 60, 0.42, 0.5, 1.2);
+  spot.position.set(0, -0.8, -0.6); heli.add(spot); heli.add(spot.target);
+  spot.target.position.set(0, -3.5, -12);
+  const tailLight = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 6),
+    new THREE.MeshBasicMaterial({color: 0xff2222}));
+  tailLight.position.set(0, 0.4, 6.7); tailLight.name = 'tailLight'; heli.add(tailLight);
+}
+
+/* ================================================================
+   100 DRONES — InstancedMesh bodies + props + red eyes.
+   Formation trails the heli path (sampled with per-drone delay),
+   so the swarm bends through every turn exactly like the hero.
+   ================================================================ */
+const DRONE_N = 100;
+const droneBody = new THREE.InstancedMesh(
+  new THREE.BoxGeometry(0.8, 0.26, 0.8),
+  new THREE.MeshStandardMaterial({color: 0x23262b, roughness: 0.5, metalness: 0.6}), DRONE_N);
+const droneArm = new THREE.InstancedMesh(
+  new THREE.BoxGeometry(1.34, 0.08, 1.34),
+  new THREE.MeshStandardMaterial({color: 0x33373e, roughness: 0.5, metalness: 0.6}), DRONE_N);
+const droneProp = new THREE.InstancedMesh(
+  new THREE.CylinderGeometry(0.40, 0.40, 0.03, 12),
+  new THREE.MeshBasicMaterial({color: 0x111111, transparent: true, opacity: 0.4, depthWrite: false}), DRONE_N * 4);
+const droneEye = new THREE.InstancedMesh(
+  new THREE.SphereGeometry(0.105, 8, 6),
+  new THREE.MeshBasicMaterial({color: 0xff2020}), DRONE_N);
+droneBody.frustumCulled = droneArm.frustumCulled = droneProp.frustumCulled = droneEye.frustumCulled = false;
+droneBody.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+droneArm.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+droneProp.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+droneEye.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+scene.add(droneBody, droneArm, droneProp, droneEye);
+const drones = [];
+{
+  const r2 = rng(4242);
+  for (let i = 0; i < DRONE_N; i++) {
+    drones.push({
+      off: V3((r2() - 0.5) * 21, (r2() - 0.5) * 11, 6 + r2() * 24),
+      delay: 0.18 + r2() * 0.55,
+      bobPh: r2() * Math.PI * 2, bobAmp: 0.5 + r2() * 0.9,
+      state: 'fly', crashT: -1, crashFrom: new THREE.Vector3(), crashTo: new THREE.Vector3(),
+    });
+  }
+}
+/* crash schedule — counts must total exactly 100 by the end */
+const CRASH_POINTS = {
+  city: [V3(33, 26, -545), V3(-34, 31, -585)],
+  bridge: [V3(-70, 44, BRIDGE_Z), V3(70, 40, BRIDGE_Z), V3(0, 31.5, BRIDGE_Z), V3(-38, 31.5, BRIDGE_Z + 3), V3(44, 31.5, BRIDGE_Z - 3)],
+  water: [V3(-38, 0.4, -1745), V3(-30, 0.4, -1795), V3(-46, 0.4, -1845)],
+  cliff: [],
+};
+{
+  const r3 = rng(777);
+  for (let i = 0; i < 90; i++)
+    CRASH_POINTS.cliff.push(V3((r3() - 0.5) * 150, 18 + r3() * 74, CLIFF_FACE_Z + 2));
+}
+/* filled once the beatmap loads: [{droneIdx, t0, point}] */
+let crashEvents = [];
+/* --- crash FX pools: flash sprites + water splash rings --- */
+const flashes = [];
+{
+  const flashTex = canvasTex(128, 128, (g, w, h) => {
+    const gr = g.createRadialGradient(64, 64, 2, 64, 64, 62);
+    gr.addColorStop(0, 'rgba(255,240,200,1)'); gr.addColorStop(0.35, 'rgba(255,150,50,0.85)');
+    gr.addColorStop(1, 'rgba(255,80,20,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, w, h);
+  });
+  for (let i = 0; i < 24; i++) {
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({map: flashTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0}));
+    sp.scale.set(1, 1, 1); sp.visible = false; scene.add(sp);
+    flashes.push({sp, t0: -10});
+  }
+}
+const splashes = [];
+for (let i = 0; i < 8; i++) {
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.8, 1.0, 24),
+    new THREE.MeshBasicMaterial({color: 0xeafcff, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false}));
+  ring.rotation.x = -Math.PI / 2; ring.visible = false; scene.add(ring);
+  splashes.push({ring, t0: -10});
+}
+/* --- speed streaks (fast lines): points streaming past the camera --- */
+let streaks, streakPos;
+{
+  const N = 260; streakPos = new Float32Array(N * 3);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(streakPos, 3));
+  streaks = new THREE.Points(g, new THREE.PointsMaterial({color: 0xfff4d6, size: 1.6, sizeAttenuation: true, transparent: true, opacity: 0}));
+  streaks.frustumCulled = false; scene.add(streaks);
+}
+
+/* ================================================================
+   BEATMAP + FLIGHT PATH + SHOTS (one shot per line, camera always
+   moving: every shot lerps a->b across its line, plus live sway)
+   ================================================================ */
+const BEATMAP = await (await fetch('vo/beatmap.json')).json();
+const TOTAL_F = Math.round(BEATMAP.total * FPS);
+window.__totalFrames = TOTAL_F;
+const beats = BEATMAP.beats;
+const lineStart = i => beats[i].start;
+const lineEnd = i => beats[i].start + beats[i].dur;
+function lineAt(t) {
+  for (let i = beats.length - 1; i >= 0; i--) if (t >= beats[i].start) return i;
+  return 0;
+}
+/* continuous waypoints: line i flies W[i] -> W[i+1] */
+const W = [
+  V3(0, 42, 40), V3(0, 40, -60), V3(2, 38, -180), V3(-4, 30, -300),
+  V3(8, 22, -470), V3(-2, 16, -960), V3(0, 15, -1240),
+  V3(-6, 12, -1440), V3(-14, 10, -1650), V3(-16, 7, -1870),
+  V3(-10, 24, -2070), V3(-4, 9, -2290), V3(8, 15, -2450),
+  V3(12, 19, -2490), V3(2, 32, -2520),
+];
+const LINE_BANK = [0, 0.1, -0.2, 0.25, -0.15, 0, 0.1, 0.15, -0.1, -0.35, -0.15, -0.75, 0.2, 0];
+function heliPosRaw(t, out) {
+  const i = lineAt(t), p = sstep((t - lineStart(i)) / Math.max(0.01, lineEnd(i) - lineStart(i)));
+  return out.copy(W[i]).lerp(W[i + 1], p);
+}
+const _hp = new THREE.Vector3();
+function heliPosAt(t, out) {
+  heliPosRaw(Math.max(0, t), out);
+  out.x += Math.sin(t * 1.7) * 1.1;
+  out.y += Math.sin(t * 2.3) * 0.45;
+  return out;
+}
+/* camera shots: offsets relative to heli, a->b across the line */
+const SHOTS = [
+  {a: V3(-17, 5, -32), b: V3(-11, 3, -21), la: V3(0, 1, 8), lb: V3(0, 1, 6), fov: [58, 58]},   // 1 hook reveal
+  {a: V3(25, 2, 8), b: V3(20, 3, -9), la: V3(0, 0, 4), lb: V3(0, 0, 0), fov: [58, 58]},        // 2 side track
+  {a: V3(11, 15, 27), b: V3(8, 8, 20), la: V3(0, 0, -6), lb: V3(0, 0, -8), fov: [58, 60]},     // 3 city dive-in
+  {a: V3(-12, 4, -20), b: V3(11, 5, -18), la: V3(0, 1, 10), lb: V3(0, 1, 8), fov: [60, 60]},    // 4 city weave + crash
+  {a: V3(8, 3, 25), b: V3(6, 2, 21), la: V3(0, 2, -13), lb: V3(0, 2, -15), fov: [58, 58]}, // 5 bridge ahead
+  {a: V3(35, 2, 5), b: V3(31, 2, -6), la: V3(-4, 1, 0), lb: V3(-4, 1, 0), fov: [58, 58]},        // 6 under bridge profile
+  {a: V3(6, 3, 17), b: V3(4, 2, 12), la: V3(0, 1, -6), lb: V3(0, 1, -8), fov: [60, 65]},       // 7 chase, speed up
+  {a: V3(31, 11, 21), b: V3(24, 8, 10), la: V3(0, 0, -4), lb: V3(0, 0, -6), fov: [58, 58]},    // 8 coast reveal
+  {a: V3(-23, -2, 5), b: V3(-18, 0, -5), la: V3(0, 1, -2), lb: V3(0, 1, -2), fov: [60, 60]},   // 9 wave skim + splash
+  {a: V3(9, -9, 15), b: V3(11, -6, 10), la: V3(0, 2, 0), lb: V3(0, 2, 0), fov: [58, 58]},      // 10 climb, stakes
+  {a: V3(7, 11, 19), b: V3(4, 6, 12), la: V3(0, -2, -8), lb: V3(0, -2, -10), fov: [62, 71]},   // 11 THE DIVE
+  {a: V3(17, 4, 11), b: V3(-15, 5, 13), la: V3(0, 1, -4), lb: V3(0, 1, -6), fov: [62, 66]},    // 12 orbit swing, overshoot
+  {a: V3(9, 4, 15), b: V3(12, 5, 17), la: V3(0, 2, -9), lb: V3(0, 3, -11), fov: [58, 58]},    // 13 shoulder -> cliff crashes
+  {a: V3(13, 2, -11), b: V3(-13, 3, -9), la: V3(0, 1, 0), lb: V3(0, 1, 0), fov: [58, 58]},     // 14 victory orbit
+];
+/* crash events from the script's count math: 2 + 5 + 3 + 90 = 100 */
+{
+  let idx = 0;
+  const add = (point, t0, dur) => { crashEvents.push({idx: idx++, t0, dur, point}); };
+  add(CRASH_POINTS.city[0], lineStart(3) + 0.9, 0.55);
+  add(CRASH_POINTS.city[1], lineStart(3) + 1.8, 0.55);
+  CRASH_POINTS.bridge.forEach((p, k) => add(p, lineStart(5) + 0.5 + k * 0.45, 0.55));
+  CRASH_POINTS.water.forEach((p, k) => add(p, lineStart(8) + 0.6 + k * 0.7, 0.8));
+  const t13 = lineStart(12), span = (lineEnd(12) - t13) * 0.85;
+  CRASH_POINTS.cliff.forEach((p, k) => add(p, t13 + (k / 90) * span, 1.15));
+  crashEvents.sort((a, b) => a.idx - b.idx);
+  for (const ev of crashEvents) drones[ev.idx].crashEv = ev;
+}
+
+/* ---------------- per-frame updates (all pure in t) ---------------- */
+const _v1 = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3();
+const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _s = new THREE.Vector3(1, 1, 1), _zero = new THREE.Vector3(0, 0, 0);
+const L7 = lineStart(6);
+function flyPos(d, t, out) {
+  const k = t < L7 ? 1 : Math.max(0.78, 1 - (t - L7) * 0.25);
+  heliPosAt(t - d.delay * k, out);
+  const pulse = 1 + 0.05 * Math.sin(t * 2.2 + d.bobPh);
+  out.addScaledVector(d.off, pulse);
+  out.y += Math.sin(t * 3.1 + d.bobPh) * d.bobAmp * 0.4;
+  return out;
+}
+function updateHeli(t) {
+  heliPosAt(t, _v1);
+  heliPosAt(t + 0.06, _v2).sub(_v1);
+  heli.position.copy(_v1);
+  const yaw = Math.atan2(-_v2.x, -_v2.z);
+  const pitch = Math.atan2(_v2.y, Math.hypot(_v2.x, _v2.z) + 0.001);
+  const i = lineAt(t);
+  const bank = Math.sin(t * 1.7) * 0.16 + (LINE_BANK[i] || 0) * sstep((t - lineStart(i)) / Math.max(0.01, lineEnd(i) - lineStart(i)));
+  heli.rotation.order = 'YXZ';
+  heli.rotation.set(pitch, yaw, bank);
+  mainRotor.rotation.y = t * 46;
+  tailRotor.rotation.x = t * 58;
+  searchCone.material.opacity = (i === 5 || i === 12 || i === 13) ? 0.11 + 0.03 * Math.sin(t * 9) : 0.04;
+  const tl = heli.getObjectByName('tailLight');
+  if (tl) tl.material.color.setHex(Math.sin(t * 6) > 0 ? 0xff2222 : 0x661111);
+  sun.position.copy(_v1).add(_v3.set(120, 180, 60));
+  sun.target.position.copy(_v1);
+}
+function updateDrones(t) {
+  const blink = Math.sin(t * 7) > 0.35;
+  droneEye.material.color.setHex(blink ? 0xff2020 : 0x5a0d0d);
+  const propSpin = t * 90;
+  for (let i = 0; i < DRONE_N; i++) {
+    const d = drones[i], ev = d.crashEv;
+    let dead = false, spin = 0;
+    if (ev && t >= ev.t0) {
+      const p = (t - ev.t0) / ev.dur;
+      if (p >= 1) dead = true;
+      else {
+        flyPos(d, ev.t0, _v2);
+        const e2 = p * p * (3 - 2 * p);
+        _v1.copy(_v2).lerp(ev.point, e2);
+        _v1.y -= Math.sin(p * Math.PI) * 1.2;
+        spin = p * 9;
+      }
+    }
+    if (!dead && !(ev && t >= ev.t0)) flyPos(d, t, _v1);
+    if (dead) {
+      _m.compose(_zero, _q.identity(), _zero);
+      droneBody.setMatrixAt(i, _m); droneArm.setMatrixAt(i, _m); droneEye.setMatrixAt(i, _m);
+      for (let k = 0; k < 4; k++) droneProp.setMatrixAt(i * 4 + k, _m);
+      continue;
+    }
+    _e.set(spin, spin * 0.7, spin * 0.4); _q.setFromEuler(_e);
+    _m.compose(_v1, _q, _s.set(1, 1, 1));
+    droneBody.setMatrixAt(i, _m); droneArm.setMatrixAt(i, _m);
+    _v3.copy(_v1); _v3.z -= 0.43; _v3.y += 0.02;
+    _m.compose(_v3, _q, _s); droneEye.setMatrixAt(i, _m);
+    for (let k = 0; k < 4; k++) {
+      _v3.set(_v1.x + (k % 2 ? 0.52 : -0.52), _v1.y + 0.18, _v1.z + (k < 2 ? 0.52 : -0.52));
+      _e.set(0, propSpin + k * 1.7, 0); _q.setFromEuler(_e);
+      _m.compose(_v3, _q, _s); droneProp.setMatrixAt(i * 4 + k, _m);
+    }
+  }
+  droneBody.instanceMatrix.needsUpdate = true;
+  droneArm.instanceMatrix.needsUpdate = true;
+  droneProp.instanceMatrix.needsUpdate = true;
+  droneEye.instanceMatrix.needsUpdate = true;
+}
+function updateFX(t) {
+  let fi = 0, si = 0;
+  for (const ev of crashEvents) {
+    const hitT = ev.t0 + ev.dur;
+    const isWater = ev.point.y < 1;
+    if (isWater && si < splashes.length) {
+      const s = splashes[si++], age = t - hitT;
+      if (age >= 0 && age < 1.1) {
+        s.ring.visible = true;
+        s.ring.position.set(ev.point.x, 0.35, ev.point.z);
+        const sc = 1 + age * 10; s.ring.scale.set(sc, sc, sc);
+        s.ring.material.opacity = 0.75 * (1 - age / 1.1);
+      } else s.ring.visible = false;
+    }
+    if (fi < flashes.length) {
+      const f = flashes[fi++], age = t - hitT;
+      if (age >= 0 && age < 0.55) {
+        f.sp.visible = true;
+        f.sp.position.copy(ev.point);
+        const sc = 4 + age * 34; f.sp.scale.set(sc, sc, 1);
+        f.sp.material.opacity = 1 - age / 0.55;
+      } else f.sp.visible = false;
+    }
+  }
+  for (; fi < flashes.length; fi++) flashes[fi].sp.visible = false;
+  for (; si < splashes.length; si++) splashes[si].ring.visible = false;
+}
+function updateStreaks(t) {
+  const i = lineAt(t);
+  const fast = (i === 6 || i === 10 || i === 11);
+  streaks.material.opacity = fast ? 0.5 : 0.0;
+  if (!fast) return;
+  for (let k = 0; k < streakPos.length / 3; k++) {
+    streakPos[k * 3] = camera.position.x + Math.sin(k * 12.9898) * 26;
+    streakPos[k * 3 + 1] = camera.position.y + Math.cos(k * 7.13) * 15;
+    streakPos[k * 3 + 2] = camera.position.z + 45 - ((k * 7.31 + t * 175) % 90);
+  }
+  streaks.geometry.attributes.position.needsUpdate = true;
+}
+function updateFilm(t) {
+  updateHeli(t);
+  updateDrones(t);
+  updateFX(t);
+}
+
+/* ---------------- frame entry ---------------- */
+renderer.shadowMap.autoUpdate = false;
+let lastShadow = -100;
+const _cp = new THREE.Vector3(), _ct = new THREE.Vector3();
+window.__renderFrame = (n) => {
+  const t0 = performance.now();
+  const t = n / FPS;
+  const i = lineAt(t);
+  const S = SHOTS[i];
+  const p = sstep((t - lineStart(i)) / Math.max(0.01, lineEnd(i) - lineStart(i)));
+  heliPosAt(t, _v1);
+  _cp.copy(_v1).add(_v2.copy(S.a).lerp(S.b, p));
+  _cp.x += Math.sin(t * 2.7) * 0.35; _cp.y += Math.sin(t * 3.4) * 0.28;
+  _ct.copy(_v1).add(_v2.copy(S.la).lerp(S.lb, p));
+  camera.position.copy(_cp);
+  camera.lookAt(_ct);
+  camera.fov = lerp(S.fov[0], S.fov[1], p);
+  camera.updateProjectionMatrix();
+  skyDome.position.copy(_cp);
+  updateFilm(t);
+  updateStreaks(t);
+  if (n - lastShadow >= 10) { renderer.shadowMap.needsUpdate = true; lastShadow = n; }
+  renderer.render(scene, camera);
+  window.__lastMs = performance.now() - t0;
+  return window.__lastMs;
+};
+
+/* ---------------- gates + logs ---------------- */
+function saturationOfCurrentRender() {
+  const c2 = document.createElement('canvas'); c2.width = 135; c2.height = 240;
+  const g2 = c2.getContext('2d');
+  g2.drawImage(renderer.domElement, 0, 0, 135, 240);
+  const d = g2.getImageData(0, 0, 135, 240).data;
+  let sat = 0, n = 0;
+  for (let px = 0; px < d.length; px += 16) {
+    const r = d[px] / 255, g = d[px + 1] / 255, b = d[px + 2] / 255;
+    const mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+    sat += mx === 0 ? 0 : (mx - mn) / mx; n++;
+  }
+  return sat / n;
+}
+{
+  const probeFrame = Math.round((lineStart(3) + 1.2) * FPS);
+  window.__renderFrame(probeFrame);
+  console.log('SATURATION_MEAN ' + saturationOfCurrentRender().toFixed(3) + ' (gate >= 0.45)');
+  const activeEnd = DRONE_N - crashEvents.length;
+  console.log('SCENE_OK drones=' + DRONE_N + ' heli=1 scenes=4 lines=' + beats.length);
+  console.log('CRASH_PLAN city=2 bridge=5 water=3 cliff=90 total=' + crashEvents.length + ' activeAtEnd=' + activeEnd);
+  console.log('FILM_OK total_frames=' + TOTAL_F + ' lines=' + beats.length + ' duration_s=' + BEATMAP.total.toFixed(2));
+  window.__renderFrame(0);
+}
+if (PAGE_MODE === 'proof') {
+  const shot = qs.get('shot') || 'a';
+  const li = shot === 'b' ? 5 : 0;
+  const f = Math.round((lineStart(li) + (lineEnd(li) - lineStart(li)) / 2) * FPS);
+  window.__renderFrame(f);
+  console.log('PROOF shot=' + shot + ' frame=' + f);
+}
+window.__dbg = (t) => {
+  const p = flyPos(drones[0], t, new THREE.Vector3());
+  const p50 = flyPos(drones[50], t, new THREE.Vector3());
+  return {d0: p.toArray(), d50: p50.toArray(), heli: heli.position.toArray(),
+          cam: camera.position.toArray(), count: drones.length};
+};
+window.__READY = true;
+</script>
+</body>
+</html>
