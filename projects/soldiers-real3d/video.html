@@ -1049,6 +1049,15 @@ function partMatrix(name, P) {
     const slung = new THREE.Matrix4().multiplyMatrices(U, TM(0.40, 1.00, 0.05, 0.12, 0, Math.PI - 0.10));
     Rf = blendM(Rf, slung, P.rifleS);
   }
+  /* FILM (V1 salute): P.salRifle 0..1 blends the rifle from the chest
+     carry to a VERTICAL hang at the LEFT side (muzzle up, butt down at
+     the left thigh), so a saluting hero's rifle leaves the chest/face
+     line entirely and is held by the left hand alone — handL tracks
+     GRIP_FRONT through this same blended Rf, by construction. */
+  if (P.salRifle) {
+    const vert = new THREE.Matrix4().multiplyMatrices(U, TM(-0.40, 1.04, 0.07, 0.05, 0, -0.04));
+    Rf = blendM(Rf, vert, P.salRifle);
+  }
   const up = (x, y, z, ex = 0, ey = 0, ez = 0) => new THREE.Matrix4().multiplyMatrices(U, TM(x, y, z, ex, ey, ez));
   const hd = (x, y, z, ex = 0, ey = 0, ez = 0) => new THREE.Matrix4().multiplyMatrices(Hd, TM(x, y, z, ex, ey, ez));
   const rf = (x, y, z, ex = 0, ey = 0, ez = 0) => new THREE.Matrix4().multiplyMatrices(Rf, TM(x, y, z, ex, ey, ez));
@@ -1775,7 +1784,12 @@ function heroFrame(h, ch) {
     for (const n of ARM_R) need.add(n);   // right hand tracks the blended rifle until the handshake override takes it
   }
   /* FILM salute (V1): right hand to the brim, head straightens as the
-     arm rises; the rifle stays in the left hand in its chest carry.
+     arm rises — AND the rifle leaves the chest: P2.salRifle blends it
+     to a vertical hang at the left side, held by the left hand alone
+     (handL follows GRIP_FRONT through the blended rifle matrix in
+     partMatrix). Without this the rifle + sling stayed in the base
+     chest carry buildHero placed at load, diagonal across the
+     chest/face, and the raised arm read as standard two-hand carry.
      The hand target is recomputed through the STRAIGHTENED head
      matrix, and the untagged face extras ride along via a headM
      delta from their base transforms, so eyes/brows stay glued. */
@@ -1784,10 +1798,13 @@ function heroFrame(h, ch) {
     const s = salOn ? ch.saluteS : 0;
     P2 = P2 || Object.assign({}, h.P);
     P2.headYaw = h.P.headYaw * (1 - s);
+    P2.salRifle = s;
     _v1.lerpVectors(h.gripHand, applyTo(headM(P2), ...SALUTE_PT), s);
     _v2.lerpVectors(h.gripElb, h.saluteElb, s);
     P2.handROver = [_v1.x, _v1.y, _v1.z]; P2.elbROver = [_v2.x, _v2.y, _v2.z];
     ARM_R.forEach(n => need.add(n));
+    for (const n of GUN_PARTS) need.add(n);
+    for (const n of ARM_L) need.add(n);
     HEAD_PARTS.forEach(n => need.add(n));
     const D = new THREE.Matrix4().multiplyMatrices(headM(P2), new THREE.Matrix4().copy(headM(h.P)).invert());
     for (const e of h.headExtras) {
@@ -1803,7 +1820,7 @@ function heroFrame(h, ch) {
   if (P2) { rePlace(h, P2, [...need]); filmAnimActive = true; }
   const hideR = (armOn && ch.armS > 0.4) || (salOn && ch.saluteS > 0.4) || (rifleOn && ch.rifleS > 0.4);
   if (hideR !== h._finHide) { for (const m of h.finsR) m.visible = !hideR; h._finHide = hideR; }
-  const hideL = rifleOn && ch.rifleS > 0.4;
+  const hideL = (rifleOn && ch.rifleS > 0.4) || (salOn && ch.saluteS > 0.4);   // salute: left fingers would hang at the old chest-carry handguard — hide them like the V2 sling does; the mitt stays on the moved handguard
   if (hideL !== h._finHideL) { for (const m of h.finsL) m.visible = !hideL; h._finHideL = hideL; }
   h._sw = swingOn; h._arm = armOn; h._cr = crOn; h._rf = rifleOn;
 }
@@ -1946,6 +1963,28 @@ window.__renderFrame = (n) => {
   window.__lastMs = performance.now() - t0;
   return window.__lastMs;
 };
+/* SALUTE_FRAME integration check (V1): drive the REAL frame path —
+   updateFilm() in driver order for frames 1275 (line 13 mid) and 1453
+   (line 15 mid) — then measure the PLACED right-hand part mesh against
+   the PLACED brim part mesh, in world space. Unlike SALUTE_OK (which
+   evaluates partMatrix in isolation and cannot see channel/data-flow
+   failures), this fails if heroFrame/updateFilm ever stop delivering
+   the salute to the meshes. Resets to frame 0 afterwards so the
+   driver's own frame sequence starts from a clean base pose. */
+if (FILM_V === 1) {
+  const saluteFrameDist = (h) => {
+    h.grp.updateMatrixWorld(true);
+    const hand = h.parts.handR.getWorldPosition(new THREE.Vector3());
+    const brim = h.parts.brim.getWorldPosition(new THREE.Vector3());
+    const dir = new THREE.Vector3(hand.x - brim.x, 0, hand.z - brim.z).normalize();
+    return hand.distanceTo(brim.clone().addScaledVector(dir, 0.212));
+  };
+  updateFilm(1275 / 30);
+  console.log('SALUTE_FRAME f1275 in=' + saluteFrameDist(IN_CMD).toFixed(3) + ' (world m, target < 0.05)');
+  updateFilm(1453 / 30);
+  console.log('SALUTE_FRAME f1453 in=' + saluteFrameDist(IN_CMD).toFixed(3) + ' us=' + saluteFrameDist(US_CMD).toFixed(3) + ' (world m, target < 0.05)');
+  updateFilm(0);
+}
 console.log('FILM_OK v=' + FILM_V + ' total_frames=' + TOTAL_F + ' lines=' + BEATMAP.beats.length);
 
 window.__READY = true;
