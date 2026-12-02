@@ -2,7 +2,7 @@
 <html>
 <head>
 <meta charset="utf-8">
-<title>10 Warships vs 10 Fighter Jets — VIDEO V4 FILM (timed build)</title>
+<title>10 Warships vs 10 Fighter Jets — VIDEO V5 FILM (timed build)</title>
 <style>html,body{margin:0;padding:0;background:#000;overflow:hidden}canvas{display:block}</style>
 <script type="importmap">
 {"imports":{"three":"./vendor/three.module.js"}}
@@ -49,15 +49,15 @@ const skyFrag = `
   varying vec3 vDir; uniform vec3 sunDir;
   void main(){
     float h = clamp(vDir.y, -0.08, 1.0);
-    vec3 zen = vec3(0.05, 0.27, 0.70);
-    vec3 mid = vec3(0.20, 0.47, 0.85);
-    vec3 hor = vec3(0.78, 0.86, 0.94);
+    vec3 zen = vec3(0.04, 0.24, 0.72);
+    vec3 mid = vec3(0.16, 0.43, 0.88);
+    vec3 hor = vec3(0.70, 0.82, 0.94);
     vec3 col = mix(hor, mid, smoothstep(0.0, 0.22, h));
     col = mix(col, zen, smoothstep(0.18, 0.75, h));
     float s = max(dot(normalize(vDir), normalize(sunDir)), 0.0);
     col += vec3(1.0, 0.82, 0.55) * pow(s, 350.0) * 3.0;   // sun disc
     col += vec3(1.0, 0.72, 0.42) * pow(s, 18.0) * 0.32;   // warm glow (round 6: warmer + stronger)
-    col += vec3(0.45, 0.55, 0.70) * pow(1.0 - abs(vDir.y), 6.0) * 0.12; // horizon sheen
+    col += vec3(0.45, 0.55, 0.70) * pow(1.0 - abs(vDir.y), 6.0) * 0.08; // horizon sheen (V5: paler wash trimmed for the frame-0 gate)
     gl_FragColor = vec4(col, 1.0);
   }`;
 const skyMat = new THREE.ShaderMaterial({side: THREE.BackSide, depthWrite: false, fog: false,
@@ -166,7 +166,7 @@ const seaGeo = new THREE.PlaneGeometry(5200, 5200, 190, 190);
   seaGeo.computeVertexNormals();
 }
 const sea = new THREE.Mesh(seaGeo, new THREE.MeshStandardMaterial({
-  color: 0x0a4675, roughness: 0.16, metalness: 0.0, // round 6: deeper blue (was 0x0d4a73) for the colour gate
+  color: 0x07487e, roughness: 0.16, metalness: 0.0, // round 6: deeper blue (was 0x0d4a73) for the colour gate
   normalMap: makeNormalTex(), normalScale: new THREE.Vector2(0.55, 0.55), envMapIntensity: 1.3,
 }));
 sea.rotation.x = -Math.PI / 2;
@@ -1002,11 +1002,11 @@ function buildJet(code) {
 }
 
 /* ================= VIDEO BUILD: timed animation driven by the N1 stem beat map =================
-   Stem 61.219 s @ 30 fps = 1837 frames (EN V4 FILM; V1 beat times remapped via WARP4 onto the V4 stem; 30 shots; captain + pilot on the L15 pose engine). Cuts ONLY on narration line starts
+   Stem 61.221 s @ 30 fps = 1837 frames (EN V5 FILM; V1 beat times remapped via WARP5 onto the V5 stem; 17 shots, one per line; captain + pilot on the L15 pose engine, V5 acts). Cuts ONLY on narration line starts
    (shot boundaries = gap midpoints). All motion is a pure function of t, so
    any frame can be rendered independently (chunk-safe). Materials / sea /
    sky / light are the approved proof build, untouched. */
-const V4_TEST_BUILD = false; // V4 FILM build (build_html_v4.py --film leaves this false)
+const V4_TEST_BUILD = false; // V5 FILM build (build_html_v5.py leaves this false)
 const FPS = 30, TOTAL_FRAMES = 1837;
 const V4_TEST = V4_TEST_BUILD || new URLSearchParams(location.search).get('test') === 'v4walk';
 const TOTAL_USE = V4_TEST ? 150 : TOTAL_FRAMES;
@@ -1014,7 +1014,7 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const sstep = (a, b, x) => { const u = clamp((x - a) / (b - a), 0, 1); return u * u * (3 - 2 * u); };
 const rotY = (v, th) => new THREE.Vector3(v.x * Math.cos(th) + v.z * Math.sin(th), v.y, -v.x * Math.sin(th) + v.z * Math.cos(th));
 /* V2 time warp: V1 beat time -> V2 beat time (anchors = line boundaries) */
-const WARP = [[0, 0.0], [4.85, 3.977], [8.72, 4.327], [12.76, 7.373], [14.5, 11.6], [23.93, 22.219], [28.85, 25.62], [32.21, 27.923], [34.6, 37.952], [37.7, 40.032], [39.4, 42.254], [40.5, 42.634], [41.5, 42.784], [42.8, 42.934], [46.6, 43.604], [46.89, 43.874], [47.6, 44.754], [48.35, 45.45], [49.3, 46.154], [50.05, 46.855], [50.6, 47.3], [51.8, 47.849], [53.62, 50.5], [56.87, 53.469], [61.284, 61.219]]; // WARP4 (V4 film): V1 beat -> V4 stem
+const WARP = [[0, 0.0], [4.85, 2.513], [8.72, 2.863], [12.76, 7.602], [14.5, 11.498], [23.93, 21.732], [26.4, 23.3], [28.85, 24.837], [32.21, 28.104], [34.6, 37.522], [37.7, 38.921], [39.4, 41.862], [40.5, 42.282], [41.5, 42.432], [42.8, 42.582], [46.6, 44.8], [46.89, 45.1], [47.6, 45.7], [48.35, 46.58], [49.3, 47.3], [50.05, 48.6], [50.6, 49.1], [51.8, 49.9], [53.62, 51.5], [56.87, 52.93], [61.284, 61.221]]; // WARP5 (V5 film): V1 beat -> V5 stem
 function wT(t) { if (t <= 0) return 0; for (let i = 1; i < WARP.length; i++) { if (t <= WARP[i][0]) { const a = WARP[i - 1], b = WARP[i]; return a[1] + (b[1] - a[1]) * (t - a[0]) / (b[0] - a[0]); } } return WARP[WARP.length - 1][1]; }
 const WK = keys => keys.map(k => [wT(k[0]), k[1], k[2], k[3]]);
 function interpKeys(keys, t) { // keys: [[t,x,y,z],...] catmull-rom over values
@@ -1036,7 +1036,7 @@ const SHIP_PLAN = [ // same approved layout as the proof (hero first)
   [-150, -255, 8, 1.02, '01'],
 ];
 const SHIP_SPEED = 5;
-const turnAt = t => 0.055 * sstep(53.869, 56.621, t); // V4 FILM: fleet slow turn on line 16 (baked), then holds
+const turnAt = t => 0.055 * sstep(53.330, 57.098, t); // V5 FILM: fleet slow turn on line 16 (baked), then holds
 const ships = [];
 for (let i = 0; i < SHIP_PLAN.length; i++) {
   const [x, z, yawDeg, s, num] = SHIP_PLAN[i];
@@ -1085,10 +1085,10 @@ for (let i = 0; i < 10; i++) {
   const slotSeg = {t0: 0, mode: 'slot', slot: i};
   let segs = [slotSeg];
   if (i === 0) segs = [
-    {t0: 0, mode: 'keysH', keys: HOOK1}, {t0: wT(13.6), mode: 'slot', slot: 0}, // V4 FILM: rejoin as the HOOK keys end
+    {t0: 0, mode: 'keysH', keys: HOOK1}, {t0: wT(13.6), mode: 'slot', slot: 0}, // V5 FILM: rejoin as the HOOK keys end
     {t0: wT(34.6), mode: 'keysH', keys: MISS1}, {t0: wT(41.5), mode: 'slot', slot: 0},
     {t0: wT(46.6), mode: 'keysH', keys: BOMB1}, {t0: wT(51.8), mode: 'slot', slot: 0}];
-  if (i === 1) segs = [{t0: 0, mode: 'keysH', keys: HOOK2}, {t0: wT(13.6), mode: 'slot', slot: 1}]; // V4 FILM: rejoin as the HOOK keys end
+  if (i === 1) segs = [{t0: 0, mode: 'keysH', keys: HOOK2}, {t0: wT(13.6), mode: 'slot', slot: 1}]; // V5 FILM: rejoin as the HOOK keys end
   if (i === 2) segs = [{t0: 0, mode: 'slot', slot: 2}, {t0: wT(23.9), mode: 'keysF', keys: STREAK3}, {t0: wT(29.6), mode: 'slot', slot: 2}];
   if (i === 3) segs = [{t0: 0, mode: 'slot', slot: 3}, {t0: wT(18.1), mode: 'keysF', keys: BREAK4}, {t0: wT(24.6), mode: 'slot', slot: 3}];
   if (i === 4) segs = [{t0: 0, mode: 'slot', slot: 4}, {t0: wT(42.8), mode: 'keysF', keys: BANK5}, {t0: wT(47.6), mode: 'slot', slot: 4}];
@@ -1111,6 +1111,19 @@ function jetPosAt(jet, t) {
   }
   return p;
 }
+
+
+/* V5: three jets break apart in L12 and go down (count continuity: L12
+   3 down + 7 charging; L16 closes 3 down + 7 home). Dive keys are
+   ABSOLUTE V5 times in fleet space (not WK-warped); interpKeys clamps
+   past the last key, so each wreck holds its sea position (drifting
+   with the fleet centre, as wreckage on the current does). */
+const V5_DOWN = [
+  [5, 39.30, [-40, 95, 260], [-52, 40, 190], [-60, 3, 120]],
+  [6, 39.95, [80, 120, 300], [88, 45, 160], [90, 3, 40]],
+  [7, 40.60, [-120, 105, 240], [-30, 38, 235], [-10, 3, 220]],
+];
+for (const [ji, tb, k1, k2, k3] of V5_DOWN) jets[ji].segs.push({ t0: tb, mode: 'keysF', keys: [[tb, k1[0], k1[1], k1[2]], [tb + 2.6, k2[0], k2[1], k2[2]], [tb + 5.2, k3[0], k3[1], k3[2]]] });
 
 /* ================= V3.1 ADDITIONS: pilot-POV kit + bridge & CIC interiors =================
    V3.1 FINISHING PASS (Abid rejected the V3 stills: "ekdam simple, koi finishing
@@ -1147,8 +1160,8 @@ function jetPosAt(jet, t) {
 const heroLocal = (x, y, z) => hero.g.localToWorld(new THREE.Vector3(x, y, z));
 /* what the pilot is aiming at in each POV shot (S7: the fleet; S12: the hero's fore deck) */
 function povAimAt(t) {
-  if (t >= 26.720 && t < 27.733) return heroPointAt(t, 0, 12, 30); // V4 FILM: L8b POV aim = the flagship ahead // V3.2 final: fleet-centre aim KEPT (A/B-proven — aiming at the nearest ship rolled the cockpit diagonally across the mid-shot frames; the centre aim keeps the panel level) but raised +6 -> +25: in the steep look-down the hulls project 0.5–0.9 NDC above the waterline centre, so aiming higher centres the visible cluster in the HUD band
-  if (t >= 999.0 && t < 999.9) return heroPointAt(t, 0, 11, 42);
+  if (t >= 25.586 && t < 29.478) return fleetCentreAt(t).add(new THREE.Vector3(0, 25, 0)); // V3.2 final: fleet-centre aim KEPT (A/B-proven — aiming at the nearest ship rolled the cockpit diagonally across the mid-shot frames; the centre aim keeps the panel level) but raised +6 -> +25: in the steep look-down the hulls project 0.5–0.9 NDC above the waterline centre, so aiming higher centres the visible cluster in the HUD band
+  if (t >= 43.966 && t < 47.618) return heroPointAt(t, 0, 11, 42);
   return null;
 }
 const POV_EYE = new THREE.Vector3(0, 1.50, 12.30); // must match drawHUDV3's projection eye — V3.1 round 3: raised 0.14 (camera near = 0.5 clips the helmet, whose surface stays < 0.5 m away) so the view grazes less across the nose deck in off-axis frames
@@ -1160,8 +1173,8 @@ function pilotPOV(t, drop) { // eye at jet 1's pilot head; view = jet axis blend
   const A = povAimAt(t);
   if (A) {
     let k;
-    if (t < 27.733) { const u = clamp((t - 26.720) / (27.733 - 26.720), 0, 1); k = 0.82 * Math.pow(Math.sin(Math.PI * u), 0.9) * (1 - sstep(0.62, 0.88, u)); } // V3.2: blend 0.72 -> 0.82 (with drop 4.5 -> 3.0 in make_tail) so the fleet centres in the HUD mid-dive instead of riding the top edge; tail decay kept — in the overflight (u>0.75) the fleet is below/behind, and a strong aim blend left the frame 60% cockpit (f860); the pilot levels his gaze as he passes over
-    else { const u = clamp((t - 999.0) / (999.9 - 999.0), 0, 1); k = 0.85 * sstep(0.02, 0.3, u) * (1 - 0.6 * sstep(0.45, 0.75, u)); } // V3.1 round 3: after the bomb release (u≈0.45) the blend decays to a 0.34 floor — the pilot looks back toward where he's flying in the pull-out, so the aim (now behind him) can't drag the view into the fuselage
+    if (t < 29.478) { const u = clamp((t - 25.586) / (29.478 - 25.586), 0, 1); k = 0.82 * Math.pow(Math.sin(Math.PI * u), 0.9) * (1 - sstep(0.62, 0.88, u)); } // V3.2: blend 0.72 -> 0.82 (with drop 4.5 -> 3.0 in make_tail) so the fleet centres in the HUD mid-dive instead of riding the top edge; tail decay kept — in the overflight (u>0.75) the fleet is below/behind, and a strong aim blend left the frame 60% cockpit (f860); the pilot levels his gaze as he passes over
+    else { const u = clamp((t - 43.966) / (47.618 - 43.966), 0, 1); k = 0.85 * sstep(0.02, 0.3, u) * (1 - 0.6 * sstep(0.45, 0.75, u)); } // V3.1 round 3: after the bomb release (u≈0.45) the blend decays to a 0.34 floor — the pilot looks back toward where he's flying in the pull-out, so the aim (now behind him) can't drag the view into the fuselage
     tgt.lerp(A, k);
     /* V3.1 eye-check fix: never look more than 52° off the jet's nose. Without
        this, once the jet overflies the aim ship the blended target swings
@@ -1182,8 +1195,8 @@ function pilotPOV(t, drop) { // eye at jet 1's pilot head; view = jet axis blend
      only (the eye stays at the pilot's head, so the HUD target box, which is
      projected from POV_EYE, stays registered). Strongest mid-dive in S7,
      milder on the S12 run. Sub-degree amplitude: life, not camera shake. */
-  const inDive = t >= 26.720 && t < 27.733;
-  const bf = inDive ? Math.sin(Math.PI * clamp((t - 26.720) / 1.013, 0, 1)) : 0.65;
+  const inDive = t >= 25.586 && t < 29.478;
+  const bf = inDive ? Math.sin(Math.PI * clamp((t - 25.586) / 3.892, 0, 1)) : 0.65;
   tgt.x += bf * (0.55 * Math.sin(t * 9.1) + 0.30 * Math.sin(t * 15.7 + 1.2));
   tgt.y += bf * (0.42 * Math.sin(t * 11.3 + 0.6) + 0.22 * Math.sin(t * 19.3));
   return [eye, tgt];
@@ -1958,6 +1971,14 @@ function v3Tick(t) {
 }
 /* ================= end V3.1 additions ================= */
 
+/* ================= V5: L15 POSE-ENGINE PORT (V5 engine round: ANIMATION_NOTES §7) =================
+   V5 changes vs the V4 port (visemes / face canvas / youngman head build UNTOUCHED):
+   v4PoseAt per-entry prm fade (default 6); v4ActWalk leanAdd + armDamp;
+   v4ActIdle breathScale; v4ActTalk gBlock/gSet/noGest; v4ActPoint keepGripL
+   + leg-target prm; NEW acts v4ActBinoc / v4ActFlinch (depth-prm) /
+   v4ActStick / v4ActRelease / v4ActCrank — all pure functions of frame.
+   Root travel law (generalised integrator, §1.2):
+   rootSpeed(pace, amp) = pace * 0.674 * V4_SC * (sin(0.44*amp)/sin(0.44)).
 /* ================= V4: L15 POSE-ENGINE PORT (Abid's V4 order, 2026-12-02) =================
    Abid rejected the V3 film: "animation game jaisa" — the V3.4 figures are
    single static poses on shoulder pivots. V4 ports the L1 kit's pose engine
@@ -1976,7 +1997,7 @@ function v3Tick(t) {
    hero fore deck — the captain walks (L15 walk), grips the fore railing
    (IK, both hands), and speaks SCRIPT_V4 line 5 in the character voice. */
 
-const V4_WORDS = [["Steady...", 0.0, 0.764], ["let", 0.764, 1.018], ["them", 1.018, 1.357], ["come", 1.357, 1.697], ["closer.", 1.697, 2.29], ["Closer.", 2.29, 2.884]]; // V4 FILM: line 5 word table from voice/timings_v4.json (MAI_03 @110, treated)
+const V4_WORDS = [["Hold", 0.0, 0.214], ["fire.", 0.214, 0.482], ["Let", 0.482, 0.642], ["them", 0.642, 0.856], ["fly", 0.856, 1.017], ["straight", 1.017, 1.444], ["into", 1.444, 1.658], ["the", 1.658, 1.819], ["trap.", 1.819, 2.086]]; // V5 FILM: line 5 word table from voice/timings_v5.json (MAI_03 @110, treated)
 const V4_LINE_T0 = 1.6;               // clip time (s) line 5 starts = frame 48 (re-timed to the MEASURED 3.312 s line; see PACKET_V4)
 const V4_SC = 1.304;                  // kit -> film metre scale (spec §2)
 const v4hash = n => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
@@ -2019,12 +2040,13 @@ function v4Blink(fig, f) {
 }
 
 /* ---------------- actions (spec §3/§4/§5/§8 — numbers verbatim) ---------------- */
-function v4ActIdle(P, f, fig) {
+function v4ActIdle(P, f, fig, prm) {
   const t = f / 30, s = fig.seed;
+  const bs = (prm && prm.breathScale != null) ? prm.breathScale : 1; // V5: breathScale prm (§3.3: 0.35 held breath L10, 1.4 post-blast settle)
   const br = Math.sin(V4_TAU * t / 3.3 + s);
-  P.tsy = 1 + 0.014 * br; P.sh = 0.005 * br; P.hy = 0.004 * br;
+  P.tsy = 1 + 0.014 * bs * br; P.sh = 0.005 * bs * br; P.hy = 0.004 * bs * br;
   const ws = Math.sin(V4_TAU * t / 6.4 + s * 1.3);
-  P.x = 0.01 * ws; P.tilt = -0.02 * ws;
+  P.x = 0.01 * ws * (bs < 1 ? bs : 1); P.tilt = -0.02 * ws * (bs < 1 ? bs : 1); // held breath halves the weight shift too (§2 L10)
   P.hd = 0.03 * Math.sin(V4_TAU * t / 4.7 + s * 1.7) + 0.02 * ws;
   const la = Math.sin(V4_TAU * t / 3.3 + s - 0.7);
   P.aL = [0.09 + 0.02 * la, 0.08 + 0.02 * la, 0]; P.aR = [0.09 + 0.02 * la, 0.08 + 0.02 * la, 0];
@@ -2043,9 +2065,10 @@ function v4ActWalk(P, f, fig, prm) {
   const t = f / 30, ph = V4_TAU * pace * t + fig.seed * 2;
   const l1 = v4LegSide(ph, amp), l2 = v4LegSide(ph + Math.PI, amp);
   P.lL = [l1[0], l1[1], l1[2], 0]; P.lR = [l2[0], l2[1], l2[2], 0];
-  P.aL = [-0.55 * amp * Math.sin(ph - 0.3), 0.18 + 0.45 * v4pos(-Math.sin(ph - 0.7)), 0]; // counter-swing (kit: arms oppose same-side leg)
-  P.aR = [-0.55 * amp * Math.sin(ph + Math.PI - 0.3), 0.18 + 0.45 * v4pos(Math.sin(ph - 0.7)), 0];
-  P.lean = 0.06 * amp;
+  const ad = (prm && prm.armDamp != null) ? prm.armDamp : 1; // V5: armDamp — final-segment swing damping (risk R3: a man reaching for the rail stops swinging that arm)
+  P.aL = [-0.55 * amp * ad * Math.sin(ph - 0.3), 0.18 + 0.45 * v4pos(-Math.sin(ph - 0.7)), 0]; // counter-swing (kit: arms oppose same-side leg)
+  P.aR = [-0.55 * amp * ad * Math.sin(ph + Math.PI - 0.3), 0.18 + 0.45 * v4pos(Math.sin(ph - 0.7)), 0];
+  P.lean = 0.06 * amp + ((prm && prm.leanAdd) || 0); // V5: leanAdd prm (run +0.09, brisk +0.03)
   P.y = 0.014 * amp * v4pos(Math.cos(2 * ph));                       // hip bob, DOUBLE frequency
   P.hy = -0.006 * Math.cos(2 * ph - 0.8);
   P.tsy = 1 + 0.018 * Math.cos(2 * ph + 0.4);
@@ -2080,12 +2103,16 @@ function v4ActTalk(P, f, fig, prm) {
   const q = f - prm.at;                                   // frames since the line started
   const lt = f / 30 - prm.t0;                             // line-local seconds
   const emo = prm.emo || 0.9, s = fig.seed;
-  const blk = Math.floor(q / 16), bt = (q - blk * 16) / 16;
-  const gAt = b => V4_GESTURES[Math.floor(v4hash(s * 3.1 + b * 7.7) * 6) % 6];
+  const gBlock = prm.gBlock || 16;                        // V5: gesture block length prm (§4.2: 16 calm / 8 FIRE)
+  const blk = Math.floor(q / gBlock), bt = (q - blk * gBlock) / gBlock;
+  const gTab = prm.gSet ? prm.gSet.map(i => V4_GESTURES[i]) : V4_GESTURES; // V5: gSet = index list into the stock table (table itself never edited)
+  const gAt = b => gTab[Math.floor(v4hash(s * 3.1 + b * 7.7) * gTab.length) % gTab.length];
   const gp = gAt(blk - 1), gc = gAt(blk), e = v4backOut(bt * 2.4);
-  P.aR = [gp[0] + (gc[0] - gp[0]) * e, gp[1] + (gc[1] - gp[1]) * e, 0]; P.hR = 'open';
-  if (Math.sin(q * 0.11) > 0.3) { P.qL = v4HipHand(-1); P.hL = 'fist'; }  // left hand on hip (IK pose, spec §5/§6)
-  else { P.aL = [0.2 + 0.15 * v4pos(Math.sin(q * 0.17)), 0.6 + 0.6 * v4pos(Math.sin(q * 0.17)), 0]; P.hL = 'open'; }
+  if (!prm.noGest) {                                      // V5: noGest — pilot's arms stay on stick+throttle (§2 L8/L14)
+    P.aR = [gp[0] + (gc[0] - gp[0]) * e, gp[1] + (gc[1] - gp[1]) * e, 0]; P.hR = 'open';
+    if (Math.sin(q * 0.11) > 0.3) { P.qL = v4HipHand(-1); P.hL = 'fist'; }  // left hand on hip (IK pose, spec §5/§6)
+    else { P.aL = [0.2 + 0.15 * v4pos(Math.sin(q * 0.17)), 0.6 + 0.6 * v4pos(Math.sin(q * 0.17)), 0]; P.hL = 'open'; }
+  }
   P.tilt = 0.02 * Math.sin(q * 0.09);
   const [vis, ] = v4VisAt(prm.words, lt, s);
   const open = v4SpeechOpen(prm.words, lt, s);
@@ -2102,7 +2129,10 @@ function v4ActTalk(P, f, fig, prm) {
 function v4ActPoint(P, f, fig, prm) {
   const lf = f - prm.at, e = v4backOut(lf / 9);
   P.aR = [1.52 * e, 0.12, 0]; P.hR = 'point';
-  P.qL = v4HipHand(-1);
+  if (!(prm && prm.keepGripL)) P.qL = v4HipHand(-1);   // V5: keepGripL — left hand STAYS on the rail (film block's grip overlay owns it); stock hip-hand suppressed
+  if (prm && prm.legs) { P.lL = prm.legs[0].slice(); P.lR = prm.legs[1].slice(); } // V5: leg-target prm (L11 brace stance, both triples sum to 0)
+  if (prm && prm.lean != null) P.lean = prm.lean;
+  if (prm && prm.tsy != null) P.tsy = prm.tsy;
   P.turn = 0.25; P.look = 0.8; P.brow = 0.008;
   P.aR[0] += 0.07 * Math.pow(v4pos(Math.sin(f * 0.26 + fig.seed)), 6) * e; // jab
   P.cheek = 0.30; return P;
@@ -2139,23 +2169,133 @@ function v4ActThink(P, f, fig) {
   P.qL = v4TorsoIK(-1, -0.12, 0.28, 0.14, [-0.4, -1, 0.1]); // other arm folded
   P.look = 0.7; P.lookY = 0.5; P.cheek = 0.20; return P;
 }
+/* ================= V5 NEW ACTS (ANIMATION_NOTES §2/§7.2 — pure functions of frame) ================= */
+/* Binoculars watch (L4): both arms torso-IK to the prop at the eyes; braced
+   stance (both triples sum to 0 -> feet flat); head turn/look come from prm
+   (the film block overrides them per frame with the jet-gaze curve). */
+function v4ActBinoc(P, f, fig, prm) {
+  P.qL = v4TorsoIK(-1, -0.085, 1.03, 0.19, [-0.4, -1, 0.15]);
+  P.qR = v4TorsoIK(1, 0.085, 1.03, 0.19, [0.4, -1, 0.15]);   // EYE height (smoke round 1: y 0.60 sat at the chin and the prop read as a phone)
+  P.hL = 'fist'; P.hR = 'fist';                            // holding the prop — the object shapes the hand
+  P.lL = [0.14, -0.22, 0.08, 0]; P.lR = [-0.16, -0.20, 0.36, 0];
+  P.lean = 0.05; P.cheek = 0.12;
+  if (prm && prm.turn != null) P.turn = prm.turn;
+  if (prm && prm.look != null) P.look = prm.look;
+  return P;
+}
+/* Flinch (L7 depth 0.76 / L15 depth 1.0 / L12 turret braces depth 0.6):
+   crouch targets are the L15 blast triple scaled by depth — at depth 0.76
+   they land on the L7 numbers ([0.42,-0.72,0.30], lean 0.29). Feet flat:
+   hip+knee+ankle = 0 at every depth. Grip-tighten is NOT animated here —
+   the film block holds grip k = 1 so the IK pins the hands while the
+   pelvis drop loads the arms (§2 L7). */
+function v4ActFlinch(P, f, fig, prm) {
+  const d = (prm && prm.depth != null) ? prm.depth : 1;
+  P.lL = [0.55 * d, -0.95 * d, 0.40 * d, 0]; P.lR = [0.55 * d, -0.95 * d, 0.40 * d, 0];
+  P.lean = 0.38 * d; P.tilt = 0.05 * d;
+  P.hy = -0.025 * d; P.hd = 0.15 * d; P.lookY = 0.7 * d;   // head duck, face tucks down
+  P.sh = 0.015 * d;                                        // shoulders lift into the hunch
+  P.cheek = 0.32; P.brow = 0.02;                           // shock/surprise register
+  return P;
+}
+/* Stick work (pilot, L8/L13/L14): seated base (feet flat ON THE PEDALS —
+   pelvis solve bypassed by staging, §3.4); right hand IK to the stick top
+   on a MOVING torso-space target; left hand on the throttle; head hunts
+   in 20 f look blocks. The computed stick target is exported on
+   P.stickTx/P.stickTz so the film block tilts the stick PROP from the
+   same numbers (risk R8: one source, hand and stick move as one). */
+function v5StickTarget(f, fig, prm) {
+  const seed = fig.seed;
+  const fm = (prm && prm.freqMul) || 1;                   // L13: correction rate x2, amplitude +-0.06 (§2 L13)
+  const ax = fm > 1 ? 0.06 : 0.045, az = fm > 1 ? 0.06 : 0.05;
+  let tx = 0.10 + ax * Math.sin(f * 0.31 * fm + seed);
+  let tz = 0.26 + az * Math.sin(f * 0.23 * fm + seed * 1.7);
+  const amp = (prm && prm.oscAmp) || 1;
+  tx = 0.10 + (tx - 0.10) * amp; tz = 0.26 + (tz - 0.26) * amp;
+  if (prm && prm.jinks) for (const jf of prm.jinks) {      // hard corrections: target snaps over 3 f (v4sm-shaped)
+    const u = (f - jf) / 3;
+    if (u > 0 && u < 1.6) tx += 0.07 * Math.sin(Math.PI * Math.min(1, u)) * (jf % 2 ? -1 : 1);
+  }
+  return [tx, tz];
+}
+function v4ActStick(P, f, fig, prm) {
+  prm = prm || {};
+  P.lL = [1.25, -1.20, -0.05, 0]; P.lR = [1.25, -1.20, -0.05, 0]; // seated, soles flat on the pedal faces (sum = 0)
+  P.lean = 0.14;                                          // hunched into the stick
+  P.tsy = 1 + 0.014 * Math.sin(V4_TAU * (f / 30) / 2.2 + fig.seed); // adrenaline breath: idle 3.3 s period at 1.5x rate
+  const [tx, tz] = v5StickTarget(f, fig, prm);
+  P.stickTx = tx; P.stickTz = tz;
+  P.qR = v4TorsoIK(1, tx, 0.18, tz, [0.35, -0.15, -1]); P.hR = 'fist';
+  let ltz = 0.18;
+  if (prm.surgeAt != null) { const u = v4sm((f - prm.surgeAt) / 5); ltz = 0.18 + 0.04 * u; } // throttle surge (push-forward at the anchor word)
+  P.qL = v4TorsoIK(-1, -0.24, 0.22, ltz, [-0.35, -0.15, -1]); P.hL = 'fist';
+  if (prm.headSnapAt != null && f >= prm.headSnapAt) { P.turn = 0; P.look = 0; P.lookY = -0.2; } // flagship acquired: dead ahead, eyes up to the sight
+  else {                                                  // hunt blocks: new look target every 20 f, reached over 6 f (precomputed smooth curve, still pure)
+    const blk = Math.floor(f / 20), u = v4sm((f - blk * 20) / 6);
+    const tg = b => [(v4hash(fig.seed * 11.3 + b * 3.7) - 0.5) * 1.1, (v4hash(fig.seed * 13.9 + b * 5.3) - 0.5) * 1.6];
+    const a = tg(blk - 1), b = tg(blk);
+    P.turn = a[0] + (b[0] - a[0]) * u; P.look = a[1] + (b[1] - a[1]) * u;
+  }
+  P.cheek = 0.30;
+  return P;
+}
+/* Release yank (pilot L14, overlay for the LEFT side): anticipation reach
+   (3 f, hand opens) -> pull down-forward over 4 f with backOut -> hold.
+   v5ReleasePhase is the single timeline source: the act (pose space) and
+   the film block (jet-local arm + handle prop) both read it (risk R8). */
+function v5ReleasePhase(f, atF) {
+  if (f < atF - 3) return { phase: 'throttle', k: 0 };
+  if (f < atF) return { phase: 'reach', k: (f - (atF - 3)) / 3 };
+  if (f < atF + 4) return { phase: 'pull', k: v4backOut((f - atF) / 4) };
+  return { phase: 'hold', k: 1 };
+}
+function v4ActRelease(P, f, fig, prm) {
+  const rp = v5ReleasePhase(f, prm.at);
+  if (rp.phase === 'throttle') { P.qL = v4TorsoIK(-1, -0.24, 0.22, 0.18, [-0.35, -0.15, -1]); P.hL = 'fist'; }
+  else if (rp.phase === 'reach') { const u = rp.k; P.aL = [0.30 + 0.35 * u, 0.30 + 0.35 * u, 0]; P.qL = null; P.hL = 'open'; } // hand lifts off the throttle, fingers open
+  else { const u = Math.min(1, rp.k); P.aL = [0.65 + 0.30 * u, 0.65 - 0.30 * u, 0]; P.qL = null; P.hL = 'fist'; }               // the yank: down-forward, fist closes on the handle
+  if (rp.phase === 'pull' || rp.phase === 'hold') P.lookY = 0.6;   // eyes down at the sight for the pull
+  P.relK = Math.max(0, Math.min(1, rp.k));
+  return P;
+}
+/* Crank (turret crews, L9/L12): both hands IK'd to a handwheel rim, wheel
+   angle one rev / 12 f; hands ride opposite rim points. Crew instances are
+   seed-offset by the caller (choreograph stagger — never in sync). */
+function v4ActCrank(P, f, fig, prm) {
+  const a = V4_TAU * (f / 12) + fig.seed * 2;
+  const cx = 0, cy = 0.30, cz = 0.26, r = 0.16;
+  P.qL = v4TorsoIK(-1, cx + r * Math.sin(a), cy + r * Math.cos(a), cz, [-0.4, -1, 0.15]);
+  P.qR = v4TorsoIK(1, cx + r * Math.sin(a + Math.PI), cy + r * Math.cos(a + Math.PI), cz, [0.4, -1, 0.15]);
+  P.hL = 'fist'; P.hR = 'fist';
+  P.lL = [0.14, -0.22, 0.08, 0]; P.lR = [-0.16, -0.20, 0.36, 0];   // braced stance, feet flat
+  P.lean = 0.10; P.cheek = 0.18;
+  return P;
+}
 const V4_ACTS = { idle: v4ActIdle, walk: v4ActWalk, talk: v4ActTalk, point: v4ActPoint,
                   present: v4ActPresent, proud: v4ActProud, cross: v4ActCross,
-                  shrug: v4ActShrug, cheer: v4ActCheer, think: v4ActThink };
-/* sequence: [startFrame, act, params] triples; cross-fade 6 f smoothstep (spec §8) */
+                  shrug: v4ActShrug, cheer: v4ActCheer, think: v4ActThink,
+                  binoc: v4ActBinoc, flinch: v4ActFlinch, stick: v4ActStick,
+                  release: v4ActRelease, crank: v4ActCrank };
+/* sequence: [startFrame, act, params] triples; cross-fade = the entry's own
+   prm fade (V5 §4.1 vocabulary: 3 reflex / 4 crack / 6 default / 8 calm /
+   10 weight returning), default 6 f smoothstep (spec §8) */
 function v4PoseAt(fig, f) {
   const seq = fig.seq; let i = 0;
   for (let k = 0; k < seq.length; k++) if (f >= seq[k][0]) i = k;
   const cur = V4_ACTS[seq[i][1]](v4PoseBase(), f, fig, Object.assign({}, seq[i][2], { at: seq[i][0] }));
   let P = cur;
-  if (i > 0 && f - seq[i][0] < 6) {
+  const fade = (seq[i][2] && seq[i][2].fade) || 6;
+  if (i > 0 && f - seq[i][0] < fade) {
     const prev = V4_ACTS[seq[i - 1][1]](v4PoseBase(), f, fig, Object.assign({}, seq[i - 1][2], { at: seq[i - 1][0] }));
-    P = v4Blend(prev, cur, v4sm((f - seq[i][0]) / 6));
+    P = v4Blend(prev, cur, v4sm((f - seq[i][0]) / fade));
   }
   P.brow += 0.0035 * Math.sin(f * 0.13 + fig.seed * 2.7);   // brow micro-motion, always (spec §5)
   P.blink = v4Blink(fig, f);
   return P;
 }
+/* V5 root-speed law (§1.2): the ONLY root-travel factor, every segment.
+   rootSpeed(pace, amp) = pace * 0.674 * V4_SC * (sin(0.44*amp)/sin(0.44)) */
+function v5RootSpeed(pace, amp) { return pace * 0.674 * V4_SC * (Math.sin(0.44 * amp) / Math.sin(0.44)); }
 
 /* ---------------- 2-bone IK (spec §6) ----------------
    v4BoneQuat: frame for a bone whose geometry extends -Y, bending in the
@@ -2482,36 +2622,52 @@ function testTick(t) {
   V4_SPEAK.update({ vis: P.vis, open: P.open, cheek: P.cheek, brow: P.brow, look: P.look || 0, blink: P.blink || 0, jaw: P.jaw || 0 });
 }
 
-/* ================= V4 FILM: CAPTAIN + PILOT ON THE L15 POSE ENGINE =================
-   Film mode only (V4_TEST false). The jointed captain (buildFigureV4,
-   V3.4 youngman identity, speak face) replaces the two stock bridge
-   figures (bridgeCaptain 'binoculars' + bridgePointer 'point' are
-   hidden — same stations, same officer dress) and plays five windows,
-   each entered/exited on a CUT so the teleports are invisible:
-     W4  bridge MCU      [10.686, 14.453]  think -> proud, gaze on the jets
-     W5  fore deck       [14.453, 17.517]  walk -> rail grip -> SPEAKS line 5
-         (the passed motion test's choreography, generalised: talk act
-         from the line's real word table, walk channels blended out over
-         the settle, IK grip overlay, test camera track + arc)
-     W9  bridge wide     [30.380, 32.855]  point (tracks the jets)
-     W11 bridge wide     [34.795, 37.562]  SPEAKS line 11 ('talkpoint':
-         talk face/visemes + right arm held in the point pose; the first
-         volley flash is keyed to the FIRE! word in the tail's VOLLEYS)
-     W17 fore-deck rail  [59.340, 61.219]  idle -> proud, gaze to camera
-   The PILOT (jets[0], bare youngman head — V3.4 lock) gets a second
-   speak face: he SPEAKS line 8 in the L8a canopy close-up and line 14
-   in L14a (visemes + head motion), tracks the fleet with his head in
-   the L16 wheel shot, and idles (blink + gentle scan) otherwise, so the
-   canopy never holds a frozen face. CIC operators stay the stock V3.4
-   figures (v3Tick sway) per the build brief. */
+/* ================= V5 FILM: CAPTAIN + PILOT ON THE L15 POSE ENGINE =================
+   Film mode only (V4_TEST false). Built per BOSS_PACKET §5 (Packet B) +
+   ANIMATION_NOTES §2/§3/§7 + SHOTPLAN_V5 as amended by Rulings R1/R2/R5/R6.
+   One shot per line (17 shots, cuts only on line boundaries = gap
+   midpoints of the MEASURED timings_v5.json). The jointed captain
+   (buildFigureV4, V3.4 youngman identity, speak face) replaces the stock
+   bridge figures and plays:
+     W4  bridge MCU     [11.498, 15.459]  binoc watch -> lower + smirk (proud, fade 8)
+     W5  fore deck      [15.459, 17.765]  BRISK walk (pace 2.2) -> rail grip -> SPEAKS L5
+     W7  fore-deck rail [21.622, 24.947]  both grips held; FLINCH (depth 0.76, fade 3) on the streak pass
+     W9  bridge wide    [27.894, 31.772]  point, tracking the jets
+     W10/11 fore deck   [31.772, 37.112]  held breath (breathScale 0.35) -> RUN (pace 2.7,
+         amp 1.18, root 2.76 m/s, 3.36 m) -> left grip lands 4 f before the root
+         stops -> POINT full extension on the measured word "FIRE!" (34.903 s,
+         seq fade 4, keepGripL, brace legs) -> SPEAKS L11 face (gBlock 8, gSet capped)
+     W15 fore-deck rail [48.568, 52.820]  BLAST REACTION at F0 = bombHit: flinch
+         depth 1.0 (fade 3) + 3 f deck jolt -> right grip slips to 0.55 and
+         slides 0.18 m aft, then off -> recovery step aft (pace 2.2, -0.44 m)
+         + shuffle (amp 0.5, -0.23 m) -> re-grip (staggered) -> settle
+         breathScale 1.4 decaying -> deck check gaze sweep
+     W16 rail           [52.820, 57.208]  idle, both grips (crane-wide posture)
+     W17 rail           [57.208, 61.221]  idle -> proud, grips held, gaze to camera
+   STAGING NOTE (packet vs measured timings): "FIRE!" is the FIRST word of
+   L11 (34.903 s, 3 frames after the L11 boundary), so the 36-frame run
+   cannot fit inside L11's shot. The run therefore starts at f1004, in the
+   last 1.2 s of L10's shot — whose camera is restaged to the flagship
+   fore deck (still a near-still slow push; the hush breaks INTO the run,
+   cut on action at the boundary) — and the plant + grip + point complete
+   on "FIRE!". Every R1 number (pace 2.7, amp 1.18, root 2.76 m/s, ~3.3 m,
+   grip ramp -4 f, keepGripL, fade 4, gBlock 8) is honoured exactly.
+   The PILOT (jets[0], bare youngman head — V3.4 lock) speaks L8/L14 on
+   his speak face; NEW in V5 he has articulated arms in the cockpit
+   (jet-local IK, same v4SolveTri solver): right fist never leaves the
+   stick (the POV-kit gloved hand rides stickGrpV3, whose tilt is DERIVED
+   from v4ActStick's target — one source, risk R8), left hand works the
+   throttle and, in L14, YANKS the release handle (v5ReleasePhase
+   timeline; the pull lands on the measured word "gone!", 46.162 s;
+   grin + head snap on "exploded", 47.491 s). */
 
-const V4_WORDS5 = [["Steady...", 0.0, 0.764], ["let", 0.764, 1.018], ["them", 1.018, 1.357], ["come", 1.357, 1.697], ["closer.", 1.697, 2.29], ["Closer.", 2.29, 2.884]];
-const V4_WORDS8 = [["I'm", 0.0, 0.146], ["through", 0.146, 0.485], ["their", 0.485, 0.728], ["fire", 0.728, 0.922], ["\u2014", 0.922, 0.97], ["flagship", 0.97, 1.358], ["dead", 1.358, 1.552], ["ahead!", 1.552, 1.843]];
-const V4_WORDS11 = [["All", 0.0, 0.243], ["guns", 0.243, 0.566], ["\u2014", 0.566, 0.647], ["FIRE!", 0.647, 1.051], ["Give", 1.051, 1.375], ["them", 1.375, 1.698], ["everything!", 1.698, 2.587]];
-const V4_WORDS14 = [["Bomb", 0.0, 0.276], ["away!", 0.276, 0.62], ["Direct", 0.62, 1.033], ["hit", 1.033, 1.239], ["\u2014", 1.239, 1.308], ["she's", 1.308, 1.652], ["hit!", 1.652, 1.927]]; // baked from voice/timings_v4.json (line-local)
+const V4_WORDS5 = [["Hold", 0.0, 0.214], ["fire.", 0.214, 0.482], ["Let", 0.482, 0.642], ["them", 0.642, 0.856], ["fly", 0.856, 1.017], ["straight", 1.017, 1.444], ["into", 1.444, 1.658], ["the", 1.658, 1.819], ["trap.", 1.819, 2.086]];
+const V4_WORDS8 = [["I", 0.0, 0.054], ["punched", 0.054, 0.436], ["through", 0.436, 0.818], ["their", 0.818, 1.091], ["wall!", 1.091, 1.364], ["Flagship", 1.364, 1.8], ["fills", 1.8, 2.073], ["my", 2.073, 2.182], ["sights", 2.182, 2.509], ["now!", 2.509, 2.727]];
+const V4_WORDS11 = [["FIRE!", 0.0, 0.338], ["All", 0.338, 0.541], ["batteries,", 0.541, 1.219], ["fire", 1.219, 1.489], ["right", 1.489, 1.828], ["now!", 1.828, 2.099]];
+const V4_WORDS14 = [["Bomb", 0.0, 0.242], ["gone!", 0.242, 0.544], ["That", 0.544, 0.786], ["whole", 0.786, 1.088], ["deck", 1.088, 1.329], ["just", 1.329, 1.571], ["exploded", 1.571, 2.055], ["below", 2.055, 2.357], ["me!", 2.357, 2.538]]; // baked from voice/timings_v5.json (line-local)
 
 /* 'talkpoint': the talk action with the right arm held in the point
-   pose — the captain orders FIRE! while his face speaks the line. */
+   pose — kept from V4 (the captain orders FIRE! while his face speaks). */
 V4_ACTS.talkpoint = (P, f, fig, prm) => {
   v4ActTalk(P, f, fig, prm);
   const e = v4backOut((f - prm.at) / 9);
@@ -2519,28 +2675,146 @@ V4_ACTS.talkpoint = (P, f, fig, prm) => {
   return P;
 };
 
+/* hero list for L15 (SHOTPLAN: she tilts hard, steadies) — read by the
+   tail's setTime ship loop (hero only). Pure function of t. */
+function v5ListAt(t) {
+  if (t < 48.60) return 0;
+  return 0.055 * sstep(48.60, 50.10, t) - 0.043 * sstep(50.90, 52.70, t);
+}
+
 let v4CapF = null, v4FillF = null, v4FilmWin = '';
 const V4_SPEAK_PIL = v4MakeSpeakFace();
 const v4PilFig = { seed: 5.1, blinkF: null };
-/* W5 root-z profile: the test's cumulated stride integral, window-local */
-const V4_W5_F0 = 434;                       // round(14.453 * 30)
-const v4W5W = fw => fw < 20 ? 1 : 1 - v4sm((fw - 20) / 6);
-const v4W5Cum = [0];
-{ let tot = 0; const sp = 1.45 * 0.674 * V4_SC; for (let fw = 0; fw < 96; fw++) { tot += v4W5W(fw) * sp / 30; v4W5Cum.push(tot); } }
-const v4W5Tot = v4W5Cum[v4W5Cum.length - 1];
-const v4W5Z = fw => 24.3 - (v4W5Tot - v4W5Cum[Math.max(0, Math.min(96, Math.round(fw)))]);
+
+/* ---------- shared rail-grip overlay (the V4 test's proven math) ----------
+   Billboard-parallax slide onto the figure plane; pole = down + back*0.45.
+   camW/lookW: the live camera (filmTick overrides set them; otherwise the
+   SHOTS camera, already applied by setTime before filmTick runs). */
+function v5Grip(fig, side, k, z, camW, lookW) {
+  if (k <= 0) return;
+  const camDir = lookW.clone().sub(camW).normalize();
+  const n = camDir.clone(); n.y = 0; n.normalize();
+  const capW = fig.g.getWorldPosition(new THREE.Vector3());
+  const backW = new THREE.Vector3(0, 0, -1).transformDirection(hero.g.matrixWorld);
+  const pole = new THREE.Vector3(0, -1, 0).addScaledVector(backW, 0.45);
+  let tw = hero.g.localToWorld(new THREE.Vector3(5.2, 9.75, z - side * 0.13));
+  const d = tw.clone().sub(camW).normalize();
+  const sDen = d.dot(n);
+  if (Math.abs(sDen) > 0.05) tw = camW.clone().addScaledVector(d, capW.clone().sub(camW).dot(n) / sDen);
+  v4SolveArmWorld(fig, side, tw, pole.clone(), k);
+}
+const v5Ramp = (f, a, b) => v4sm((f - a) / (b - a));
+
+/* ---------- root integrators (rootSpeed law ONLY, §1.2) ----------
+   v5Integrate: cum[] table over [f0, f1); at(f) = distance REMAINING to
+   travel at frame f; travelled(f) = tot - at(f). */
+function v5Integrate(f0, f1, wFn, pace, amp) {
+  const sp = v5RootSpeed(pace, amp);
+  const cum = [0]; let tot = 0;
+  for (let f = f0; f < f1; f++) { tot += wFn(f) * sp / 30; cum.push(tot); }
+  return { tot, at: f => tot - cum[Math.max(0, Math.min(cum.length - 1, Math.round(f - f0)))] };
+}
+/* W5 brisk approach: walk fw 0..13 full weight, fade out fw 14..19 (root stops fw 20) */
+const V5_W5_F0 = 464;
+const v5W5 = v5Integrate(0, 40, fw => fw < 14 ? 1 : 1 - v4sm((fw - 14) / 6), 2.2, 1.0);
+const v5W5Z = fw => 24.3 - v5W5.at(fw);
+/* W11 run: walk f 1004..1036 full weight (33 f = 3 full cycles at pace 2.7 —
+   phase-locked contact at f 1037: 0.09*1037 + seed*2/TAU = 94.508 cycles),
+   root fade f 1037..1042, root stops f 1043; travel = 3.36 m */
+const v5Run = v5Integrate(1004, 1060, f => f < 1037 ? 1 : 1 - v4sm((f - 1037) / 6), 2.7, 1.18);
+const V5_RUN_Z0 = 24.3 - v5Run.tot;
+const v5RunZ = f => f <= 1004 ? V5_RUN_Z0 : 24.3 - v5Run.at(f);
+/* W15 recovery: step (pace 2.2, amp 1.0) f 1468..1474 + shuffle (amp 0.5)
+   f 1475..1481, root travels AFT: total 0.451 + 0.231 = 0.68 m */
+const v5Step1 = v5Integrate(1468, 1482, f => f < 1475 ? 1 : 0, 2.2, 1.0);
+const v5Step2 = v5Integrate(1468, 1482, f => f >= 1475 ? 1 : 0, 2.2, 0.5);
+function v5W15RootZ(f) {
+  if (f < 1468) return 21.9;   // smoke round 1: base was 24.3 — a stock crewman posts at z~24.6 and merged with the captain; rail spot moved to 21.9
+  const t1 = v5Step1.tot - v5Step1.at(f);
+  const t2 = v5Step2.tot - v5Step2.at(f);
+  return 21.9 - (t1 + t2);
+}
+
+/* ---------- binoculars prop (R6a): two barrels + bridge, kit materials,
+   parented to the captain's right wrist group ---------- */
+let v5Binoc = null;
+function v5BuildBinoc(fig) {
+  const g = new THREE.Group();
+  const barrelG = new THREE.CylinderGeometry(0.034, 0.038, 0.115, 12); barrelG.rotateX(Math.PI / 2);
+  for (const sx of [-1, 1]) {
+    const b = new THREE.Mesh(barrelG, CREW_MAT.boot); b.position.set(sx * 0.047, 0, 0); g.add(b);
+    const lens = new THREE.Mesh(new THREE.CircleGeometry(0.028, 12), new THREE.MeshBasicMaterial({ color: 0x9fd4e8 }));
+    lens.position.set(sx * 0.047, 0, 0.059); g.add(lens);
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.034, 0.006, 6, 14), CREW_MAT.helmet); rim.position.set(sx * 0.047, 0, 0.052); g.add(rim);
+  }
+  const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.03, 0.07), CREW_MAT.helmet); g.add(bridge);
+  const grip = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.025, 0.05), CREW_MAT.boot); grip.position.set(0, -0.035, -0.01); g.add(grip);
+  g.traverse(o => { if (o.isMesh) o.castShadow = true; });
+  g.position.set(-0.1026, 0.1001, 0.0924); // head-anchored probe solve (eye point = head.localToWorld(0,0.03,0.30)) — the first solve used a guessed figure-space eye height 0.19 too low and the prop hung at his chin g.rotation.set(1.5674, -1.5264, -1.9265); g.scale.setScalar(1.3); // smoke round 3: orientation + position MEASURED in-page at f400 (probe solved prop-world := head-world, origin at the eye-front point) — two hand-tuned rotations tipped the barrels skyward
+  fig.armR.wr.add(g);
+  return g;
+}
+
+/* ---------- pilot cockpit arms (jet-local IK; lengths matched to the
+   stock pilot's scale: UA 0.45 / FA 0.43, reach 0.88) ---------- */
+const V5_PIL_UA = 0.45, V5_PIL_FA = 0.43;
+let v5PilArmL = null, v5PilArmR = null, v5ReleaseHandle = null;
+function v5BuildPilotArm(side) {
+  const jg = jets[0].g;
+  const sh = new THREE.Group(); sh.position.set(side * 0.27, 1.02, 12.35); jg.add(sh);
+  const ua = new THREE.Mesh(new THREE.CapsuleGeometry(0.058, 0.28, 3, 10), suitMat); ua.position.y = -0.20; sh.add(ua);
+  const el = new THREE.Group(); el.position.y = -V5_PIL_UA; sh.add(el);
+  const fa = new THREE.Mesh(new THREE.CapsuleGeometry(0.052, 0.26, 3, 10), suitMat); fa.position.y = -0.19; el.add(fa);
+  const wr = new THREE.Group(); wr.position.y = -V5_PIL_FA; el.add(wr);
+  const mkHand = open => {
+    const h = new THREE.Group();
+    const palm = new THREE.Mesh(v4PalmGeo, gloveMatV3);
+    if (open) { palm.scale.set(0.98, 1.15, 0.42); palm.position.y = -0.048;
+      for (let i = 0; i < 4; i++) { const fg = new THREE.Mesh(v4OFingerGeo, gloveMatV3); fg.position.set(-0.039 + i * 0.026, -0.125, 0); fg.rotation.z = (0.039 - i * 0.026) * 1.2; h.add(fg); }
+      const th = new THREE.Mesh(v4OFingerGeo, gloveMatV3); th.position.set(-side * 0.055, -0.055, 0.004); th.rotation.z = side * 0.9; h.add(th);
+    } else { palm.scale.set(1, 0.92, 1.12); palm.position.set(0, -0.042, 0.004);
+      for (let i = 0; i < 3; i++) { const fg = new THREE.Mesh(v4FingerGeo, gloveMatV3); fg.position.set(-0.032 + i * 0.032, -0.088, 0.028); fg.rotation.x = -2.0; h.add(fg); }
+      const th = new THREE.Mesh(v4FingerGeo, gloveMatV3); th.position.set(-side * 0.052, -0.05, 0.018); th.rotation.z = side * 0.8; h.add(th); }
+    h.add(palm); return h;
+  };
+  const fist = mkHand(false), open = mkHand(true); open.visible = false; wr.add(fist); wr.add(open);
+  sh.traverse(o => { if (o.isMesh) o.castShadow = true; });
+  return { sh, el, wr, fist, open };
+}
+function v5SolvePilotArm(arm, targetLocal, poleLocal) { // solve in jet-local space (arm parents carry no rotation)
+  const S = arm.sh.position.clone();
+  const sol = v4SolveTri(S, targetLocal, V5_PIL_UA, V5_PIL_FA, poleLocal);
+  arm.sh.quaternion.copy(sol.qSh);
+  arm.el.quaternion.copy(sol.qSh.clone().invert().multiply(sol.qEl));
+}
+const V5_STICK_TOP = new THREE.Vector3(0.20, 0.97, 13.16);       // the POV-kit gloved hand's palm point (jet-local)
+const V5_THROTTLE = new THREE.Vector3(-0.42, 0.80, 12.70);
+const V5_HANDLE = new THREE.Vector3(-0.40, 0.93, 13.05);
 
 if (!V4_TEST) {
   v4CapF = buildFigureV4({ officer: true, speak: true, noCount: true, seed: 3.7,
     seq: [[0, 'idle', {}]] });
   v4CapF.g.visible = false;
   hero.g.add(v4CapF.g);
+  v5Binoc = v5BuildBinoc(v4CapF); v5Binoc.visible = false;
   bridgeCaptain.visible = false;            // the jointed captain replaces both stock bridge figures
   bridgePointer.visible = false;
   fill.intensity = 0.78;                    // the test's QC-proven lift
   v4FillF = new THREE.SpotLight(0xffdfb0, 0, 0, 0.55, 1, 1.6);
   scene.add(v4FillF); scene.add(v4FillF.target);
   if (jets[0].g.userData.pilotFace) jets[0].g.userData.pilotFace.material = V4_SPEAK_PIL.mat;
+  v5PilArmL = v5BuildPilotArm(-1); v5PilArmR = v5BuildPilotArm(1);
+  v5PilArmL.sh.visible = v5PilArmR.sh.visible = false;   // shown only in the cockpit windows (L8/L13/L14)
+  { // release handle + throttle quadrant on the left console
+    const jg = jets[0].g;
+    const quad = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.10, 0.55), jetDark); quad.position.set(-0.44, 0.74, 12.85); jg.add(quad);
+    const tq = new THREE.Mesh(new THREE.SphereGeometry(0.045, 10, 8), jetBlack); tq.position.copy(V5_THROTTLE); tq.position.y += 0.03; jg.add(tq);
+    v5ReleaseHandle = new THREE.Group(); v5ReleaseHandle.position.copy(V5_HANDLE); jg.add(v5ReleaseHandle);
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.10, 0.05), jetDark); post.position.y = -0.05; v5ReleaseHandle.add(post);
+    const lever = new THREE.Mesh(new THREE.CapsuleGeometry(0.020, 0.13, 3, 8), jetBlack); lever.position.y = 0.07; v5ReleaseHandle.add(lever);
+    const knob = new THREE.Mesh(new THREE.SphereGeometry(0.038, 10, 8), new THREE.MeshStandardMaterial({ color: 0xb03024, roughness: 0.5 })); knob.position.y = 0.155; v5ReleaseHandle.add(knob);
+    v5ReleaseHandle.visible = false;
+  }
 }
 
 function v4SetSeq(win, seq) { if (v4FilmWin !== win) { v4FilmWin = win; v4CapF.seq = seq; } }
@@ -2556,115 +2830,236 @@ function filmTick(t) {
   if (ph) {
     j0.updateWorldMatrix(true, false);
     let st = { vis: 'M', open: 0, cheek: 0.12, brow: 0, look: 0.15, blink: v4Blink(v4PilFig, f), jaw: 0 };
-    if (t >= 25.710 && t < 26.720) {          // L8a: SPEAKS line 8 in the canopy close-up
-      const P = v4ActTalk(v4PoseBase(), f, v4PilFig, { words: V4_WORDS8, t0: 25.800, emo: 0.95, at: 774 });
-      ph.rotation.set(P.hd * 0.5, 0.12 + P.turn * 0.5, P.hd * 0.3);
-      st = { vis: P.vis, open: P.open, cheek: P.cheek, brow: P.brow, look: 0.2, blink: v4Blink(v4PilFig, f), jaw: P.jaw };
-    } else if (t >= 45.652 && t < 46.770) {   // L14a: SPEAKS line 14
-      const P = v4ActTalk(v4PoseBase(), f, v4PilFig, { words: V4_WORDS14, t0: 45.742, emo: 0.95, at: 1372 });
-      ph.rotation.set(P.hd * 0.5, 0.12 + P.turn * 0.5, P.hd * 0.3);
-      st = { vis: P.vis, open: P.open, cheek: P.cheek, brow: P.brow, look: 0.2, blink: v4Blink(v4PilFig, f), jaw: P.jaw };
-    } else if (t >= 55.370 && t < 56.711) {   // L16b wheel: head tracks the fleet below
+    const inL8 = t >= 24.947 && t < 27.894, inL13 = t >= 41.972 && t < 45.810, inL14 = t >= 45.810 && t < 48.568;
+    if (inL8 || inL13 || inL14) {           // stick work + (L14) release — arms shown
+      v5PilArmL.sh.visible = v5PilArmR.sh.visible = true; v5ReleaseHandle.visible = true;
+      const prm = inL13 ? { freqMul: 2 } : { jinks: [765, 784], surgeAt: 793, headSnapAt: inL8 ? 793 : null };
+      const Ps = v4ActStick(v4PoseBase(), f, v4PilFig, prm);
+      stickGrpV3.rotation.z = clamp((Ps.stickTx - 0.10) * 2.2, -0.18, 0.18);   // stick PROP tilt derived from the hand target (one source, R8)
+      stickGrpV3.rotation.x = 0.32 + clamp((Ps.stickTz - 0.26) * 2.2, -0.18, 0.18);
+      const stickT = V5_STICK_TOP.clone(); stickT.x += (Ps.stickTx - 0.10) * 1.2; stickT.z += (Ps.stickTz - 0.26) * 1.2;
+      v5SolvePilotArm(v5PilArmR, stickT, new THREE.Vector3(0.4, -0.3, -1));
+      v5PilArmR.fist.visible = true; v5PilArmR.open.visible = false;            // right hand NEVER leaves the stick
+      if (inL14) {                        // RELEASE (R2): reach 3 f -> yank 4 f backOut, lands on "gone!" f1385
+        const rp = v5ReleasePhase(f, 1385);
+        let tgt;
+        if (rp.phase === 'throttle') tgt = V5_THROTTLE.clone();
+        else if (rp.phase === 'reach') tgt = V5_THROTTLE.clone().lerp(V5_HANDLE.clone().add(new THREE.Vector3(0, 0.16, 0)), rp.k);
+        else { const k = Math.min(1, rp.k); tgt = V5_HANDLE.clone().add(new THREE.Vector3(0, 0.155 - 0.115 * k, 0.02 + 0.075 * k)); }
+        v5SolvePilotArm(v5PilArmL, tgt, new THREE.Vector3(-0.4, -0.3, -1));
+        v5PilArmL.open.visible = rp.phase === 'reach'; v5PilArmL.fist.visible = rp.phase !== 'reach';
+        v5ReleaseHandle.rotation.x = -0.55 * (rp.phase === 'pull' || rp.phase === 'hold' ? Math.min(1, rp.k) : 0); // handle travels WITH the hand
+      } else {
+        v5SolvePilotArm(v5PilArmL, V5_THROTTLE.clone(), new THREE.Vector3(-0.4, -0.3, -1));
+        v5PilArmL.fist.visible = true; v5PilArmL.open.visible = false;
+        v5ReleaseHandle.rotation.x = 0;
+      }
+      if (inL8) {                          // SPEAKS line 8 — face full, gestures disabled (arms committed)
+        const P = v4ActTalk(v4PoseBase(), f, v4PilFig, { words: V4_WORDS8, t0: 25.057, emo: 1.0, at: 752, noGest: true });
+        ph.rotation.set(-Ps.lookY * 0.22 + P.hd * 0.3, Ps.turn * 0.6, P.hd * 0.3);
+        st = { vis: P.vis, open: P.open, cheek: P.cheek, brow: P.brow, look: 0.2, blink: v4Blink(v4PilFig, f), jaw: P.jaw };
+      } else if (inL14) {                  // SPEAKS line 14 + the yank + grin/snap on "exploded" (f1425)
+        const P = v4ActTalk(v4PoseBase(), f, v4PilFig, { words: V4_WORDS14, t0: 45.920, emo: 1.0, at: 1378, noGest: true });
+        let ly = 0, yaw = 0.10, ch = P.cheek;
+        if (f >= 1382 && f < 1392) ly = 0.6;                       // eyes down at the sight for the pull
+        if (f >= 1425) { ly = -0.2; yaw = 0; ch = 0.65; }           // snap up + GRIN on "exploded"
+        ph.rotation.set(-ly * 0.22 + P.hd * 0.3, yaw + P.turn * 0.3, P.hd * 0.3);
+        st = { vis: P.vis, open: P.open, cheek: ch, brow: P.brow, look: 0.2, blink: v4Blink(v4PilFig, f), jaw: P.jaw };
+      } else {                             // L13: flying for his life, determined, no speech
+        ph.rotation.set(-Ps.lookY * 0.22, Ps.turn * 0.5, 0);
+        st.cheek = 0.30;
+      }
+    } else if (t >= 52.820 && t < 57.208) {   // L16: head tracks the fleet below (the last time we see him)
       const loc = j0.worldToLocal(fleetCentreAt(t));
       const yawT = clamp(Math.atan2(loc.x, loc.z), -0.55, 0.55) * 0.7;
       ph.rotation.set(0.02, yawT, 0); st.look = yawT;
+      v5PilArmL.sh.visible = v5PilArmR.sh.visible = false; v5ReleaseHandle.visible = false;
     } else {                                  // gentle idle scan — never a frozen face
       ph.rotation.set(0.03 * Math.sin(t * 0.7 + 1), 0.22 + 0.06 * Math.sin(t * 0.9), 0);
+      v5PilArmL.sh.visible = v5PilArmR.sh.visible = false; v5ReleaseHandle.visible = false;
     }
     V4_SPEAK_PIL.update(st);
   }
 
   /* ---------------- captain windows ---------------- */
   let P = null;
-  if (t >= 10.686 && t < 14.453) {           // W4 bridge MCU: think -> proud
-    v4SetSeq('W4', [[321, 'think', {}], [379, 'proud', {}]]);
+  if (t >= 11.498 && t < 15.459) {           // W4 bridge MCU: binoc watch -> lower + smirk
+    v4SetSeq('W4', [[345, 'binoc', {}], [434, 'proud', { fade: 8 }]]);
     fig.g.position.set(0.30, 13.49, -2.85); fig.g.rotation.set(0, -0.15, 0);
-    P = v4PoseAt(fig, f); P.look = 0.5; P.turn = 0.18;   // gaze up/out at the growing jets
-  } else if (t >= 14.453 && t < 17.517) {    // W5 fore deck: walk -> grip -> SPEAKS line 5
-    v4FilmWin = 'W5';
-    const fw = f - V4_W5_F0, z = v4W5Z(fw);
-    P = v4ActTalk(v4PoseBase(), f, fig, { words: V4_WORDS5, t0: 14.543, emo: 0.9, at: 436 });
-    const ww = v4W5W(fw);
-    if (ww > 0) {                             // walk channels blended out over the settle
-      const Pw = v4ActWalk(v4PoseBase(), f, fig, { pace: 1.45, amp: 1 });
+    P = v4PoseAt(fig, f);
+    if (f < 434) {                             // head tracks the jets (gaze math, clamped — §2 L4)
+      const rel = fig.g.worldToLocal(jetPosAt(jets[0], t));
+      P.turn = clamp(Math.atan2(rel.x, rel.z) / 0.9, -1, 1) * 0.85;
+      P.look = clamp(Math.atan2(rel.x, rel.z) * 1.4, -1, 1);
+    } else { P.cheek = Math.max(P.cheek, 0.42); }   // the smirk arrives last (cheek base 0.42)
+    v5Binoc.visible = true;
+  } else if (t >= 15.459 && t < 17.765) {    // W5 fore deck: BRISK walk -> grip -> SPEAKS line 5 (passed read, paced up)
+    v4FilmWin = 'W5'; v5Binoc.visible = false;
+    const fw = f - V5_W5_F0, z = v5W5Z(fw);
+    P = v4ActTalk(v4PoseBase(), f, fig, { words: V4_WORDS5, t0: 15.569, emo: 0.9, at: 467 });
+    const ww = fw < 14 ? 1 : 1 - v4sm((fw - 14) / 6);
+    if (ww > 0) {
+      const Pw = v4ActWalk(v4PoseBase(), f, fig, { pace: 2.2, amp: 1, leanAdd: 0.03, armDamp: 1 - 0.5 * v4sm((fw - 8) / 6) });
       const bl = (a, b) => a + (b - a) * ww;
       for (const k of ['lL', 'lR']) for (let i = 0; i < 4; i++) P[k][i] = bl(P[k][i], Pw[k][i]);
-      if (fw < 20) for (const k of ['aL', 'aR']) for (let i = 0; i < 3; i++) P[k][i] = bl(P[k][i], Pw[k][i]);
+      if (fw < 14) for (const k of ['aL', 'aR']) for (let i = 0; i < 3; i++) P[k][i] = bl(P[k][i], Pw[k][i]);
       for (const k of ['lean', 'y', 'hy', 'tsy', 'x', 'tilt']) P[k] = bl(P[k], Pw[k]);
     }
     P.blink = v4Blink(fig, f);
+    if (fw >= 10) P.hL = 'fist';                 // gripping the bar (smoke round 1: the left hand hung open at ramp end)
+    if (fw >= 8 && fw < 50) P.hR = 'fist';
     fig.g.position.set(4.55, 8.7, z);
-    fig.g.rotation.set(0, (Math.PI / 2) * v4sm((fw - 16) / 10), 0);
+    fig.g.rotation.set(0, (Math.PI / 2) * v4sm((fw - 8) / 10), 0);
     v4ApplyPose(fig, P);
     hero.g.updateMatrixWorld(true);
-    /* rail grip overlay (the test's proven math): both fists on the
-       starboard bar by fw 28; right hand releases at fw 43 to gesture
-       the line's second half, left stays on the bar throughout */
-    const ramp = (a, b) => v4sm((fw - a) / (b - a));
-    const kR = Math.max(0, ramp(20, 26) - ramp(43, 49)), kL = ramp(22, 28);
-    let camW = null, lookW = null;
-    { // test camera: FS track (lag) -> polar arc -> speaking MS over the rail
-      const zs = v4W5Z(Math.max(0, fw - 6)) * 0.2 + v4W5Z(Math.max(0, fw - 3)) * 0.3 + z * 0.5;
-      const capL = new THREE.Vector3(4.55, 8.7, zs);
-      let off, lookL;
-      if (fw < 28) {
-        const push = 1 - 0.03 * (fw / 28);
-        off = new THREE.Vector3(-2.3 * push, 1.55, 1.9 * push);
-        lookL = capL.clone().add(new THREE.Vector3(0, 1.02, 0));
-      } else {
-        const u = v4sm((fw - 28) / 30);
-        const A1 = Math.atan2(-2.3, 1.9), A2 = Math.atan2(2.6, 0.9), R1 = Math.hypot(2.3, 1.9), R2 = Math.hypot(2.6, 0.9);
-        let dA = A2 - A1; if (dA > Math.PI) dA -= V4_TAU; if (dA < -Math.PI) dA += V4_TAU;
-        const ang = A1 + dA * u, rad = R1 + (R2 - R1) * u;
-        off = new THREE.Vector3(Math.sin(ang) * rad, 1.55 + 0.03 * u, Math.cos(ang) * rad);
-        let sc = 1 - 0.06 * v4sm((fw - 58) / 34);
-        if (fw >= 69 && fw <= 75) sc *= 1 - 0.045 * Math.sin(Math.PI * (fw - 69) / 6); // kick on "Closer."
-        off.multiplyScalar(sc);
-        lookL = capL.clone().add(new THREE.Vector3(0, 1.30, 0));
-      }
-      camW = hero.g.localToWorld(capL.clone().add(off));
-      lookW = hero.g.localToWorld(lookL);
-      if (fw >= 28) { // gaze to camera while he speaks (kit 'cam' gaze)
-        const rel = fig.g.worldToLocal(camW.clone());
-        P.turn = clamp(Math.atan2(rel.x, rel.z) / 0.9, -1, 1) * 0.85;
-        P.look = clamp(Math.atan2(rel.x, rel.z) * 1.4, -1, 1);
-        fig.head.rotation.y = P.turn * 0.6;
-      }
-      camOverride = [camW, lookW];
+    const zs = v5W5Z(Math.max(0, fw - 6)) * 0.2 + v5W5Z(Math.max(0, fw - 3)) * 0.3 + z * 0.5;
+    const capL = new THREE.Vector3(4.55, 8.7, zs);
+    let off, lookL;
+    if (fw < 20) {
+      const push = 1 - 0.03 * (fw / 20);
+      off = new THREE.Vector3(-2.3 * push, 1.55, 1.9 * push);
+      lookL = capL.clone().add(new THREE.Vector3(0, 1.02, 0));
+    } else {
+      const u = v4sm((fw - 20) / 30);
+      const A1 = Math.atan2(-2.3, 1.9), A2 = Math.atan2(2.6, 0.9), R1 = Math.hypot(2.3, 1.9), R2 = Math.hypot(2.6, 0.9);
+      let dA = A2 - A1; if (dA > Math.PI) dA -= V4_TAU; if (dA < -Math.PI) dA += V4_TAU;
+      const ang = A1 + dA * u, rad = R1 + (R2 - R1) * u;
+      off = new THREE.Vector3(Math.sin(ang) * rad, 1.55 + 0.03 * u, Math.cos(ang) * rad);
+      let sc = 1 - 0.06 * v4sm((fw - 50) / 19);
+      if (fw >= 56 && fw <= 62) sc *= 1 - 0.045 * Math.sin(Math.PI * (fw - 56) / 6); // kick on "trap."
+      off.multiplyScalar(sc);
+      lookL = capL.clone().add(new THREE.Vector3(0, 1.30, 0));
     }
-    if (kL > 0 || kR > 0) {
-      const camDir = lookW.clone().sub(camW).normalize();
-      const n = camDir.clone(); n.y = 0; n.normalize();
-      const capW2 = fig.g.getWorldPosition(new THREE.Vector3());
-      const backW = new THREE.Vector3(0, 0, -1).transformDirection(hero.g.matrixWorld);
-      const pole = new THREE.Vector3(0, -1, 0).addScaledVector(backW, 0.45);
-      for (const [side, k] of [[-1, kL], [1, kR]]) {
-        if (k <= 0) continue;
-        let tw = hero.g.localToWorld(new THREE.Vector3(5.2, 9.75, z - side * 0.13));
-        const d = tw.clone().sub(camW).normalize();
-        const sDen = d.dot(n);
-        if (Math.abs(sDen) > 0.05) tw = camW.clone().addScaledVector(d, capW2.clone().sub(camW).dot(n) / sDen);
-        v4SolveArmWorld(fig, side, tw, pole.clone(), k);
-      }
+    const camW = hero.g.localToWorld(capL.clone().add(off));
+    const lookW = hero.g.localToWorld(lookL);
+    if (fw >= 20) { // gaze to camera while he speaks (kit 'cam' gaze)
+      const rel = fig.g.worldToLocal(camW.clone());
+      P.turn = clamp(Math.atan2(rel.x, rel.z) / 0.9, -1, 1) * 0.85;
+      P.look = clamp(Math.atan2(rel.x, rel.z) * 1.4, -1, 1);
+      fig.head.rotation.y = P.turn * 0.6;
     }
-  } else if (t >= 30.380 && t < 32.855) {    // W9 bridge wide: point
-    v4SetSeq('W9', [[911, 'point', {}]]);
+    camOverride = [camW, lookW];
+    /* grips: ramps start 6 f before the root stops; both fists on the bar
+       by fw 16, >= 4 f before the turn completes (fw 18); right hand
+       releases fw 50-56 to gesture "trap", left stays on the bar */
+    const kR = Math.max(0, v5Ramp(fw, 8, 14) - v5Ramp(fw, 50, 56)), kL = v5Ramp(fw, 10, 16);
+    v5Grip(fig, -1, kL, z, camW, lookW);
+    v5Grip(fig, 1, kR, z, camW, lookW);
+  } else if (t >= 21.622 && t < 24.947) {    // W7 fore-deck rail: FLINCH on the streak pass (F0 = f699), captain framed by S7
+    v4SetSeq('W7', [[649, 'idle', {}], [699, 'flinch', { fade: 3, depth: 0.76 }], [709, 'idle', { fade: 10 }]]);
+    fig.g.position.set(4.55, 8.7, 21.6); fig.g.rotation.set(0, Math.PI / 2, 0);   // z 21.6: off the crew post at 24.6 (smoke round 1)
+    P = v4PoseAt(fig, f);
+    P.hL = 'fist'; P.hR = 'fist';                // both fists stay on the bar through the flinch
+    if (f >= 709 && f <= 712) { P.hy = -0.019; P.lookY = 0.53; }   // head comes up LAST (follow-through stagger)
+    if (f > 712) { P.turn = 0.4 * v4sm((f - 712) / 8); }           // gaze back on the jets' exit
+    v5Binoc.visible = false;
+    v4ApplyPose(fig, P);
+    hero.g.updateMatrixWorld(true);
+    const camW = camera.position.clone(), lookW = camW.clone().add(camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(10));
+    const k = v5Ramp(f, 649, 655);           // both hands gripped the whole beat — the tighten reads through the body
+    v5Grip(fig, -1, k, 21.6, camW, lookW);
+    v5Grip(fig, 1, k, 21.6, camW, lookW);
+  } else if (t >= 27.894 && t < 31.772) {    // W9 bridge wide: point, tracking the jets
+    v4SetSeq('W9', [[837, 'point', {}]]);
     fig.g.position.set(-0.9, 13.49, -2.2); fig.g.rotation.set(0, -0.25, 0);
     P = v4PoseAt(fig, f);
-  } else if (t >= 34.795 && t < 37.562) {    // W11 bridge wide: SPEAKS line 11 (talkpoint)
-    v4SetSeq('W11', [[1046, 'talkpoint', { words: V4_WORDS11, t0: 34.885, emo: 1.0 }]]);
-    fig.g.position.set(0.30, 13.49, -2.85); fig.g.rotation.set(0, -0.15, 0);
+    v5Binoc.visible = false;
+  } else if (t >= 31.772 && t < 37.112) {    // W10/11: held breath -> RUN -> plant -> POINT on "FIRE!" -> speak
+    v4SetSeq('W1011', [[953, 'idle', { breathScale: 0.35 }], [1004, 'walk', { pace: 2.7, amp: 1.18, leanAdd: 0.09, armDamp: 0.5 }],
+                       [1043, 'point', { fade: 4, keepGripL: true, legs: [[0.18, -0.28, 0.10, 0], [-0.22, -0.18, 0.40, 0]], lean: 0.12, tsy: 1.03 }]]);
+    const z = v5RunZ(f);
+    fig.g.position.set(4.55, 8.7, z);
+    fig.g.rotation.set(0, (Math.PI / 2) * v4sm((f - 1043) / 10), 0);
     P = v4PoseAt(fig, f);
-  } else if (t >= 59.340 && t < 61.219) {    // W17 rail silhouette: idle -> proud, gaze to camera
-    v4SetSeq('W17', [[1780, 'idle', {}], [1810, 'proud', {}]]);
-    fig.g.position.set(4.55, 8.7, 24.3); fig.g.rotation.set(0, Math.PI / 2, 0);
+    if (f >= 1047 && f <= 1110) {            // speech rides the FACE (gBlock 8, capped gSet) — body stays in the point
+      const Pt = v4ActTalk(v4PoseBase(), f, fig, { words: V4_WORDS11, t0: 34.903, emo: 1.0, at: 1047, gBlock: 8, gSet: [0, 1, 2, 3] });
+      for (const k of ['vis', 'open', 'cheek', 'jaw', 'hd', 'hy', 'brow']) P[k] = Pt[k];
+      P.cheek = Math.max(P.cheek, 0.38);     // rage register
+    }
+    P.blink = v4Blink(fig, f);
+    if (f >= 1039) P.hL = 'fist';                // the left fist closes as it lands on the rail, and stays
+    v5Binoc.visible = false;
+    v4ApplyPose(fig, P);
+    hero.g.updateMatrixWorld(true);
+    if (t >= 34.793) {                       // S11 camera: track the plant, then the over-rail speaking MS (L5 grammar)
+      const capL = new THREE.Vector3(4.55, 8.7, z);
+      let off, lookL;
+      if (f < 1053) { off = new THREE.Vector3(2.9, 1.5, -1.9); lookL = capL.clone().add(new THREE.Vector3(0, 1.15, 0)); }   // smoke round 3: profile at FIRE — round 2's frontal camera (2.4,1.5,2.9) put the lens ON the point axis and the extended arm foreshortened away; from (2.9,1.5,-1.9) the point reads in full profile and the speech arc rotates the face in
+      else {
+        const u = v4sm((f - 1053) / 24);
+        const A1 = Math.atan2(2.9, -1.9), A2 = Math.atan2(2.6, 0.9), R1 = Math.hypot(2.9, 1.9), R2 = Math.hypot(2.6, 0.9);
+        let dA = A2 - A1; if (dA > Math.PI) dA -= V4_TAU; if (dA < -Math.PI) dA += V4_TAU;
+        const ang = A1 + dA * u, rad = R1 + (R2 - R1) * u;
+        off = new THREE.Vector3(Math.sin(ang) * rad, 1.58, Math.cos(ang) * rad);
+        lookL = capL.clone().add(new THREE.Vector3(0, 1.30, 0));
+      }
+      camOverride = [hero.g.localToWorld(capL.clone().add(off)), hero.g.localToWorld(lookL)];
+    }
+    /* left grip: ramp starts f1039 — 4 f before the root stops (f1043) —
+       fist lands as the front foot plants; STAYS on the rail (keepGripL) */
+    const kL = v5Ramp(f, 1039, 1045);
+    const cw = camOverride ? camOverride[0] : camera.position.clone();
+    const lw = camOverride ? camOverride[1] : cw.clone().add(camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(10));
+    v5Grip(fig, -1, kL, z, cw, lw);
+  } else if (t >= 48.568 && t < 52.820) {    // W15 fore-deck rail: BLAST REACTION (F0 = f1458 = bombHit)
+    v4SetSeq('W15', [[1457, 'idle', {}], [1458, 'flinch', { fade: 3, depth: 1.0 }],
+                     [1468, 'walk', { pace: 2.2, amp: 1.0, fade: 3 }], [1475, 'walk', { pace: 2.2, amp: 0.5, fade: 3 }],
+                     [1482, 'idle', { fade: 10, breathScale: 1.4 }], [1581, 'idle', {}]]);
+    const z = v5W15RootZ(f);
+    fig.g.position.set(4.55, 8.7, z);
+    fig.g.rotation.set(0, Math.PI / 2, 0);
+    P = v4PoseAt(fig, f);
+    if (f >= 1458 && f <= 1460) P.y -= 0.02;                       // the deck's jolt, 3 f exactly — handed back to the knee solve after (§3.2)
+    if (f >= 1461 && f <= 1466) { for (const k of ['lL', 'lR']) { P[k][1] -= 0.08; P[k][2] += 0.08; } } // knees take the weight (triples still sum to 0)
+    if (f >= 1468 && f < 1482) P.lean += -0.08 * Math.sin(Math.PI * (f - 1468) / 14);                    // lean rebound overshoot through the steps
+    if (f >= 1488) P.cheek = Math.max(P.cheek, 0.30);              // determined by the re-grip
+    if (f >= 1548) P.turn = f < 1563 ? -0.4 : -0.4 + 0.8 * v4sm((f - 1563) / 20);                        // deck check: lookSide -0.4 -> +0.4
+    P.hL = 'fist'; if (!(f >= 1461 && f < 1482)) P.hR = 'fist';   // fists on the bar (right hand opens only while it is off the bar, f1461-1482)
+    P.blink = v4Blink(fig, f);
+    v5Binoc.visible = false;
+    v4ApplyPose(fig, P);
+    hero.g.updateMatrixWorld(true);
+    const camW = camera.position.clone(), lookW = camW.clone().add(camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(10));
+    v5Grip(fig, -1, 1, z, camW, lookW);                            // left hand never leaves — its target slides along the bar with the root
+    /* right grip: slips to 0.55 and slides 0.18 m aft (f1458-1461), off
+       (f1461-1464), re-grips at the NEW position (ramp f1482-1488) */
+    let kR = 1, zR = 21.9;
+    if (f >= 1458 && f < 1461) { const u = (f - 1458) / 3; kR = 1 - 0.45 * u; zR = 21.9 - 0.18 * u; }
+    else if (f >= 1461 && f < 1464) { kR = 0.55 * (1 - (f - 1461) / 3); zR = 21.9 - 0.18; }
+    else if (f >= 1464 && f < 1482) kR = 0;
+    else if (f >= 1482) { kR = v5Ramp(f, 1482, 1488); zR = z; }
+    v5Grip(fig, 1, kR, zR, camW, lookW);
+  } else if (t >= 52.820 && t < 57.208) {    // W16 rail: idle, both grips — the posture the film taught the eye
+    v4SetSeq('W16', [[1585, 'idle', {}]]);
+    fig.g.position.set(4.55, 8.7, 21.22); fig.g.rotation.set(0, Math.PI / 2, 0);   // = W15 root end (21.9 - 0.68)
+    P = v4PoseAt(fig, f);
+    P.hL = 'fist'; P.hR = 'fist';
+    v5Binoc.visible = false;
+    v4ApplyPose(fig, P);
+    hero.g.updateMatrixWorld(true);
+    const camW = camera.position.clone(), lookW = camW.clone().add(camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(10));
+    v5Grip(fig, -1, 1, 21.22, camW, lookW);
+    v5Grip(fig, 1, 1, 21.22, camW, lookW);
+  } else if (t >= 57.208) {                  // W17 rail silhouette: idle -> proud, grips held, gaze to camera
+    v4SetSeq('W17', [[1716, 'idle', {}], [1746, 'proud', {}]]);
+    fig.g.position.set(4.55, 8.7, 21.22); fig.g.rotation.set(0, Math.PI / 2, 0);   // = W15 root end (21.9 - 0.68)
     P = v4PoseAt(fig, f);   // gaze-to-camera override applied in the shared tail, after the pose + matrix update
+    P.hL = 'fist'; P.hR = 'fist';
+    v5Binoc.visible = false;
+    v4ApplyPose(fig, P);
+    hero.g.updateMatrixWorld(true);
+    const camW = camera.position.clone(), lookW = camW.clone().add(camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(10));
+    v5Grip(fig, -1, 1, 21.22, camW, lookW);
+    v5Grip(fig, 1, 1, 21.22, camW, lookW);
   }
 
-  if (P && v4FilmWin !== 'W5') {
+  if (P && v4FilmWin !== 'W5' && v4FilmWin !== 'W7' && v4FilmWin !== 'W1011' && v4FilmWin !== 'W15' && v4FilmWin !== 'W16' && v4FilmWin !== 'W17') {
     fig.g.visible = true;
     v4ApplyPose(fig, P);
     hero.g.updateMatrixWorld(true);
+    V4_SPEAK.update({ vis: P.vis, open: P.open, cheek: P.cheek, brow: P.brow, look: P.look || 0, blink: P.blink || 0, jaw: P.jaw || 0 });
+  } else if (P) {                            // windows that applied pose + grips in-branch
+    fig.g.visible = true;
     if (v4FilmWin === 'W17') {               // gaze to camera on the closing question
       const rel = fig.g.worldToLocal(camera.position.clone());
       P.turn = clamp(Math.atan2(rel.x, rel.z) / 0.9, -1, 1) * 0.85;
@@ -2672,11 +3067,8 @@ function filmTick(t) {
       fig.head.rotation.y = P.turn * 0.6;
     }
     V4_SPEAK.update({ vis: P.vis, open: P.open, cheek: P.cheek, brow: P.brow, look: P.look || 0, blink: P.blink || 0, jaw: P.jaw || 0 });
-  } else if (P) {                            // W5: pose + grip already applied in the branch
-    fig.g.visible = true;
-    V4_SPEAK.update({ vis: P.vis, open: P.open, cheek: P.cheek, brow: P.brow, look: P.look || 0, blink: P.blink || 0, jaw: P.jaw || 0 });
   } else {
-    fig.g.visible = false; v4FilmWin = '';
+    fig.g.visible = false; v4FilmWin = ''; v5Binoc.visible = false;
   }
 
   /* warm camera fill on the captain (the test's QC fix), film-wide */
@@ -2695,13 +3087,19 @@ function filmTick(t) {
   }
 }
 
+/* QC / audit hooks (probe only — no render effect) */
+window.__V5 = { cap: v4CapF, hero, jets, poseAt: v4PoseAt, acts: V4_ACTS, stickGrp: stickGrpV3,
+                w5z: v5W5Z, runZ: v5RunZ, w15z: v5W15RootZ, runTot: v5Run.tot, w5Tot: v5W5.tot,
+                releasePhase: v5ReleasePhase, stickTarget: v5StickTarget, listAt: v5ListAt,
+                get bomb() { return BOMB; } };
+
 /* ---------------- bomb: ballistic, solved at init to hit the hero fore deck ---------------- */
 const BOMB_T0 = wT(48.35);
 let BOMB = null;
 {
   const bp0 = jetPosAt(jets[0], BOMB_T0);
   const bv = jetPosAt(jets[0], BOMB_T0 + 0.1).sub(bp0).multiplyScalar(10);
-  for (const g of [24, 28, 32, 36, 40]) {
+  for (const g of [20, 22, 24, 26, 28, 30, 32, 34, 36, 38, 40, 42, 44]) {
     const v = bv.clone();
     for (let it = 0; it < 3; it++) {
       const dt = (v.y + Math.sqrt(Math.max(1, v.y * v.y + 2 * g * (bp0.y - 10.5)))) / g;
@@ -2732,7 +3130,7 @@ const bursts = burstPts.map(([x, y, z]) => {
   const s = new THREE.Sprite(new THREE.SpriteMaterial({map: flashTex, color: 0xfff2d8, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0}));
   s.userData.at = new THREE.Vector3(x, y, z); s.scale.setScalar(0.001); scene.add(s); return s;
 });
-const VOLLEYS = [35.532, 38.002, 39.102]; // V4 FILM (baked): the FIRE! word + two L12 cannon beats
+const VOLLEYS = [34.903, 37.572, 38.672]; // V5 FILM (baked): the FIRE! word + two L12 cannon beats
 const impactFlash = new THREE.Sprite(new THREE.SpriteMaterial({map: flashTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0}));
 impactFlash.scale.setScalar(0.001); scene.add(impactFlash);
 const smokes = [];
@@ -2741,89 +3139,82 @@ for (let i = 0; i < 8; i++) {
   s.userData.seed = i; s.scale.setScalar(0.001); scene.add(s); smokes.push(s);
 }
 const pulse = (t, t0, dur) => { const u = (t - t0) / dur; return (u >= 0 && u <= 1) ? Math.sin(Math.PI * u) : 0; };
+/* V5 impact fireball (coded-fx-library pairing: Fire = additive orange
+   puffs rising + shrinking with a flicker light-less sprite set; Smoke =
+   dark puffs expanding + fading). Pure functions of t — no flat wash. */
+const firePuffs = [];
+for (let i = 0; i < 10; i++) {
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: flashTex, color: i < 4 ? 0xffc37a : 0xff7a30, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0 }));
+  s.userData.seed = i; s.scale.setScalar(0.001); scene.add(s); firePuffs.push(s);
+}
+const fireSmoke = [];
+for (let i = 0; i < 6; i++) {
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: smokeTex, color: 0x35302c, transparent: true, depthWrite: false, opacity: 0 }));
+  s.userData.seed = i; s.scale.setScalar(0.001); scene.add(s); fireSmoke.push(s);
+}
+/* V5 wreck smoke: each downed jet burns on the sea — a slow dark column
+   makes the 3 wrecks FINDABLE in the L16 count crane (smoke round 1:
+   bare hulls at y=3 were uncountable at crane distance). */
+const wreckSmoke = [];
+for (let w = 0; w < 3; w++) for (let i = 0; i < 4; i++) {
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: smokeTex, color: 0x2e2a26, transparent: true, depthWrite: false, opacity: 0 }));
+  s.userData.w = w; s.userData.i = i; s.scale.setScalar(0.001); scene.add(s); wreckSmoke.push(s);
+}
+const V5_WRECK_XZ = [[-60, 120], [90, 40], [-10, 220]];
 
 /* ---------------- camera: 15 shots, cuts on narration line starts ---------------- */
 function shakeAmp(t) {
   let a = 0;
-  if (t > 39.882 && t < 41.902) a += 1.2 * Math.exp(-(t - 39.882) * 2.4);       // V4 FILM: near-miss (MISS1 closest pass, L12)
-  if (t > 24.30 && t < 25.50) a += 0.55 * Math.exp(-(t - 24.30) * 3.0);       // V4 FILM: L7 streak pass kick
+  if (t > 38.771 && t < 40.791) a += 1.2 * Math.exp(-(t - 38.771) * 2.4);       // V5 FILM: near-miss (L12 breakup beat)
+  if (t > 23.30 && t < 24.50) a += 0.55 * Math.exp(-(t - 23.30) * 3.0);       // V5 FILM: L7 streak pass kick (flinch F0)
   if (t > BOMB.tHit && t < BOMB.tHit + 1.6) a += 0.95 * Math.exp(-(t - BOMB.tHit) * 3.0); // impact
   for (const v of VOLLEYS) a += 0.30 * pulse(t, v, 0.3);                     // cannon volleys
   return a;
 }
 const SHOTS = [
-  {t0: 0.000, t1: 2.372, fov: 60, cam(t, u) { const e = sstep(0, 1, u); // S1a HOOK count wide: drone high over the fleet (all 10 + 10 provable), diving toward the flagship
+  {t0: 0.000, t1: 2.403, fov: 60, cam(t, u) { const e = sstep(0, 1, u); // S1 HOOK count wide (SUBJECT LOCK: fleet + flagship in frame every frame): drone high over the fleet, diving toward the flagship — never whips past it
       const p = fleetCentreAt(t).add(new THREE.Vector3(185, 138, 408)).lerp(heroPointAt(t, 30, 30, 110), 0.55 * e);
       const lk = fleetCentreAt(t).add(new THREE.Vector3(0, 48, -40)).lerp(heroPointAt(t, 0, 15, 28), 0.5 * e);
       return [p, lk]; }},
-  {t0: 2.372, t1: 3.887, fov: 58, cam(t, u) { const e = sstep(0, 1, u); // S1b hero push-in, look snaps to the lead jet (V3 S1 cam)
-      const p = heroPointAt(t, 32 - 10 * e, 6.5, 104 - 22 * e);
-      let look = heroPointAt(t, 0, 15, 28);
-      const w = sstep(0.16, 0.30, u) * (1 - sstep(0.48, 0.64, u));
-      if (w > 0) look.lerp(jetPosAt(jets[0], t), w);
-      return [p, look]; }},
-  {t0: 3.887, t1: 5.109, fov: 58, cam(t, u) { const e = sstep(0, 1, u); // S2a bow waterline tracking, steaming alongside at hull height
-      return [heroPointAt(t, 26 - 4 * e, 3.5, 95 - 25 * e), heroPointAt(t, 0, 8, 30)]; }},
-  {t0: 5.109, t1: 7.463, fov: 58, cam(t, u) { // S2b fleet flank echelon tracking
-      return [fleetCentreAt(t).add(new THREE.Vector3(170, 26, 300)), fleetCentreAt(t).add(new THREE.Vector3(0, 12, 0))]; }},
-  {t0: 7.463, t1: 8.766, fov: 58, cam(t, u) { // S3a lead-jet chase cam (trails its own path, sea skimming below)
+  {t0: 2.403, t1: 7.712, fov: 58, cam(t, u) { const e = sstep(0, 1, u); // S2 waterline bow tracking alongside the flagship, tilting up the superstructure as the armament is listed
+      return [heroPointAt(t, 26 - 4 * e, 3.5, 95 - 25 * e), heroPointAt(t, 0, 8 + 9 * e, 30)]; }},
+  {t0: 7.712, t1: 11.498, fov: 58, cam(t, u) { // S3 lead-jet chase cam, sea skimming below (formation countable at the frame edges)
       return [jetPosAt(jets[0], t - 0.55).add(new THREE.Vector3(0, 3.5, 0)), jetPosAt(jets[0], t + 0.3)]; }},
-  {t0: 8.766, t1: 10.686, fov: 58, cam(t, u) { // S3b inside-formation wingman view: neighbour jet at the frame edge, lead jet ahead
-      return [jets[1].g.localToWorld(new THREE.Vector3(16, 3.5, -4)), jetPosAt(jets[0], t)]; }},
-  {t0: 10.686, t1: 14.453, fov: 58, cam(t, u) { const e = sstep(0, 1, u); // S4 bridge interior MCU push-in on the captain's FACE (front-quarter, over the console — the V3 rear angle only ever showed his back)
+  {t0: 11.498, t1: 15.459, fov: 58, cam(t, u) { const e = sstep(0, 1, u); // S4 bridge interior MCU push-in: the captain lowers his binoculars (film block W4)
       return [heroLocal(-1.75 + 0.25 * e, 15.28, -0.15 + 0.35 * e), heroLocal(0.28, 15.02, -2.85)]; }},
-  {t0: 14.453, t1: 17.517, fov: 58, cam(t, u) { const e = sstep(0, 1, u); // S5 fore deck: PLACEHOLDER — filmTick overrides this camera with the test-proven track + arc while the captain walks, grips and speaks line 5
+  {t0: 15.459, t1: 17.765, fov: 58, cam(t, u) { const e = sstep(0, 1, u); // S5 fore deck: PLACEHOLDER — filmTick overrides (brisk walk -> grip -> speak, W5)
       return [heroPointAt(t, 32 - 10 * e, 6.5, 104 - 22 * e), heroPointAt(t, 0, 15, 28)]; }},
-  {t0: 17.517, t1: 22.129, fov: 58, cam(t, u) { const e = sstep(0, 1, u); // S6 CIC interior (V3 S4 cam, verbatim): board + scope + all 10 track rows
+  {t0: 17.765, t1: 21.622, fov: 58, cam(t, u) { const e = sstep(0, 1, u); // S6 CIC interior: board + scope + all 10 track rows light in order
       return [heroLocal(-0.05 + 0.05 * e, 8.38, -5.2 + 0.65 * e), heroLocal(0.3, 7.95, 2.9)]; }},
-  {t0: 22.129, t1: 24.025, fov: 58, cam(t, u) { // S7a mast-height follow as the streak jet screams over (shake kick at the pass)
-      return [heroPointAt(t, 14, 26, -20), jetPosAt(jets[2], t)]; }},
-  {t0: 24.025, t1: 25.710, fov: 58, cam(t, u) { // S7b head-on pass: camera sits on the lead jet's path ahead of it, looking back
-      return [jetPosAt(jets[0], t + 0.55).add(new THREE.Vector3(0, 2, 0)), jetPosAt(jets[0], t)]; }},
-  {t0: 25.710, t1: 26.720, fov: 58, cam(t, u) { // S8a canopy EXTERIOR close-up: the bare youngman pilot SPEAKS line 8 through the glass
-      return [jets[0].g.localToWorld(new THREE.Vector3(2.35, 1.75, 15.9)), jets[0].g.localToWorld(new THREE.Vector3(0, 1.14, 12.32))]; }},
-  {t0: 26.720, t1: 27.733, fov: 64, cam(t, u) { return pilotPOV(t, 3.0); }}, // S8b whip to the pilot's POV dive at the flagship
-  {t0: 27.733, t1: 29.449, fov: 58, cam(t, u) { const e = sstep(0, 1, u); // S9a fore-turret close follow — the turret swings tracking the jets (V3 S3 cam)
-      return [heroPointAt(t, 17 - 2.5 * e, 13.5 - 0.7 * e, 76 - 8 * e), heroPointAt(t, 0, 11, 40)]; }},
-  {t0: 29.449, t1: 30.379, fov: 58, cam(t, u) { // S9b fleet turret wide: three ships' turrets swinging as one
-      return [fleetCentreAt(t).add(new THREE.Vector3(120, 38, 300)), fleetCentreAt(t).add(new THREE.Vector3(0, 14, -20))]; }},
-  {t0: 30.379, t1: 32.855, fov: 58, cam(t, u) { const e = sstep(0, 1, u); // S9c bridge wide: the captain tracks the jets with a point, officers either side (V3 S8 cam)
-      return [heroLocal(-1.5 + 0.4 * e, 15.02 - 0.06 * e, -8.4 + 1.2 * e), heroLocal(0.8, 10.6, 60)]; }},
-  {t0: 32.855, t1: 34.795, fov: 58, cam(t, u) { const e = sstep(0, 1, u); // S10 the held breath: near-still slow push on the fleet (L15 refusal trick)
-      const look = fleetCentreAt(t).add(new THREE.Vector3(0, 16, -10)).lerp(formCentreAt(t), 0.3);
-      return [fleetCentreAt(t).add(new THREE.Vector3(150 - 4 * e, 40 - 1 * e, 330 - 12 * e)), look]; }},
-  {t0: 34.795, t1: 37.562, fov: 55, cam(t, u) { const e = sstep(0, 1, u); // S11 bridge FRONT-quarter: the captain SPEAKS line 11 (talkpoint + visemes) — face to camera over the console side (the V3 rear wide only showed his back, and panning it cut him at the edge)
+  {t0: 21.622, t1: 24.947, fov: 58, cam(t, u) { const e = sstep(0, 1, u); // S7 fore-deck follow, composed CLOSE on the captain at the rail (z 21.6) through the flinch (R5; smoke round 1: the mast-height framing made him ~90 px — restaged, beat unchanged); the streak jet crosses the upper frame
+      return [heroPointAt(t, 11 - 3 * e, 12.4 - 0.6 * e, 33 - 5.5 * e), heroPointAt(t, 4.7, 10.4, 21.8)]; }},
+  {t0: 24.947, t1: 27.894, fov: 58, cam(t, u) { // S8 canopy EXTERIOR close-up: the bare youngman pilot SPEAKS line 8 through the glass, flying the stick (film block). Smoke round 1: closer offset — face + stick washed out before
+      return [jets[0].g.localToWorld(new THREE.Vector3(1.75, 1.5, 14.9)), jets[0].g.localToWorld(new THREE.Vector3(0, 1.14, 12.32))]; }},
+  {t0: 27.894, t1: 31.772, fov: 58, cam(t, u) { const e = sstep(0.35, 1, u); // S9 fore-turret close follow pulling back + rising inside the take to the countable line of battle (10 ships + 10 jets)
+      const p = heroPointAt(t, 17, 13.5, 76).lerp(fleetCentreAt(t).add(new THREE.Vector3(185, 80, 348)), e);   // smoke round 1: grounding counted 9/10 hulls — the end position rises + pulls back so the right-hand pair separates inside the frame
+      const lk = heroPointAt(t, 0, 11, 40).lerp(fleetCentreAt(t).add(new THREE.Vector3(0, 30, -20)), e);
+      return [p, lk]; }},
+  {t0: 31.772, t1: 34.793, fov: 58, cam(t, u) { const e = sstep(0, 1, u); // S10 the held breath on the fore deck; the L11 run breaks it INSIDE this take (f1004-1043). Smoke round 1 restage: port-side track — the old stern-quarter lost the runner behind the deck platform
+      return [heroPointAt(t, -6.5 + 1.5 * e, 12.8 - 0.5 * e, 36 - 5 * e), heroPointAt(t, 4.6, 10.6, 22.8)]; }},
+  {t0: 34.793, t1: 37.112, fov: 55, cam(t, u) { const e = sstep(0, 1, u); // S11 fore deck: PLACEHOLDER — filmTick overrides (run plant -> point on FIRE! -> speak, W1011)
       return [heroLocal(-1.85 + 0.3 * e, 15.25 - 0.05 * e, -0.2 + 0.3 * e), heroLocal(0.30, 14.95, -2.85)]; }},
-  {t0: 37.562, t1: 40.032, fov: 58, cam(t, u) { // S12a volley exterior: look rises to catch the bursts + egressing jets (V3 S10 cam)
-      const look = heroPointAt(t, 0, 14 + 26 * sstep(0.35, 0.9, u), 0);
-      return [fleetCentreAt(t).add(new THREE.Vector3(85, 34, 330)), look]; }},
-  {t0: 40.032, t1: 42.344, fov: 58, cam(t, u) { // S12b barrage weave: chase the lead jet staggering through the bursts (MISS1 path)
+  {t0: 37.112, t1: 41.972, fov: 58, cam(t, u) { // S12 barrage weave: chase the lead jet through the burst wall (3 jets break off and go down inside this take)
       return [jetPosAt(jets[0], t - 0.5).add(new THREE.Vector3(0, 4, 0)), jetPosAt(jets[0], t + 0.2)]; }},
-  {t0: 42.344, t1: 43.998, fov: 58, cam(t, u) { // S13a cockpit over-shoulder: MFDs + the gloved hand working the stick
-      return [jets[0].g.localToWorld(new THREE.Vector3(0.62, 1.72, 10.9)), jets[0].g.localToWorld(new THREE.Vector3(0.05, 0.95, 13.3))]; }},
-  {t0: 43.998, t1: 45.652, fov: 58, cam(t, u) { // S13b belly cam: outboard + below the wing (the first framing sat inside the wing surface) — bomb doors open over the flagship, the bomb leaves inside this shot (BOMB_T0 45.45)
-      return [jets[0].g.localToWorld(new THREE.Vector3(3.4, -3.2, 0)), heroPointAt(t, 0, 10, 42)]; }},
-  {t0: 45.652, t1: 46.362, fov: 58, cam(t, u) { // S14a canopy close-up, other side: the pilot SPEAKS line 14
-      return [jets[0].g.localToWorld(new THREE.Vector3(-2.2, 1.7, 15.8)), jets[0].g.localToWorld(new THREE.Vector3(0, 1.14, 12.32))]; }},
-  {t0: 46.362, t1: 47.759, fov: 58, cam(t, u) { // S14b bomb POV: ride the bomb down to the fore deck, then pull off the flash
-      const bt = Math.min(t, BOMB.tHit);
-      const p = bombPosAt(bt).add(new THREE.Vector3(0, 0.8, -3.5));
-      if (t > BOMB.tHit) { p.y += (t - BOMB.tHit) * 14; p.z -= (t - BOMB.tHit) * 22; } // rocket up-back out of the smoke plume after the hit
-      return [p, heroPointAt(t, 0, 11.5, 42)]; }},
-  {t0: 47.759, t1: 49.634, fov: 58, cam(t, u) { const e = sstep(0, 1, u); // S15a impact + smoke exterior (V3 S13 cam)
-      return [heroPointAt(t, 52, 30, 105 - 10 * e), heroPointAt(t, 0, 13, 42)]; }},
-  {t0: 49.634, t1: 53.379, fov: 58, cam(t, u) { // S15b lead-jet pull-out climb away from the smoke column
-      return [jetPosAt(jets[0], t - 0.6).add(new THREE.Vector3(0, 5, 0)), jetPosAt(jets[0], t + 0.25)]; }},
-  {t0: 53.379, t1: 55.372, fov: 63, cam(t, u) { const e = sstep(0, 0.78, u * 0.999); // S16a count crane: 10 hulls abreast, 10 jets above — counts provable (V3 S14 cam)
-      const a = fleetCentreAt(t).add(new THREE.Vector3(150, 42, 330));
-      const b = fleetCentreAt(t).add(new THREE.Vector3(215, 78, 425));
-      return [a.lerp(b, e * e * (3 - 2 * e)), fleetCentreAt(t).add(new THREE.Vector3(0, 55, -30))]; }},
-  {t0: 55.372, t1: 56.711, fov: 58, cam(t, u) { // S16b the wheel: top tracking of the formation turning as one over the fleet
-      return [formCentreAt(t).add(new THREE.Vector3(60, 120, 160)), formCentreAt(t)]; }},
-  {t0: 56.711, t1: 59.345, fov: 58, cam(t, u) { const e = sstep(0, 1, u); // S17a closing orbit of the flagship (V3 S15 cam)
-      return [heroPointAt(t, 30 - 7 * e, 12 - 1.5 * e, 90 - 18 * e), heroPointAt(t, 0, 15, 10)]; }},
-  {t0: 59.345, t1: 61.219, fov: 46, cam(t, u) { // S17b the captain at the rail — through heroLocal (the group's TRUE transform incl. pitch/roll; heroPointAt is yaw-only and kept throwing this tight shot off): attempt-4's proven face framing, raised + centred
-      return [heroLocal(6.9, 10.5, 27.9), heroLocal(4.55, 10.1, 24.3)]; }},
+  {t0: 41.972, t1: 45.810, fov: 58, cam(t, u) { const e = sstep(0.15, 0.55, u); // S13 ONE continuous move: cockpit over-shoulder (stick work) sliding out to the belly cam as the jet dives untouched at the heart
+      const p = jets[0].g.localToWorld(new THREE.Vector3(0.62, 1.72, 10.9).lerp(new THREE.Vector3(3.4, -3.2, 0), e));
+      return [p, heroPointAt(t, 0, 10, 42)]; }},
+  {t0: 45.810, t1: 48.568, fov: 58, cam(t, u) { // S14 canopy close-up, other side: the pilot SPEAKS line 14 and YANKS the release (film block); the deck erupts at the line's end. Smoke round 1: closer offset — yank + grin were muted through the glass
+      return [jets[0].g.localToWorld(new THREE.Vector3(-1.7, 1.45, 14.9)), jets[0].g.localToWorld(new THREE.Vector3(0, 1.14, 12.32))]; }},
+  {t0: 48.568, t1: 52.820, fov: 58, cam(t, u) { const e = sstep(0, 1, u); // S15 — ALREADY on the captain at F0 (frame 1458), pushing in through the whole reaction; the fore turret + fireball + smoke column sit in the background over his shoulder. Smoke round 1 restage: the old stern-quarter cam sat INSIDE the smoke column (f1490 band, f1520 grey-out) and the captain was ~120 px
+      return [heroPointAt(t, 11.5 - 2.5 * e, 12.6 - 0.7 * e, 12.5 + 4.5 * e), heroPointAt(t, 4.8, 10.4, 23.2)]; }},
+  {t0: 52.820, t1: 57.208, fov: 63, cam(t, u) { const e = sstep(0, 0.78, u * 0.999); // S16 COUNT crane: 10 hulls afloat, 3 smoking wrecks, 7 jets wheeling home. Smoke round 1 restage: high diagonal — the low V4 angle merged the echelon hulls (grounding counted 7/10 ships, 2/3 wrecks)
+      const a = fleetCentreAt(t).add(new THREE.Vector3(120, 120, 300));
+      const b = fleetCentreAt(t).add(new THREE.Vector3(150, 150, 330));
+      return [a.lerp(b, e * e * (3 - 2 * e)), fleetCentreAt(t).add(new THREE.Vector3(0, 30, 10))]; }},  // smoke round 3: look raised — round 2's low look (0,10,30) dropped the 7 homeward jets out of the top of frame
+  {t0: 57.208, t1: 61.221, fov: 58, cam(t, u) { const e = sstep(0, 1, u), w = sstep(0.55, 0.95, u); // S17 closing orbit of the flagship settling onto the captain at the rail (rhyme with S1's dive end)
+      const p = heroPointAt(t, 30 - 7 * e, 12 - 1.5 * e, 90 - 18 * e).lerp(heroLocal(6.9, 10.5, 27.9), w);
+      const lk = heroPointAt(t, 0, 15, 10).lerp(heroLocal(4.55, 10.1, 24.3), w);
+      return [p, lk]; }},
 ];
 
 /* ---------------- per-frame state ---------------- */
@@ -2832,13 +3223,13 @@ function setTime(t) {
   for (const sh of ships) {
     shipPosAt(sh, t, sh.g.position);
     sh.g.position.y = Math.sin(t * 0.55 + sh.phase) * 0.35;
-    sh.g.rotation.set(Math.sin(t * 0.4 + sh.phase) * 0.006, sh.yaw + turnAt(t), sh.baseRoll + Math.sin(t * 0.47 + sh.phase * 2) * 0.008);
+    sh.g.rotation.set(Math.sin(t * 0.4 + sh.phase) * 0.006, sh.yaw + turnAt(t), sh.baseRoll + (sh === hero ? v5ListAt(t) : 0) + Math.sin(t * 0.47 + sh.phase * 2) * 0.008);
     sh.g.scale.setScalar(sh.s);
     if (sh.radar) sh.radar.rotation.y = t * 1.8 + sh.phase;
   }
   scene.updateMatrixWorld(true);
   // turret tracking (lines 8-10) + hero barrel elevation (line 3) + recoil/flash (line 10)
-  const trackW = sstep(27.823, 28.803, t) * (1 - sstep(42.254, 42.434, t)); // V4 FILM: turrets track lines 9-12 (baked)
+  const trackW = sstep(28.004, 28.984, t) * (1 - sstep(41.862, 42.082, t)); // V5 FILM: turrets track lines 9-12 (baked)
   const jet1Pos = jetPosAt(jets[0], t);
   for (const si of [0, 1]) {
     const sh = ships[si];
@@ -2851,11 +3242,11 @@ function setTime(t) {
       const local = clamp(des - tr.baseYaw, -lim, lim);
       tr.g.rotation.y = tr.baseYaw + local * trackW;
       let pitch = -0.05 * trackW;
-      if (si === 0 && tr.baseYaw === 0) pitch += -0.13 * Math.sin(Math.PI * sstep(4.327, 7.373, t)) * (t > 4.327 && t < 7.373 ? 1 : 0);
+      if (si === 0 && tr.baseYaw === 0) pitch += -0.13 * Math.sin(Math.PI * sstep(2.863, 7.602, t)) * (t > 2.863 && t < 7.602 ? 1 : 0);
       tr.g.rotation.x = pitch;
       let env = 0;
-      if (t > 34.885 && t < 42.434 && (tr.baseYaw === 0)) for (const v of VOLLEYS) env = Math.max(env, pulse(t, v, 0.16));
-      if (tr.baseYaw === 0) for (const v of [52.439, 53.239]) env = Math.max(env, pulse(t, v, 0.16)); // V4 FILM: L15 fore turret fires again through the smoke
+      if (t > 34.903 && t < 42.082 && (tr.baseYaw === 0)) for (const v of VOLLEYS) env = Math.max(env, pulse(t, v, 0.16));
+      if (tr.baseYaw === 0) for (const v of [51.000]) env = Math.max(env, pulse(t, v, 0.16)); // V5 FILM: L15 fore turret fires once through the smoke (on 'steadies,')
       if (tr.g.userData.flash) tr.g.userData.flash.scale.setScalar(0.001 + env * 12);
       tr.g.position.z = (tr.baseYaw === 0 ? 40 : -47) - env * 0.7 * Math.cos(tr.baseYaw);
     }
@@ -2886,11 +3277,35 @@ function setTime(t) {
   // impact flash + smoke
   const ip = heroPointAt(BOMB.tHit, 0, 11.5, 42);
   const iEnv = pulse(t, BOMB.tHit, 0.24);
-  impactFlash.position.copy(ip); impactFlash.material.opacity = iEnv; impactFlash.scale.setScalar(0.001 + iEnv * 30);
+  impactFlash.position.copy(ip); impactFlash.material.opacity = iEnv * 0.85; impactFlash.scale.setScalar(0.001 + iEnv * 20);
+  firePuffs.forEach((s, i) => {           // textured fireball: staggered puffs, rise + expand + fade over ~1.3 s
+    const age = t - BOMB.tHit - i * 0.045;
+    if (age < 0 || age > 1.3) { s.material.opacity = 0; s.scale.setScalar(0.001); return; }
+    const u = age / 1.3;
+    s.position.copy(heroPointAt(t, (i % 3 - 1) * 3.4, 11.5 + age * (3.5 + (i % 5) * 0.9), 42 + (i % 4 - 1.5) * 2.4));
+    s.scale.setScalar(5 + u * 17);
+    s.material.opacity = 0.88 * (1 - u) * Math.min(1, age * 6);
+  });
+  wreckSmoke.forEach(s => {               // wreck columns: 14 s rise cycle, staggered per puff
+    if (t < 45.2) { s.material.opacity = 0; return; }
+    const age = (t - 45.2 + s.userData.i * 3.5 + s.userData.w * 1.7) % 14;
+    const u = age / 14, wp = V5_WRECK_XZ[s.userData.w];
+    s.position.copy(fleetCentreAt(t).add(new THREE.Vector3(wp[0], 4 + age * 2.6, wp[1])));
+    s.scale.setScalar(7 + u * 22);
+    s.material.opacity = 0.55 * Math.sin(Math.PI * Math.min(1, u * 1.15));
+  });
+  fireSmoke.forEach((s, i) => {           // dark smoke heart of the explosion, hands over to the smokes column
+    const age = t - BOMB.tHit - 0.1 - i * 0.09;
+    if (age < 0 || age > 2.8) { s.material.opacity = 0; s.scale.setScalar(0.001); return; }
+    const u = age / 2.8;
+    s.position.copy(heroPointAt(t, (i % 3 - 1) * 4.2, 12.5 + age * 4.4, 42 + (i % 4 - 1.5) * 3.0));
+    s.scale.setScalar(8 + u * 30);
+    s.material.opacity = 0.78 * (1 - u) * Math.min(1, age * 5);
+  });
   smokes.forEach((s, i) => {
     const st = BOMB.tHit + 0.15 + i * 0.22, age = t - st;
-    if (age < 0 || age > 3.4) { s.material.opacity = 0; s.scale.setScalar(0.001); return; }
-    const u = age / 3.4;
+    if (age < 0 || age > 6.5) { s.material.opacity = 0; s.scale.setScalar(0.001); return; }
+    const u = age / 6.5;
     // QC fix: smoke rides WITH the ship (anchored to the fore deck), darker + bigger so it reads
     s.position.copy(heroPointAt(t, (i % 3 - 1) * 4 + age * 1.2, 11.5 + age * 3.2, 42 + age * 2.0));
     s.scale.setScalar(8 + u * 38);
@@ -2911,7 +3326,7 @@ function setTime(t) {
   }
   camera.position.copy(cp); camera.lookAt(lk);
   camera.fov = shot.fov; camera.updateProjectionMatrix();
-  if (V4_TEST) testTick(t); else filmTick(t); // V4 FILM: captain + pilot pose-engine driver (filmTick overrides the S5 camera)
+  if (V4_TEST) testTick(t); else filmTick(t); // V5 FILM: captain + pilot pose-engine driver (filmTick overrides the S5/S11 cameras)
 }
 
 /* ---------------- frame interface for the driver ---------------- */
