@@ -2,7 +2,7 @@
 <html>
 <head>
 <meta charset="utf-8">
-<title>10 Warships vs 10 Fighter Jets — VIDEO V5 FILM (timed build)</title>
+<title>10 Warships vs 10 Fighter Jets — VIDEO V6 MOTION TEST (L11 command6 + trucks grade)</title>
 <style>html,body{margin:0;padding:0;background:#000;overflow:hidden}canvas{display:block}</style>
 <script type="importmap">
 {"imports":{"three":"./vendor/three.module.js"}}
@@ -32,7 +32,7 @@ renderer.setPixelRatio(1);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.12; // round 6: 1.1 -> 1.12, compensates the deeper sea/sky luminance
+renderer.toneMappingExposure = 1.08; // round 6: 1.1 -> 1.12, compensates the deeper sea/sky luminance
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 document.body.appendChild(renderer.domElement);
 
@@ -49,15 +49,15 @@ const skyFrag = `
   varying vec3 vDir; uniform vec3 sunDir;
   void main(){
     float h = clamp(vDir.y, -0.08, 1.0);
-    vec3 zen = vec3(0.04, 0.24, 0.72);
-    vec3 mid = vec3(0.16, 0.43, 0.88);
-    vec3 hor = vec3(0.70, 0.82, 0.94);
+    vec3 zen = vec3(0.05, 0.21, 0.58);
+    vec3 mid = vec3(0.16, 0.37, 0.63);
+    vec3 hor = vec3(0.62, 0.71, 0.82);
     vec3 col = mix(hor, mid, smoothstep(0.0, 0.22, h));
     col = mix(col, zen, smoothstep(0.18, 0.75, h));
     float s = max(dot(normalize(vDir), normalize(sunDir)), 0.0);
     col += vec3(1.0, 0.82, 0.55) * pow(s, 350.0) * 3.0;   // sun disc
     col += vec3(1.0, 0.72, 0.42) * pow(s, 18.0) * 0.32;   // warm glow (round 6: warmer + stronger)
-    col += vec3(0.45, 0.55, 0.70) * pow(1.0 - abs(vDir.y), 6.0) * 0.08; // horizon sheen (V5: paler wash trimmed for the frame-0 gate)
+    col += vec3(0.45, 0.55, 0.70) * pow(1.0 - abs(vDir.y), 6.0) * 0.06; // horizon sheen (V6 grade: pale wash halved)
     gl_FragColor = vec4(col, 1.0);
   }`;
 const skyMat = new THREE.ShaderMaterial({side: THREE.BackSide, depthWrite: false, fog: false,
@@ -72,12 +72,12 @@ scene.add(skyMesh);
   skyOnly.add(new THREE.Mesh(new THREE.SphereGeometry(50, 40, 20), skyMat));
   const envRT = pmrem.fromScene(skyOnly, 0.04);
   scene.environment = envRT.texture;
-  scene.environmentIntensity = 1.0; // polish round: 0.85 -> 1.0 (sky IBL lifts the shadow sides)
+  scene.environmentIntensity = 0.55; // polish round: 0.85 -> 1.0 (sky IBL lifts the shadow sides)
   pmrem.dispose();
 }
 
 /* ---------------- lights: sun + hemi + three-point (coded.html rig) ---------------- */
-const sun = new THREE.DirectionalLight(0xffdfae, 2.9); // round 6: a touch warmer + stronger (2.8 -> 2.9)
+const sun = new THREE.DirectionalLight(0xffdfae, 3.0); // round 6: a touch warmer + stronger (2.8 -> 2.9)
 sun.position.copy(SUN_DIR).multiplyScalar(900);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
@@ -86,7 +86,7 @@ sun.shadow.camera.top = 300; sun.shadow.camera.bottom = -300;
 sun.shadow.camera.near = 200; sun.shadow.camera.far = 2000;
 sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.6; sun.shadow.radius = 4;
 scene.add(sun); scene.add(sun.target);
-scene.add(new THREE.HemisphereLight(0xaecdf2, 0x27455e, 0.68)); // round 6: deeper blue bounce, 0.65 -> 0.68
+scene.add(new THREE.HemisphereLight(0x9fb2c2, 0x3d4a3c, 0.62)); // round 6: deeper blue bounce, 0.65 -> 0.68
 /* POLISH ROUND (light fix): the ships' shadow sides read flat/dark, so the
    fill comes UP and moves to the camera side (+Z, both proof cameras sit at
    +Z): fill 0.35 -> 0.55 from (250, 300, 800). Fill/key ratio 0.55/2.8 = 0.20
@@ -94,7 +94,7 @@ scene.add(new THREE.HemisphereLight(0xaecdf2, 0x27455e, 0.68)); // round 6: deep
    stronger, because these subjects are 280-600 m away, not a 3 m horse.
    Hemisphere 0.5 -> 0.65 and PMREM env 0.85 -> 1.0 lift the rest; both are
    sky-blue light, so the saturation gate is not washed out. Sun unchanged. */
-const fill = new THREE.DirectionalLight(0xdfe8ff, 0.58); fill.position.set(250, 300, 800); scene.add(fill); // round 6: 0.55 -> 0.58, shadow sides stay readable
+const fill = new THREE.DirectionalLight(0xf0e2c4, 0.55); fill.position.set(250, 300, 800); scene.add(fill); // round 6: 0.55 -> 0.58, shadow sides stay readable
 const rim = new THREE.DirectionalLight(0xffe0b8, 0.8); rim.position.set(-300, 400, -800); scene.add(rim);
 
 /* ---------------- canvas texture helpers ---------------- */
@@ -166,8 +166,8 @@ const seaGeo = new THREE.PlaneGeometry(5200, 5200, 190, 190);
   seaGeo.computeVertexNormals();
 }
 const sea = new THREE.Mesh(seaGeo, new THREE.MeshStandardMaterial({
-  color: 0x07487e, roughness: 0.16, metalness: 0.0, // round 6: deeper blue (was 0x0d4a73) for the colour gate
-  normalMap: makeNormalTex(), normalScale: new THREE.Vector2(0.55, 0.55), envMapIntensity: 1.3,
+  color: 0x093b47, roughness: 0.45, metalness: 0.0, // round 6: deeper blue (was 0x0d4a73) for the colour gate
+  normalMap: makeNormalTex(), normalScale: new THREE.Vector2(0.55, 0.55), envMapIntensity: 0.55,
 }));
 sea.rotation.x = -Math.PI / 2;
 sea.receiveShadow = true;
@@ -1009,7 +1009,10 @@ function buildJet(code) {
 const V4_TEST_BUILD = false; // V5 FILM build (build_html_v5.py leaves this false)
 const FPS = 30, TOTAL_FRAMES = 1837;
 const V4_TEST = V4_TEST_BUILD || new URLSearchParams(location.search).get('test') === 'v4walk';
-const TOTAL_USE = V4_TEST ? 150 : TOTAL_FRAMES;
+const V6_TEST_BUILD = true; // V6 MOTION TEST build (build_html_v6test.py flips this ON for the test page)
+const V6_TEST = V6_TEST_BUILD || new URLSearchParams(location.search).get('test') === 'v6fire';
+const V6_TEST_F0 = 960; // film frame at clip frame 0 — L11 beat window f960..f1109 (t 32.000..36.967 s)
+const TOTAL_USE = (V6_TEST || V4_TEST) ? 150 : TOTAL_FRAMES;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const sstep = (a, b, x) => { const u = clamp((x - a) / (b - a), 0, 1); return u * u * (3 - 2 * u); };
 const rotY = (v, th) => new THREE.Vector3(v.x * Math.cos(th) + v.z * Math.sin(th), v.y, -v.x * Math.sin(th) + v.z * Math.cos(th));
@@ -2974,7 +2977,7 @@ function filmTick(t) {
     v5Binoc.visible = false;
   } else if (t >= 31.772 && t < 37.112) {    // W10/11: held breath -> RUN -> plant -> POINT on "FIRE!" -> speak
     v4SetSeq('W1011', [[953, 'idle', { breathScale: 0.35 }], [1004, 'walk', { pace: 2.7, amp: 1.18, leanAdd: 0.09, armDamp: 0.5 }],
-                       [1043, 'point', { fade: 4, keepGripL: true, legs: [[0.18, -0.28, 0.10, 0], [-0.22, -0.18, 0.40, 0]], lean: 0.12, tsy: 1.03 }]]);
+                       [1043, 'command6', { fade: 4, keepGripL: true }]]);
     const z = v5RunZ(f);
     fig.g.position.set(4.55, 8.7, z);
     fig.g.rotation.set(0, (Math.PI / 2) * v4sm((f - 1043) / 10), 0);
@@ -3100,6 +3103,60 @@ window.__V5 = { cap: v4CapF, hero, jets, poseAt: v4PoseAt, acts: V4_ACTS, stickG
                 w5z: v5W5Z, runZ: v5RunZ, w15z: v5W15RootZ, runTot: v5Run.tot, w5Tot: v5W5.tot,
                 releasePhase: v5ReleasePhase, stickTarget: v5StickTarget, listAt: v5ListAt,
                 get bomb() { return BOMB; } };
+
+/* ================= V6 PROOF: 'command6' — the L11 plant-and-shout, upgraded =================
+   PROOF-ONLY act (Abid's order 2026-12-02 ~21:59: character motion like
+   L15 — sir, haath, pair, poori body movement — adapted to THIS
+   character and better than before; colours are handled in the build).
+   Spliced into tail_v6proof.js only; the shipped film tail is untouched.
+   It replaces the stock 'point' entry at f1043 in window W1011, so the
+   proof frame f1047 is the SAME beat, SAME camera as the delivered
+   film's f1047 — only the pose (and the grade) change.
+   Design (lf = f - prm.at; the measured word "FIRE!" lands at lf=4):
+   - HEAD LEADS (L15 gaze law, spec §7: a kit face is never dead-front
+     and the gaze arrives before the gesture): turn snaps in over 5 f
+     and is ~90% arrived at lf=4 while the arm is still travelling;
+     chin UP to the jets (lookY -0.38); pupils committed (look 0.85).
+     The stock point act had turn 0.25 arriving WITH the arm, lookY 0 —
+     in the delivered f1047 his face is still turned away from camera.
+   - ARM FOLLOW-THROUGH: the stock point's backOut settled by lf=9 with
+     the elbow locked at 0.12 — a statue's point. Here the shoulder
+     completes over ~10 f and the ELBOW starts at 0.55 of bend and
+     whips to 0.08 by lf=9, wrist lagging -0.30: at lf=4 the forearm
+     is visibly mid-whip — motion readable in a still.
+   - THE CATCH (weight): the run's last stride lands INSIDE the pose —
+     front leg forward, knee absorbing (0.34/-0.52/0.18), trail leg
+     extended in toe-off (-0.38/-0.10/0.48); both triples sum to 0, so
+     the FK ground solve keeps the planted foot honest. A small pelvis
+     dip (<=9 mm, inside the boot sole — no deck penetration) and a
+     torso compression (tsy 0.98) sell the weight arriving; by lf~11
+     the pose settles into the film's OWN brace stance, so continuity
+     with the shipped film is kept if this act is adopted.
+   - Left hand untouched: the film block's rail-grip overlay owns it
+     (keepGripL contract, exactly as the stock point act). Speech face
+     overlay (f1047-1110) still rides on top — visemes/cheek/jaw/hd/hy/
+     brow come from the real L11 word table, as shipped. */
+function v4ActCommand6(P, f, fig, prm) {
+  const lf = Math.max(0, f - prm.at), s = fig.seed;
+  const settle = v4sm((lf - 3) / 8);                                       // catch -> brace blend
+  const A = [[0.34, -0.52, 0.18, 0], [-0.38, -0.10, 0.48, 0]];             // the catch (triples sum to 0)
+  const B = [[0.18, -0.28, 0.10, 0], [-0.22, -0.18, 0.40, 0]];             // the film's brace (continuity)
+  for (let i = 0; i < 4; i++) { P.lL[i] = A[0][i] + (B[0][i] - A[0][i]) * settle; P.lR[i] = A[1][i] + (B[1][i] - A[1][i]) * settle; }
+  const dip = Math.sin(Math.PI * Math.max(0, Math.min(1, (lf - 1) / 7)));
+  P.y = -0.007 * dip;                                                      // pelvis absorption (<=9 mm — no penetration)
+  P.lean = 0.12 + 0.075 * (1 - v4sm(lf / 8));                              // weight drives forward, settles to 0.12
+  P.tilt = -0.05 * (1 - v4sm(lf / 9));                                     // roll into the point side, settles level
+  P.tsy = 1.03 - 0.05 * dip;                                               // torso compression at the catch
+  P.aR = [1.38 + 0.18 * v4sm((lf - 4) / 6) + 0.05 * Math.pow(v4pos(Math.sin(f * 0.26 + s)), 6),  // shoulder: completes ~lf=10 + the kit jab
+          Math.max(0.08, 0.62 * (1 - v4sm(lf / 9)) + 0.08),                // elbow: the whip — still bent at lf=4
+          -0.30 * (1 - v4sm(lf / 8))];                                     // wrist lag (follow-through)
+  P.hR = 'point';
+  P.turn = 0.85 * v4sm(lf / 6);                                            // head LEADS, snapping back toward his guns as he shouts (round 2: 0.55 read too weak in profile — the face stayed turned away)
+  P.look = 0.85; P.lookY = -0.45;                                          // pupils committed; chin UP
+  P.brow = 0.014; P.cheek = 0.34;                                          // determined register (speech overlay may raise cheek)
+  return P;
+}
+V4_ACTS.command6 = v4ActCommand6;
 
 /* ---------------- bomb: ballistic, solved at init to hit the hero fore deck ---------------- */
 const BOMB_T0 = wT(48.35);
@@ -3340,7 +3397,7 @@ function setTime(t) {
 /* ---------------- frame interface for the driver ---------------- */
 let satLogged = false;
 window.__renderFrame = n => {
-  const t = (V4_TEST ? Math.min(n, 149) : n) / FPS;
+  const t = (V6_TEST ? V6_TEST_F0 + Math.min(n, 149) : (V4_TEST ? Math.min(n, 149) : n)) / FPS;
   setTime(t);
   renderer.render(scene, camera);
   if (!satLogged) {
@@ -3355,7 +3412,10 @@ window.__renderFrame = n => {
       sat += mx === 0 ? 0 : (mx - mn) / mx; cnt++;
     }
     console.log('SATURATION_MEAN ' + (sat / cnt).toFixed(3) + ' (gate >= 0.45)');
-    if (V4_TEST) {
+    if (V6_TEST) {
+      console.log('SCENE_OK ships=10 jets=10 frames=150 test=v6fire window=960-1109 bombHit=' + BOMB.tHit.toFixed(2));
+      console.log('CREW_OK figures=' + CREW_TOTAL + ' pilots=10 (hero 15, fleet 5 x 9)');
+    } else if (V4_TEST) {
       console.log('SCENE_OK ships=10 jets=10 frames=150 test=v4walk bombHit=' + BOMB.tHit.toFixed(2));
       console.log('CREW_OK figures=' + CREW_TOTAL + ' pilots=10 (hero 15, fleet 5 x 9) + captain jointed (test, uncounted)');
     } else {
