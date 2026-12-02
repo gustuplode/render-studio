@@ -2,7 +2,7 @@
 <html>
 <head>
 <meta charset="utf-8">
-<title>10 Warships vs 10 Fighter Jets — VIDEO V3 EN (timed build)</title>
+<title>10 Warships vs 10 Fighter Jets — VIDEO V4 MOTION TEST (timed build)</title>
 <style>html,body{margin:0;padding:0;background:#000;overflow:hidden}canvas{display:block}</style>
 <script type="importmap">
 {"imports":{"three":"./vendor/three.module.js"}}
@@ -1001,11 +1001,14 @@ function buildJet(code) {
 }
 
 /* ================= VIDEO BUILD: timed animation driven by the N1 stem beat map =================
-   Stem 58.236 s @ 30 fps = 1747 frames (EN V3; V1 beat times remapped via WARP; V3 shot mix: CIC/POV/bridge/turret interiors). Cuts ONLY on narration line starts
+   Stem 58.236 s @ 30 fps = 1747 frames (EN V3 world; V4 adds the L15 pose-engine port + ?test=v4walk motion test). Cuts ONLY on narration line starts
    (shot boundaries = gap midpoints). All motion is a pure function of t, so
    any frame can be rendered independently (chunk-safe). Materials / sea /
    sky / light are the approved proof build, untouched. */
+const V4_TEST_BUILD = true; // build_html_v4.py flips this to true for the motion-test build
 const FPS = 30, TOTAL_FRAMES = 1747;
+const V4_TEST = V4_TEST_BUILD || new URLSearchParams(location.search).get('test') === 'v4walk';
+const TOTAL_USE = V4_TEST ? 150 : TOTAL_FRAMES;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const sstep = (a, b, x) => { const u = clamp((x - a) / (b - a), 0, 1); return u * u * (3 - 2 * u); };
 const rotY = (v, th) => new THREE.Vector3(v.x * Math.cos(th) + v.z * Math.sin(th), v.y, -v.x * Math.sin(th) + v.z * Math.cos(th));
@@ -1954,6 +1957,496 @@ function v3Tick(t) {
 }
 /* ================= end V3.1 additions ================= */
 
+/* ================= V4: L15 POSE-ENGINE PORT (Abid's V4 order, 2026-12-02) =================
+   Abid rejected the V3 film: "animation game jaisa" — the V3.4 figures are
+   single static poses on shoulder pivots. V4 ports the L1 kit's pose engine
+   (L15 = The Shopping Cart; math extracted from kit source rig.tsx /
+   charparts.ts into v4/L15_MOTION_SPEC.md) onto the film figures:
+   a JOINTED figure (hip/knee/ankle, torso, shoulder/elbow/wrist, neck/head)
+   driven by a pure function of frame — sine cycles + a seeded hash, actions
+   cross-faded over 6 frames, grips by 2-bone IK with the kit's billboard-
+   parallax slide, and a speaking face (visemes M/A/E/O + cheek swell + jaw)
+   driven by the speaking line's REAL word timings.
+   Angles/timings copy the spec verbatim; metre amplitudes scale x1.304
+   (kit figure 1.342 m -> film figure 1.75 m). Identity is untouched: the
+   head is the V3.4 youngman (FACE #fdf9f6, slick hair + parting notch,
+   dot eyes, wedge brows, line mouth, NO nose, ink #241726).
+   Test scene (?test=v4walk, or the V4_TEST_BUILD flag): 150 frames on the
+   hero fore deck — the captain walks (L15 walk), grips the fore railing
+   (IK, both hands), and speaks SCRIPT_V4 line 5 in the character voice. */
+
+const V4_WORDS = [["Steady...", 0.0, 0.877], ["let", 0.877, 1.169], ["them", 1.169, 1.559], ["come", 1.559, 1.948], ["closer.", 1.948, 2.63], ["Closer.", 2.63, 3.312]]; // baked from v4/voice_test/line5_timings.json (line 5, MAI_03 @110, dur 3.312 s)
+const V4_LINE_T0 = 1.6;               // clip time (s) line 5 starts = frame 48 (re-timed to the MEASURED 3.312 s line; see PACKET_V4)
+const V4_SC = 1.304;                  // kit -> film metre scale (spec §2)
+const v4hash = n => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
+const v4pos = x => Math.max(0, x);
+const v4sm = x => { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); };
+const v4backOut = x => { const c = 1.9; x = Math.max(0, Math.min(1, x)); const u = x - 1; return 1 + (c + 1) * u * u * u + c * u * u; };
+const V4_TAU = Math.PI * 2;
+/* film figure segment lengths (m) — the V3.4 body's approved proportions */
+const V4_T = 0.30, V4_S = 0.27, V4_FH = 0.075, V4_LEG = V4_T + V4_S + V4_FH; // leg drop 0.645
+const V4_UA = 0.28, V4_FA = 0.26;                                            // arm reach 0.54 (spec §10: UA 0.28 / FA 0.26 at 1.75 m)
+const V4_SX = 0.225, V4_SY = 0.565;                                          // shoulder offset rel torso origin (hip height)
+
+/* ---------------- pose record + blending (spec §2/§8) ---------------- */
+function v4PoseBase() {
+  return { x: 0, y: 0, lean: 0, tilt: 0, tsy: 1, sh: 0, hd: 0, hy: 0,
+           turn: 0, look: 0, lookY: 0, brow: 0,
+           aL: [0.09, 0.08, 0], aR: [0.09, 0.08, 0],       // [shoulder, elbow, wrist] kit angles
+           lL: [0, -0.05, 0, 0], lR: [0, -0.05, 0, 0],     // [hip, knee, ankle, lift] kit angles
+           hL: 'fist', hR: 'fist', cheek: 0.12, jaw: 0, vis: 'M', open: 0,
+           qL: null, qR: null };                            // optional torso-space arm quats {sh, el}
+}
+function v4Blend(a, b, w) {
+  const P = v4PoseBase();
+  const L = (u, v) => u + (v - u) * w;
+  for (const k of ['x', 'y', 'lean', 'tilt', 'tsy', 'sh', 'hd', 'hy', 'turn', 'look', 'lookY', 'brow', 'cheek', 'jaw', 'open']) P[k] = L(a[k], b[k]);
+  for (const k of ['aL', 'aR', 'lL', 'lR']) for (let i = 0; i < a[k].length; i++) P[k][i] = L(a[k][i], b[k][i]);
+  P.vis = w < 0.5 ? a.vis : b.vis; P.hL = w < 0.5 ? a.hL : b.hL; P.hR = w < 0.5 ? a.hR : b.hR;
+  const sq = (qa, qb) => (!qa && !qb) ? null : (!qa || !qb || w < 0.5) ? (w < 0.5 ? (qa || qb) : (qb || qa)) : { sh: qa.sh.clone().slerp(qb.sh, w), el: qa.el.clone().slerp(qb.el, w) };
+  P.qL = sq(a.qL, b.qL); P.qR = sq(a.qR, b.qR);
+  return P;
+}
+/* blink (spec §4): hashed period 78-142 f, 3 f long, ~35% double-blink at f6-8 */
+function v4Blink(fig, f) {
+  const per = 78 + Math.floor(v4hash(fig.seed * 13.7) * 64);
+  const cyc = Math.floor(f / per), ph = f - cyc * per;
+  if (ph <= 2) return ph === 1 ? 1 : 0.6;
+  if (v4hash(fig.seed * 17.3 + cyc * 3.1) < 0.35 && ph >= 6 && ph <= 8) return ph === 7 ? 1 : 0.6;
+  if (fig.blinkF && fig.blinkF.includes(f)) return 1;
+  return 0;
+}
+
+/* ---------------- actions (spec §3/§4/§5/§8 — numbers verbatim) ---------------- */
+function v4ActIdle(P, f, fig) {
+  const t = f / 30, s = fig.seed;
+  const br = Math.sin(V4_TAU * t / 3.3 + s);
+  P.tsy = 1 + 0.014 * br; P.sh = 0.005 * br; P.hy = 0.004 * br;
+  const ws = Math.sin(V4_TAU * t / 6.4 + s * 1.3);
+  P.x = 0.01 * ws; P.tilt = -0.02 * ws;
+  P.hd = 0.03 * Math.sin(V4_TAU * t / 4.7 + s * 1.7) + 0.02 * ws;
+  const la = Math.sin(V4_TAU * t / 3.3 + s - 0.7);
+  P.aL = [0.09 + 0.02 * la, 0.08 + 0.02 * la, 0]; P.aR = [0.09 + 0.02 * la, 0.08 + 0.02 * la, 0];
+  const blk = Math.floor(f / 70), u = v4sm((f - blk * 70) / 10);
+  const tgt = b => v4hash(fig.seed * 7.7 + b * 3.3) > 0.5 ? (v4hash(fig.seed * 9.1 + b * 5.7) - 0.5) * 0.8 : 0;
+  P.look = tgt(blk - 1) + (tgt(blk) - tgt(blk - 1)) * u;
+  P.cheek = 0.12; P.vis = 'M'; P.open = 0;
+  return P;
+}
+function v4LegSide(ph, amp) { // spec §3 side view: [thigh, knee, ankle]
+  const sw = v4pos(Math.cos(ph));
+  return [0.44 * amp * Math.sin(ph), -(0.05 + 0.9 * sw * sw), -0.45 * v4pos(-Math.sin(ph)) * v4pos(Math.cos(ph) + 0.2)];
+}
+function v4ActWalk(P, f, fig, prm) {
+  const pace = (prm && prm.pace) || 1.45, amp = (prm && prm.amp) || 1;
+  const t = f / 30, ph = V4_TAU * pace * t + fig.seed * 2;
+  const l1 = v4LegSide(ph, amp), l2 = v4LegSide(ph + Math.PI, amp);
+  P.lL = [l1[0], l1[1], l1[2], 0]; P.lR = [l2[0], l2[1], l2[2], 0];
+  P.aL = [-0.55 * amp * Math.sin(ph - 0.3), 0.18 + 0.45 * v4pos(-Math.sin(ph - 0.7)), 0]; // counter-swing (kit: arms oppose same-side leg)
+  P.aR = [-0.55 * amp * Math.sin(ph + Math.PI - 0.3), 0.18 + 0.45 * v4pos(Math.sin(ph - 0.7)), 0];
+  P.lean = 0.06 * amp;
+  P.y = 0.014 * amp * v4pos(Math.cos(2 * ph));                       // hip bob, DOUBLE frequency
+  P.hy = -0.006 * Math.cos(2 * ph - 0.8);
+  P.tsy = 1 + 0.018 * Math.cos(2 * ph + 0.4);
+  P.hd = -0.035 * Math.sin(2 * ph - 0.9) + 0.012 * Math.sin(2 * ph - 1.5); // head roll + hat-lag channel (no hat: hair/head lag)
+  P.x = 0.018 * Math.sin(ph); P.tilt = -0.035 * Math.sin(ph);
+  P.cheek = 0.12 + 0.09 * v4pos(Math.sin(V4_TAU * pace * t * 2 + fig.seed));
+  P.vis = 'M'; P.open = 0;
+  return P;
+}
+/* --- visemes from the REAL word table (spec §5) --- */
+const V4_VIS_OPEN = { M: 0, E: 0.45, A: 0.85, O: 0.65 };
+function v4VisAt(words, lt, fi) { // -> [vis, openness] at line-local time lt
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i];
+    if (lt >= w[1] && lt < w[2]) {
+      const u = (lt - w[1]) / Math.max(0.01, w[2] - w[1]);
+      if (u > 0.88) return ['M', 0];
+      const h1 = v4hash(fi * 3.9 + i * 7.7), h2 = v4hash(fi * 5.3 + i * 9.1);
+      const vis = u < 1 / 3 ? (h1 > 0.5 ? 'A' : 'E') : u < 2 / 3 ? (h2 > 0.5 ? 'O' : 'A') : (h1 > 0.5 ? 'E' : 'A');
+      return [vis, V4_VIS_OPEN[vis]];
+    }
+  }
+  return ['M', 0];
+}
+function v4SpeechOpen(words, lt, fi) { // triangular +-2 frame average (weights 3-|d|)
+  let s = 0;
+  for (let d = -2; d <= 2; d++) s += (3 - Math.abs(d)) * v4VisAt(words, lt + d / 30, fi)[1];
+  return s / 9;
+}
+const V4_GESTURES = [[0.35, 1.3], [0.65, 1.75], [0.25, 0.8], [0.5, 1.05], [0.8, 2.0], [0.4, 1.55]]; // spec §5 table G
+function v4ActTalk(P, f, fig, prm) {
+  const q = f - prm.at;                                   // frames since the line started
+  const lt = f / 30 - prm.t0;                             // line-local seconds
+  const emo = prm.emo || 0.9, s = fig.seed;
+  const blk = Math.floor(q / 16), bt = (q - blk * 16) / 16;
+  const gAt = b => V4_GESTURES[Math.floor(v4hash(s * 3.1 + b * 7.7) * 6) % 6];
+  const gp = gAt(blk - 1), gc = gAt(blk), e = v4backOut(bt * 2.4);
+  P.aR = [gp[0] + (gc[0] - gp[0]) * e, gp[1] + (gc[1] - gp[1]) * e, 0]; P.hR = 'open';
+  if (Math.sin(q * 0.11) > 0.3) { P.qL = v4HipHand(-1); P.hL = 'fist'; }  // left hand on hip (IK pose, spec §5/§6)
+  else { P.aL = [0.2 + 0.15 * v4pos(Math.sin(q * 0.17)), 0.6 + 0.6 * v4pos(Math.sin(q * 0.17)), 0]; P.hL = 'open'; }
+  P.tilt = 0.02 * Math.sin(q * 0.09);
+  const [vis, ] = v4VisAt(prm.words, lt, s);
+  const open = v4SpeechOpen(prm.words, lt, s);
+  P.vis = vis; P.open = open;
+  P.cheek = Math.min(1.8, (0.12 + 0.22 + 0.55 * open) * (1 + 0.85 * emo));
+  P.jaw = 0.011 * open * (1 + 0.9 * emo);
+  P.hd = 0.028 * Math.sin(f * 0.37 + s) * (0.4 + open);
+  P.hy = 0.006 * open;
+  P.brow = 0.012 * Math.pow(v4pos(Math.sin(f * 0.21 + s)), 3) * (1 + 1.2 * emo);
+  P.tsy = 1 + 0.014 * Math.sin(V4_TAU * (f / 30) / 3.3 + s);
+  return P;
+}
+/* --- the rest of the spec §8 subset (film build; compact, numbers from the table) --- */
+function v4ActPoint(P, f, fig, prm) {
+  const lf = f - prm.at, e = v4backOut(lf / 9);
+  P.aR = [1.52 * e, 0.12, 0]; P.hR = 'point';
+  P.qL = v4HipHand(-1);
+  P.turn = 0.25; P.look = 0.8; P.brow = 0.008;
+  P.aR[0] += 0.07 * Math.pow(v4pos(Math.sin(f * 0.26 + fig.seed)), 6) * e; // jab
+  P.cheek = 0.30; return P;
+}
+function v4ActPresent(P, f, fig) {
+  const w = 0.08 * Math.sin(f * 0.18);
+  P.aL = [1.05 - w, 0.5, 0.2]; P.aR = [1.05 + w, 0.5, 0.2]; P.hL = P.hR = 'open';
+  P.tsy = 1.02; P.cheek = 0.45; return P;
+}
+function v4ActProud(P, f, fig) {
+  P.qL = v4HipHand(-1); P.qR = v4HipHand(1);
+  P.tsy = 1.03 + 0.01 * Math.sin(V4_TAU * (f / 30) / 1.3 + fig.seed); P.hd = 0.06; P.cheek = 0.40; return P;
+}
+function v4ActCross(P, f, fig, prm) {
+  const e = v4sm((f - prm.at) / 8);
+  P.qL = v4TorsoIK(-1, 0.12, 0.30, 0.15, [-0.4, -1, 0.15]); P.qR = v4TorsoIK(1, -0.10, 0.25, 0.17, [0.4, -1, 0.15]);
+  if (e < 1) { const I = v4ActIdle(v4PoseBase(), f, fig); const B = v4Blend(I, P, e); P.aL = B.aL; P.aR = B.aR; P.qL = B.qL; P.qR = B.qR; }
+  const tap = 0.07 * Math.pow(v4pos(Math.sin(f * 0.55)), 2); // impatient foot tap
+  P.lR = [0, -0.05, 0, tap]; P.cheek = 0.35; return P;
+}
+function v4ActShrug(P, f, fig, prm) {
+  const lf = (f - prm.at) % 40, k = Math.sin(Math.PI * Math.min(1, lf / 20));
+  P.sh = 0.045 * k; P.hy = -0.03 * k;
+  P.aL = [0.35 + 0.3 * k, 0.4 + 1.0 * k, 0]; P.aR = [0.35 + 0.3 * k, 0.4 + 1.0 * k, 0]; P.hL = P.hR = 'open';
+  P.brow = 0.02 * k; P.cheek = 0.20; return P;
+}
+function v4ActCheer(P, f, fig) {
+  const w = 0.12 * Math.sin(f * 0.4 + fig.seed);
+  P.aL = [2.5 - w, 0.3, 0]; P.aR = [2.5 + w, 0.3, 0]; P.hL = P.hR = 'open';
+  P.y = 0.02 * Math.abs(Math.sin(f * 0.4)); P.cheek = 0.65; return P;
+}
+function v4ActThink(P, f, fig) {
+  P.qR = v4TorsoIK(1, 0.05, 0.665, 0.10, [0.3, -0.4, -1]); // hand to chin (torso-space target, chin at rel y 0.665)
+  P.qL = v4TorsoIK(-1, -0.12, 0.28, 0.14, [-0.4, -1, 0.1]); // other arm folded
+  P.look = 0.7; P.lookY = 0.5; P.cheek = 0.20; return P;
+}
+const V4_ACTS = { idle: v4ActIdle, walk: v4ActWalk, talk: v4ActTalk, point: v4ActPoint,
+                  present: v4ActPresent, proud: v4ActProud, cross: v4ActCross,
+                  shrug: v4ActShrug, cheer: v4ActCheer, think: v4ActThink };
+/* sequence: [startFrame, act, params] triples; cross-fade 6 f smoothstep (spec §8) */
+function v4PoseAt(fig, f) {
+  const seq = fig.seq; let i = 0;
+  for (let k = 0; k < seq.length; k++) if (f >= seq[k][0]) i = k;
+  const cur = V4_ACTS[seq[i][1]](v4PoseBase(), f, fig, Object.assign({}, seq[i][2], { at: seq[i][0] }));
+  let P = cur;
+  if (i > 0 && f - seq[i][0] < 6) {
+    const prev = V4_ACTS[seq[i - 1][1]](v4PoseBase(), f, fig, Object.assign({}, seq[i - 1][2], { at: seq[i - 1][0] }));
+    P = v4Blend(prev, cur, v4sm((f - seq[i][0]) / 6));
+  }
+  P.brow += 0.0035 * Math.sin(f * 0.13 + fig.seed * 2.7);   // brow micro-motion, always (spec §5)
+  P.blink = v4Blink(fig, f);
+  return P;
+}
+
+/* ---------------- 2-bone IK (spec §6) ----------------
+   v4BoneQuat: frame for a bone whose geometry extends -Y, bending in the
+   plane with normal n. v4SolveTri: law-of-cosines elbow solve. */
+function v4BoneQuat(dir, n) {
+  const y = dir.clone().multiplyScalar(-1);
+  let x = new THREE.Vector3().crossVectors(y, n);
+  if (x.lengthSq() < 1e-6) x.set(1, 0, 0); else x.normalize();
+  const z = new THREE.Vector3().crossVectors(x, y).normalize();
+  return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z));
+}
+function v4SolveTri(S, T, L1, L2, pole) {
+  const d0 = T.clone().sub(S);
+  const d = Math.max(0.05, Math.min(L1 + L2 - 0.002, d0.length()));
+  const dir = d0.normalize();
+  const Tc = S.clone().addScaledVector(dir, d);
+  const a = (L1 * L1 - L2 * L2 + d * d) / (2 * d), h = Math.sqrt(Math.max(0, L1 * L1 - a * a));
+  let perp = pole.clone().addScaledVector(dir, -pole.dot(dir));
+  if (perp.lengthSq() < 1e-6) perp = new THREE.Vector3(0, 0, 1).cross(dir);
+  perp.normalize();
+  const E = S.clone().addScaledVector(dir, a).addScaledVector(perp, h);
+  const d1 = E.clone().sub(S).normalize(), d2 = Tc.clone().sub(E).normalize();
+  let n = new THREE.Vector3().crossVectors(d1, d2);
+  if (n.lengthSq() < 1e-6) n.set(1, 0, 0); else n.normalize();
+  return { E, qSh: v4BoneQuat(d1, n), qEl: v4BoneQuat(d2, n) };
+}
+/* authored-pose IK in torso space (hand-on-hip, folded arms, chin) */
+function v4TorsoIK(side, tx, ty, tz, poleArr) {
+  const S = new THREE.Vector3(side * V4_SX, V4_SY, 0);
+  const sol = v4SolveTri(S, new THREE.Vector3(tx, ty, tz), V4_UA, V4_FA, new THREE.Vector3(poleArr[0], poleArr[1], poleArr[2]));
+  return { sh: sol.qSh, el: sol.qSh.clone().invert().multiply(sol.qEl) };
+}
+function v4HipHand(side) { return v4TorsoIK(side, side * 0.24, 0.06, -0.02, [side * 0.35, -0.15, -1]); }
+/* world-space grip IK: slerp shoulder+elbow toward the solved pose by k */
+function v4SolveArmWorld(fig, side, targetW, poleW, k) {
+  const arm = side < 0 ? fig.armL : fig.armR;
+  const S = arm.sh.getWorldPosition(new THREE.Vector3());
+  const sol = v4SolveTri(S, targetW, V4_UA * 1.1, V4_FA * 1.1, poleW); // hero.g scale 1.10 -> world segment lengths
+  const pq = arm.sh.parent.getWorldQuaternion(new THREE.Quaternion());
+  const qShLocal = pq.clone().invert().multiply(sol.qSh);
+  arm.sh.quaternion.slerp(qShLocal, k);
+  const qShWorld = pq.clone().multiply(qShLocal);
+  arm.el.quaternion.slerp(qShWorld.invert().multiply(sol.qEl), k);
+}
+
+/* ---------------- speaking face (spec §10.5: the kit's texture-swap trick) ----------------
+   The captain gets his OWN copy of the youngman face canvas; per frame the
+   mouth (viseme), cheeks (swell), brows (emphasis) and eyes (blink + pupil
+   slide) are redrawn from the pose channels — the same regions the kit
+   draws, at the same canvas offsets as the V3.4 face. Redraws are
+   quantized so the texture only re-uploads when a value actually changes. */
+function v4MakeSpeakFace() {
+  const cv = document.createElement('canvas'); cv.width = 2048; cv.height = 1024;
+  const g = cv.getContext('2d');
+  g.drawImage(faceTexL1.image, 0, 0);
+  const tx = new THREE.CanvasTexture(cv); tx.colorSpace = THREE.SRGBColorSpace; tx.anisotropy = 8;
+  const mat = new THREE.MeshLambertMaterial({ map: tx });
+  const S = 1316, FX = fx => 512 + fx * S, FY = fy => 512 - fy * S, INK = '#241726', FACE = '#fdf9f6';
+  const brush = (x0, y0, cx, cy, x1, y1, w0, wm, w1) => { // the kit's tapered-ribbon brush (same as the V3.4 face draw)
+    const P = t => { const a = (1 - t) * (1 - t), b = 2 * (1 - t) * t, c = t * t; return [a * x0 + b * cx + c * x1, a * y0 + b * cy + c * y1]; };
+    const W = t => { const a = (1 - t) * (1 - t), b = 2 * (1 - t) * t, c = t * t; return (a * w0 + b * wm + c * w1) * (0.3 + 0.7 * Math.sin(Math.PI * Math.min(1, t))); };
+    const N = 18, L = [], R = [];
+    for (let i = 0; i <= N; i++) { const t = i / N, p = P(t), p2 = P(Math.min(1, t + 0.02)); let dx = p2[0] - p[0], dy = p2[1] - p[1]; const m = Math.hypot(dx, dy) || 1; const w = W(t) / 2; L.push([p[0] - dy / m * w, p[1] + dx / m * w]); R.push([p[0] + dy / m * w, p[1] - dx / m * w]); }
+    g.fillStyle = INK; g.beginPath(); g.moveTo(L[0][0], L[0][1]);
+    for (let i = 1; i <= N; i++) g.lineTo(L[i][0], L[i][1]);
+    for (let i = N; i >= 0; i--) g.lineTo(R[i][0], R[i][1]);
+    g.closePath(); g.fill();
+  };
+  let lastKey = '';
+  function update(st) { // st: {vis, open, cheek, brow, look, blink, jaw}
+    const key = [st.vis, Math.round(st.open * 5), Math.round(Math.min(1.8, st.cheek) * 6), Math.round(st.brow * 300), Math.round(st.look * 5), st.blink > 0.5 ? 1 : 0, Math.round(st.jaw * 400)].join('|');
+    if (key === lastKey) return; lastKey = key;
+    for (const sx of [-1, 1]) { // cheeks: clear + redraw the tint at the pose's swell
+      const cx = FX(sx * 0.128), cy = FY(-0.058), r = 0.037 * S;
+      g.save(); g.beginPath(); g.arc(cx, cy, r, 0, 7); g.clip();
+      g.fillStyle = FACE; g.fillRect(cx - r, cy - r, 2 * r, 2 * r);
+      g.translate(cx, cy); g.scale(1, 0.020 / 0.033);
+      const a0 = 0.06 + 0.26 * Math.min(1, st.cheek);
+      const rg = g.createRadialGradient(0, 0, 0, 0, 0, 0.033 * S);
+      rg.addColorStop(0, 'rgba(238,128,110,' + a0.toFixed(3) + ')'); rg.addColorStop(0.55, 'rgba(232,112,96,' + (a0 * 0.45).toFixed(3) + ')'); rg.addColorStop(1, 'rgba(228,104,92,0)');
+      g.fillStyle = rg; g.beginPath(); g.arc(0, 0, 0.033 * S, 0, 7); g.fill(); g.restore();
+    }
+    for (const sx of [-1, 1]) { // eyes: pupil slide (look) + blink
+      const cx = FX(sx * 0.075 + st.look * 0.024), cy = FY(-0.004);
+      g.fillStyle = FACE; g.fillRect(cx - 32, cy - 46, 64, 92);
+      if (st.blink > 0.5) {
+        g.strokeStyle = INK; g.lineWidth = 5; g.beginPath(); g.moveTo(cx - 22, cy + 2); g.quadraticCurveTo(cx, cy + 9, cx + 22, cy + 2); g.stroke();
+      } else {
+        g.fillStyle = INK; g.beginPath(); g.ellipse(cx, cy, 0.019 * S, 0.027 * S, 0, 0, 7); g.fill();
+        g.fillStyle = '#ffffff'; g.beginPath(); g.arc(cx - 0.006 * S, cy - 0.006 * S, 0.0055 * S, 0, 7); g.fill();
+      }
+    }
+    g.fillStyle = FACE; g.fillRect(FX(-0.16), FY(0.105), 0.32 * S, 0.075 * S); // brows at the pose's emphasis offset
+    for (const sx of [-1, 1]) brush(FX(sx * 0.022), FY(0.056 + st.brow), FX(sx * 0.078), FY(0.070 + st.brow), FX(sx * 0.134), FY(0.070 + st.brow), 0.029 * S, 0.026 * S, 0.011 * S);
+    const mx = FX(0.003), my = FY(-0.113) + st.jaw * S * 0.6; // mouth: viseme shape + jaw drop
+    g.fillStyle = FACE; g.fillRect(FX(-0.055), FY(-0.088), 0.115 * S, 0.062 * S);
+    g.fillStyle = INK;
+    if (st.vis === 'M' || st.open < 0.04) brush(FX(-0.024), my + 0.004 * S, FX(0.004), my + 0.007 * S, FX(0.030), my - 0.006 * S, 0.004 * S, 0.0105 * S, 0.005 * S);
+    else if (st.vis === 'E') { g.beginPath(); g.ellipse(mx, my, 0.030 * S, (0.007 + 0.005 * st.open) * S, 0, 0, 7); g.fill(); }
+    else if (st.vis === 'O') { g.beginPath(); g.ellipse(mx, my, 0.0125 * S, 0.0145 * S, 0, 0, 7); g.fill(); }
+    else { g.beginPath(); g.ellipse(mx, my, 0.019 * S, (0.006 + 0.020 * st.open) * S, 0, 0, 7); g.fill(); }
+    tx.needsUpdate = true;
+  }
+  return { mat, update };
+}
+const V4_SPEAK = v4MakeSpeakFace();
+
+/* ---------------- jointed figure (spec §10.1) ----------------
+   The V3.4 body proportions, rebuilt on pivots: hip/knee/ankle per leg,
+   torso group at hip height, shoulder/elbow/wrist per arm (fist + open
+   hand variants), neck + head groups carrying the UNCHANGED V3.4 youngman
+   head (hair shell, ears, ink outline; speak material when opts.speak). */
+const v4ThighGeo = new THREE.CapsuleGeometry(0.075, 0.16, 3, 10);
+const v4ShinGeo = new THREE.CapsuleGeometry(0.062, 0.13, 3, 10);
+const v4BootGeo = new THREE.BoxGeometry(0.11, 0.07, 0.27);
+const v4UAGeo = new THREE.CapsuleGeometry(0.058, 0.17, 3, 10);
+const v4FAGeo = new THREE.CapsuleGeometry(0.052, 0.14, 3, 10);
+const v4PalmGeo = new THREE.SphereGeometry(0.057, 10, 8);
+const v4FingerGeo = new THREE.CapsuleGeometry(0.015, 0.026, 2, 6);
+const v4OFingerGeo = new THREE.CapsuleGeometry(0.0125, 0.042, 2, 6);
+function buildFigureV4(opts = {}) {
+  const fig = { seed: opts.seed || 1.37, seq: opts.seq || [[0, 'idle', {}]], blinkF: opts.blinkF || null };
+  const g = new THREE.Group(); fig.g = g;
+  const cloth = opts.officer ? CREW_MAT.officer : CREW_MAT.jacket;
+  fig.pelvis = new THREE.Group(); fig.pelvis.position.y = V4_LEG; g.add(fig.pelvis);
+  const mkLeg = side => {
+    const hip = new THREE.Group(); hip.position.set(side * 0.095, 0, 0); fig.pelvis.add(hip);
+    const th = new THREE.Mesh(v4ThighGeo, CREW_MAT.trousers); th.position.y = -0.15; hip.add(th);
+    const knee = new THREE.Group(); knee.position.y = -V4_T; hip.add(knee);
+    const sh = new THREE.Mesh(v4ShinGeo, CREW_MAT.trousers); sh.position.y = -0.135; knee.add(sh);
+    const ank = new THREE.Group(); ank.position.y = -V4_S; knee.add(ank);
+    const boot = new THREE.Mesh(v4BootGeo, CREW_MAT.boot); boot.position.set(0, -0.04, 0.05); ank.add(boot);
+    return { hip, knee, ank };
+  };
+  fig.legL = mkLeg(-1); fig.legR = mkLeg(1);
+  fig.torso = new THREE.Group(); fig.pelvis.add(fig.torso);
+  const torso = new THREE.Mesh(torsoGeo, cloth); torso.scale.set(1, 1, 0.82); torso.position.y = 0.305; fig.torso.add(torso);
+  const torsoShell = new THREE.Mesh(torsoGeo, inkShellMatL1); torsoShell.scale.set(1.055, 1.045, 0.875); torsoShell.position.y = 0.305; fig.torso.add(torsoShell);
+  const mkHand = (side, open) => {
+    const h = new THREE.Group();
+    const palm = new THREE.Mesh(v4PalmGeo, ymSkinMat);
+    if (open) { palm.scale.set(0.98, 1.15, 0.42); palm.position.y = -0.048;
+      for (let i = 0; i < 4; i++) { const fg = new THREE.Mesh(v4OFingerGeo, ymSkinMat); fg.position.set(-0.039 + i * 0.026, -0.125, 0); fg.rotation.z = (0.039 - i * 0.026) * 1.2; h.add(fg); }
+      const th = new THREE.Mesh(v4OFingerGeo, ymSkinMat); th.position.set(-side * 0.055, -0.055, 0.004); th.rotation.z = side * 0.9; h.add(th);
+    } else { palm.scale.set(1, 0.92, 1.12); palm.position.set(0, -0.042, 0.004);
+      for (let i = 0; i < 3; i++) { const fg = new THREE.Mesh(v4FingerGeo, ymSkinMat); fg.position.set(-0.032 + i * 0.032, -0.088, 0.028); fg.rotation.x = -2.0; h.add(fg); }
+      const th = new THREE.Mesh(v4FingerGeo, ymSkinMat); th.position.set(-side * 0.052, -0.05, 0.018); th.rotation.z = side * 0.8; h.add(th);
+    }
+    h.add(palm); return h;
+  };
+  const mkArm = side => {
+    const sh = new THREE.Group(); sh.position.set(side * V4_SX, V4_SY, 0); fig.torso.add(sh);
+    const ua = new THREE.Mesh(v4UAGeo, cloth); ua.position.y = -0.14; sh.add(ua);
+    const el = new THREE.Group(); el.position.y = -V4_UA; sh.add(el);
+    const fa = new THREE.Mesh(v4FAGeo, cloth); fa.position.y = -0.13; el.add(fa);
+    const wr = new THREE.Group(); wr.position.y = -V4_FA; el.add(wr);
+    const fist = mkHand(side, false), open = mkHand(side, true);
+    open.visible = false; wr.add(fist); wr.add(open);
+    return { sh, el, wr, fist, open };
+  };
+  fig.armL = mkArm(-1); fig.armR = mkArm(1);
+  fig.neck = new THREE.Group(); fig.neck.position.set(0, 0.67, 0); fig.torso.add(fig.neck);
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.075, 0.14, 10), ymSkinMat); fig.neck.add(neck);
+  fig.head = new THREE.Group(); fig.head.position.set(0, 0.20, 0); fig.neck.add(fig.head);
+  const head = new THREE.Mesh(headGeo, opts.speak ? V4_SPEAK.mat : faceMatL1); head.scale.set(1.02, 0.96, 0.99); fig.head.add(head);
+  const shell = new THREE.Mesh(headGeo, inkShellMatL1); shell.scale.set(1.081, 1.018, 1.049); fig.head.add(shell);
+  addYoungmanHead(fig.head, hairGeoCrew);
+  for (const sx of [-1, 1]) {
+    const ear = new THREE.Mesh(earGeoL1, ymSkinMat); ear.scale.set(0.45, 1, 0.72); ear.position.set(sx * 0.248, -0.028, -0.040); fig.head.add(ear);
+  }
+  if (opts.helmet) {
+    const hm = new THREE.Mesh(new THREE.SphereGeometry(0.272, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.58), CREW_MAT.helmet);
+    hm.scale.set(1.02, 0.96, 0.99); hm.position.y = 0.015; fig.head.add(hm);
+  }
+  g.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  if (!opts.noCount) CREW_TOTAL++;
+  return fig;
+}
+
+/* ---------------- pose application ---------------- */
+function v4ApplyPose(fig, P) {
+  const drop = l => V4_T * (1 - l[3]) * Math.cos(l[0]) + V4_S * Math.cos(l[0] + l[1]) + V4_FH;
+  fig.pelvis.position.y = Math.max(drop(P.lL), drop(P.lR)) + P.y * V4_SC;   // FK ground solve (spec §3)
+  fig.pelvis.position.x = P.x * V4_SC;
+  const leg = (o, l) => { o.hip.rotation.x = -l[0]; o.knee.rotation.x = -l[1]; o.ank.rotation.x = -l[2]; o.hip.position.y = l[3] * 0.35; };
+  leg(fig.legL, P.lL); leg(fig.legR, P.lR);
+  fig.torso.rotation.set(P.lean, 0, -P.tilt); fig.torso.scale.y = P.tsy;
+  const arm = (o, a, side) => {
+    o.sh.position.y = V4_SY + P.sh * V4_SC;
+    o.sh.rotation.set(-a[0], 0, side * 0.08);
+    o.el.rotation.x = -a[1]; o.wr.rotation.x = -a[2] * 0.6;
+  };
+  arm(fig.armL, P.aL, -1); arm(fig.armR, P.aR, 1);
+  if (P.qL) { fig.armL.sh.quaternion.copy(P.qL.sh); fig.armL.el.quaternion.copy(P.qL.el); }
+  if (P.qR) { fig.armR.sh.quaternion.copy(P.qR.sh); fig.armR.el.quaternion.copy(P.qR.el); }
+  fig.armL.fist.visible = P.hL !== 'open'; fig.armL.open.visible = P.hL === 'open';
+  fig.armR.fist.visible = P.hR !== 'open'; fig.armR.open.visible = P.hR === 'open';
+  fig.neck.rotation.x = -P.lookY * 0.22;
+  fig.head.rotation.set(0, P.turn * 0.6, P.hd);
+  fig.head.position.y = 0.20 + P.hy * V4_SC;
+}
+
+/* ---------------- ?test=v4walk — the 5-second MOTION TEST (spec: V4_PLAN §5) ----------------
+   Choreography re-timed to the MEASURED line 5 (3.312 s @MAI_03/110 — the
+   plan's frame map assumed ~2.1 s; SCRIPT_V4's rule is that boundaries
+   follow measured timings): walk f0-34, settle + rail grip f34-48, speak
+   f48-150 with the line starting at 1.600 s. Walk root speed = pace x
+   0.674 x 1.304 = 1.274 m/s (spec §3) integrated through the 6 f seq fade. */
+let v4Cap = null, v4RootZ = null;
+if (V4_TEST) {
+  v4Cap = buildFigureV4({ officer: true, speak: true, noCount: true, seed: 3.7,
+    seq: [[0, 'walk', { pace: 1.45, amp: 1 }], [34, 'idle', {}],
+          [48, 'talk', { words: V4_WORDS, t0: V4_LINE_T0, emo: 0.9 }]] });
+  hero.g.add(v4Cap.g);
+  const v4Speed = 1.45 * 0.674 * V4_SC;
+  const wWalk = f => f < 34 ? 1 : 1 - v4sm((f - 34) / 6);
+  const cum = [0]; let tot = 0;
+  for (let f = 0; f < 150; f++) { tot += wWalk(f) * v4Speed / 30; cum.push(tot); }
+  v4RootZ = f => 24.3 - (tot - cum[Math.max(0, Math.min(150, Math.round(f)))]);
+}
+function testTick(t) {
+  if (!v4Cap) return;
+  const f = Math.max(0, Math.min(149, Math.round(t * 30)));
+  /* Staging (source-verified): the fore-deck PLATE is at y 8.7 (the crew
+     stations use 8.7 flat) — deckYAt() is the hull sheer line ~1.2 m
+     BELOW it, and standing the captain on deckYAt sank him waist-deep
+     into the plate (smoke frames 1-3). He walks the fore deck at
+     x = 4.55 (0.65 m inboard of the starboard rail bar, x = 5.2), turns
+     to starboard as he settles (f36-46) and grips that bar. */
+  const fig = v4Cap, X = 4.55, DECK_Y = 8.7, z = v4RootZ(f);
+  const P = v4PoseAt(fig, f);
+  fig.g.position.set(X, DECK_Y, z);
+  fig.g.rotation.set(0, (Math.PI / 2) * v4sm((f - 36) / 10), 0);
+  v4ApplyPose(fig, P);
+  hero.g.updateMatrixWorld(true);
+  /* camera: FS track (lag-smoothed, push 1.03) -> polar arc 1.0 s around
+     his port side -> speaking MS from over the rail (push 1.06, kick on
+     "Closer."). The polar arc holds its radius — a straight lerp between
+     the two offsets would pass through him. */
+  const zs = v4RootZ(Math.max(0, f - 6)) * 0.2 + v4RootZ(Math.max(0, f - 3)) * 0.3 + z * 0.5;
+  const capL = new THREE.Vector3(X, DECK_Y, zs);
+  let off, lookL;
+  if (f < 48) {
+    const push = 1 - 0.03 * (f / 48);
+    off = new THREE.Vector3(-2.3 * push, 1.55, -1.9 * push);
+    lookL = capL.clone().add(new THREE.Vector3(0, 1.02, 0));
+  } else {
+    const u = v4sm((f - 48) / 30); // arc dur 1.0 s (spec §9)
+    const A1 = Math.atan2(-2.3, -1.9), A2 = Math.atan2(2.6, 0.9), R1 = Math.hypot(2.3, 1.9), R2 = Math.hypot(2.6, 0.9);
+    const ang = A1 + ((A2 - Math.PI * 2) - A1) * u, rad = R1 + (R2 - R1) * u;
+    off = new THREE.Vector3(Math.sin(ang) * rad, 1.55 + 0.03 * u, Math.cos(ang) * rad); // ends over the stbd rail, front 3/4 MS: face + gripping hand + rail all judgeable
+    let sc = (1 - 0.06 * v4sm((f - 69) / 81));
+    const kw = V4_WORDS[V4_WORDS.length - 1], kf = Math.round((V4_LINE_T0 + kw[1]) * 30);
+    if (f >= kf - 2 && f <= kf + 4) sc *= 1 - 0.045 * Math.sin(Math.PI * (f - kf + 2) / 6);
+    off.multiplyScalar(sc);
+    lookL = capL.clone().add(new THREE.Vector3(0, 1.30, 0));
+  }
+  const camW = hero.g.localToWorld(capL.clone().add(off));
+  const lookW = hero.g.localToWorld(lookL);
+  camera.position.copy(camW); camera.lookAt(lookW);
+  camera.fov = 46; camera.updateProjectionMatrix();
+  if (f >= 48) { // gaze to camera while he speaks (kit 'cam' gaze, spec §7)
+    const rel = fig.g.worldToLocal(camW.clone());
+    P.turn = Math.max(-1, Math.min(1, Math.atan2(rel.x, rel.z) / 0.9)) * 0.85;
+    P.look = Math.max(-1, Math.min(1, Math.atan2(rel.x, rel.z) * 1.4));
+    fig.head.rotation.y = P.turn * 0.6;
+  }
+  /* rail grip: the starboard side bar of the fore-deck railing (x = 5.2,
+     top bar y = 9.75, runs along z) — he has turned to face it, so his
+     left hand takes the bow-side point, his right the stern-side point.
+     Billboard-parallax slide onto the figure's vertical plane, weight
+     ramps over 6 frames; right hand lifts to gesture at f58. */
+  const ramp = (a, b) => v4sm((f - a) / (b - a));
+  const kR = Math.max(0, ramp(38, 44) - ramp(58, 64)), kL = ramp(42, 48);
+  if (kL > 0 || kR > 0) {
+    const camDir = lookW.clone().sub(camW).normalize();
+    const n = camDir.clone(); n.y = 0; n.normalize();
+    const capW = fig.g.getWorldPosition(new THREE.Vector3());
+    const backW = new THREE.Vector3(0, 0, -1).transformDirection(hero.g.matrixWorld);
+    const pole = new THREE.Vector3(0, -1, 0).addScaledVector(backW, 0.45);
+    for (const [side, k] of [[-1, kL], [1, kR]]) {
+      if (k <= 0) continue;
+      let tw = hero.g.localToWorld(new THREE.Vector3(5.2, 9.75, z - side * 0.13));
+      const d = tw.clone().sub(camW).normalize();
+      const sDen = d.dot(n);
+      if (Math.abs(sDen) > 0.05) tw = camW.clone().addScaledVector(d, capW.clone().sub(camW).dot(n) / sDen);
+      v4SolveArmWorld(fig, side, tw, pole.clone(), k);
+    }
+  }
+  V4_SPEAK.update({ vis: P.vis, open: P.open, cheek: P.cheek, brow: P.brow, look: P.look || 0, blink: P.blink || 0, jaw: P.jaw || 0 });
+}
+
 /* ---------------- bomb: ballistic, solved at init to hit the hero fore deck ---------------- */
 const BOMB_T0 = wT(48.35);
 let BOMB = null;
@@ -2137,12 +2630,13 @@ function setTime(t) {
   }
   camera.position.copy(cp); camera.lookAt(lk);
   camera.fov = shot.fov; camera.updateProjectionMatrix();
+  if (V4_TEST) testTick(t); // V4 motion test: captain + test camera override
 }
 
 /* ---------------- frame interface for the driver ---------------- */
 let satLogged = false;
 window.__renderFrame = n => {
-  const t = n / FPS;
+  const t = (V4_TEST ? Math.min(n, 149) : n) / FPS;
   setTime(t);
   renderer.render(scene, camera);
   if (!satLogged) {
@@ -2157,12 +2651,17 @@ window.__renderFrame = n => {
       sat += mx === 0 ? 0 : (mx - mn) / mx; cnt++;
     }
     console.log('SATURATION_MEAN ' + (sat / cnt).toFixed(3) + ' (gate >= 0.45)');
-    console.log('SCENE_OK ships=10 jets=10 frames=' + TOTAL_FRAMES + ' bombHit=' + BOMB.tHit.toFixed(2));
-    console.log('CREW_OK figures=' + CREW_TOTAL + ' pilots=10 (hero 15, fleet 5 x 9)');
+    if (V4_TEST) {
+      console.log('SCENE_OK ships=10 jets=10 frames=150 test=v4walk bombHit=' + BOMB.tHit.toFixed(2));
+      console.log('CREW_OK figures=' + CREW_TOTAL + ' pilots=10 (hero 15, fleet 5 x 9) + captain jointed (test, uncounted)');
+    } else {
+      console.log('SCENE_OK ships=10 jets=10 frames=' + TOTAL_FRAMES + ' bombHit=' + BOMB.tHit.toFixed(2));
+      console.log('CREW_OK figures=' + CREW_TOTAL + ' pilots=10 (hero 15, fleet 5 x 9)');
+    }
   }
   return true;
 };
-window.__TOTAL = TOTAL_FRAMES;
+window.__TOTAL = TOTAL_USE;
 window.__SMOKES = smokes; window.__BOMB = BOMB; // QC probe hooks
 setTime(0);
 renderer.render(scene, camera);
