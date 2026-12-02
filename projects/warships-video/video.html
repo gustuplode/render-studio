@@ -1049,7 +1049,15 @@ for (let i = 0; i < SHIP_PLAN.length; i++) {
 }
 const hero = ships[0];
 const _v1 = new THREE.Vector3();
-function shipPosAt(sh, t, out) { return out.copy(sh.plan).addScaledVector(sh.dir, SHIP_SPEED * t); }
+const COUNT_OFF = [[0, 70], [-170, -20], [170, -20], [0, -110], [-170, -200], [170, -200], [0, -290], [-170, -380], [170, -380], [0, -470]]; // V5 COUNT RESTAGE: rigid count-formation slots (rel fleet centre)
+const countW = t => sstep(25.6, 27.7, t) * (1 - sstep(32.0, 34.6, t)) + sstep(49.6, 52.6, t);
+const _cpos = new THREE.Vector3();
+function shipPosAt(sh, t, out) {
+  out.copy(sh.plan).addScaledVector(sh.dir, SHIP_SPEED * t);
+  const w = countW(t);
+  if (w > 0) { const co = COUNT_OFF[ships.indexOf(sh)]; _cpos.copy(fleetCentreAt(t)).add(rotY(new THREE.Vector3(co[0], 0, co[1]), turnAt(t))); out.lerp(_cpos, w); }
+  return out;
+}
 const heroPosAt = t => shipPosAt(hero, t, new THREE.Vector3());
 const heroYawAt = t => hero.yaw + turnAt(t);
 function heroPointAt(t, x, y, z) { return heroPosAt(t).add(rotY(new THREE.Vector3(x, y, z), heroYawAt(t))); }
@@ -3191,8 +3199,8 @@ const SHOTS = [
   {t0: 24.947, t1: 27.894, fov: 58, cam(t, u) { // S8 canopy EXTERIOR close-up: the bare youngman pilot SPEAKS line 8 through the glass, flying the stick (film block). Smoke round 1: closer offset — face + stick washed out before
       return [jets[0].g.localToWorld(new THREE.Vector3(1.75, 1.5, 14.9)), jets[0].g.localToWorld(new THREE.Vector3(0, 1.14, 12.32))]; }},
   {t0: 27.894, t1: 31.772, fov: 58, cam(t, u) { const e = sstep(0.35, 1, u); // S9 fore-turret close follow pulling back + rising inside the take to the countable line of battle (10 ships + 10 jets)
-      const p = heroPointAt(t, 17, 13.5, 76).lerp(fleetCentreAt(t).add(new THREE.Vector3(185, 80, 348)), e);   // smoke round 1: grounding counted 9/10 hulls — the end position rises + pulls back so the right-hand pair separates inside the frame
-      const lk = heroPointAt(t, 0, 11, 40).lerp(fleetCentreAt(t).add(new THREE.Vector3(0, 30, -20)), e);
+      const p = heroPointAt(t, 17, 13.5, 76).lerp(fleetCentreAt(t).add(new THREE.Vector3(85, 438, 500)), e);   // COUNT RESTAGE (B8): the shipped end (185,80,348) sat at ~7 deg depression and the echelon merged in projection (segment separation 0.0 px). The pull-back now rises to a high crane over the rigid COUNT_OFF formation — projector-verified 14.4 px min separation, 10/10 ships + 10/10 jets in frame from f930 to the shot end
+      const lk = heroPointAt(t, 0, 11, 40).lerp(fleetCentreAt(t).add(new THREE.Vector3(7, 35, -183)), e);
       return [p, lk]; }},
   {t0: 31.772, t1: 34.793, fov: 58, cam(t, u) { const e = sstep(0, 1, u); // S10 the held breath on the fore deck; the L11 run breaks it INSIDE this take (f1004-1043). Smoke round 1 restage: port-side track — the old stern-quarter lost the runner behind the deck platform
       return [heroPointAt(t, -6.5 + 1.5 * e, 12.8 - 0.5 * e, 36 - 5 * e), heroPointAt(t, 4.6, 10.6, 22.8)]; }},
@@ -3208,9 +3216,9 @@ const SHOTS = [
   {t0: 48.568, t1: 52.820, fov: 58, cam(t, u) { const e = sstep(0, 1, u); // S15 — ALREADY on the captain at F0 (frame 1458), pushing in through the whole reaction; the fore turret + fireball + smoke column sit in the background over his shoulder. Smoke round 1 restage: the old stern-quarter cam sat INSIDE the smoke column (f1490 band, f1520 grey-out) and the captain was ~120 px
       return [heroPointAt(t, 11.5 - 2.5 * e, 12.6 - 0.7 * e, 12.5 + 4.5 * e), heroPointAt(t, 4.8, 10.4, 23.2)]; }},
   {t0: 52.820, t1: 57.208, fov: 63, cam(t, u) { const e = sstep(0, 0.78, u * 0.999); // S16 COUNT crane: 10 hulls afloat, 3 smoking wrecks, 7 jets wheeling home. Smoke round 1 restage: high diagonal — the low V4 angle merged the echelon hulls (grounding counted 7/10 ships, 2/3 wrecks)
-      const a = fleetCentreAt(t).add(new THREE.Vector3(120, 120, 300));
-      const b = fleetCentreAt(t).add(new THREE.Vector3(150, 150, 330));
-      return [a.lerp(b, e * e * (3 - 2 * e)), fleetCentreAt(t).add(new THREE.Vector3(0, 30, 10))]; }},  // smoke round 3: look raised — round 2's low look (0,10,30) dropped the 7 homeward jets out of the top of frame
+      const a = fleetCentreAt(t).add(new THREE.Vector3(95, 318, 377));
+      const b = fleetCentreAt(t).add(new THREE.Vector3(140, 375, 395));
+      return [a.lerp(b, e * e * (3 - 2 * e)), fleetCentreAt(t).add(new THREE.Vector3(-30, 34, -111))]; }},  // COUNT RESTAGE (B8): the crane now tops out at 318->375 m over the rigid COUNT_OFF formation, look centred on the formation centroid — projector-verified 14.6-15.1 px min ship separation, 7/7 jets in frame (min jet sep 28+ px), all 3 wrecks in frame (wreck-to-ship sep 20+ px) from f1635 to the shot end; FORM_KEYS untouched
   {t0: 57.208, t1: 61.221, fov: 58, cam(t, u) { const e = sstep(0, 1, u), w = sstep(0.55, 0.95, u); // S17 closing orbit of the flagship settling onto the captain at the rail (rhyme with S1's dive end)
       const p = heroPointAt(t, 30 - 7 * e, 12 - 1.5 * e, 90 - 18 * e).lerp(heroLocal(6.9, 10.5, 27.9), w);
       const lk = heroPointAt(t, 0, 15, 10).lerp(heroLocal(4.55, 10.1, 24.3), w);
