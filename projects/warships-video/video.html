@@ -2363,7 +2363,7 @@ function v4ApplyPose(fig, P) {
    follow measured timings): walk f0-34, settle + rail grip f34-48, speak
    f48-150 with the line starting at 1.600 s. Walk root speed = pace x
    0.674 x 1.304 = 1.274 m/s (spec §3) integrated through the 6 f seq fade. */
-let v4Cap = null, v4RootZ = null;
+let v4Cap = null, v4RootZ = null, v4Fill = null;
 if (V4_TEST) {
   v4Cap = buildFigureV4({ officer: true, speak: true, noCount: true, seed: 3.7,
     seq: [[0, 'walk', { pace: 1.45, amp: 1 }], [34, 'idle', {}],
@@ -2374,6 +2374,24 @@ if (V4_TEST) {
   const cum = [0]; let tot = 0;
   for (let f = 0; f < 150; f++) { tot += wWalk(f) * v4Speed / 30; cum.push(tot); }
   v4RootZ = f => 24.3 - (tot - cum[Math.max(0, Math.min(150, Math.round(f)))]);
+  /* QC FIX ROUND (parent eye-check of the rendered test, 2026-12-02):
+     (1) the hero's fore-deck rail crewman at (3.2, 8.7, 22) stood ~1 m
+     from the old aft tracking camera and filled the left of the walk
+     frame with his head — in TEST mode only he is offset aft along the
+     rail to z=17.5 (still a plausible station, out of every test lane);
+     (2) the captain is lit only by blue sources on his front (sun comes
+     from the stern quarter), so his face read grey-blue and the officer
+     navy went black — test mode lifts the scene fill slightly and adds
+     a warm camera-mounted spot (a standard film fill) that follows the
+     test camera onto his head for the whole clip. */
+  let v4Moved = 0;
+  for (const ch of hero.g.children) {
+    if (ch.isGroup && Math.abs(ch.position.x - 3.2) < 0.01 && Math.abs(ch.position.y - 8.7) < 0.01 && Math.abs(ch.position.z - 22) < 0.01) { ch.position.z = 17.5; v4Moved++; }
+  }
+  console.log('V4 TEST QC: fore-deck rail crew offset count=' + v4Moved);
+  fill.intensity = 0.78;
+  v4Fill = new THREE.SpotLight(0xffdfb0, 30, 0, 0.55, 1, 1.6);
+  scene.add(v4Fill); scene.add(v4Fill.target);
 }
 function testTick(t) {
   if (!v4Cap) return;
@@ -2391,20 +2409,27 @@ function testTick(t) {
   v4ApplyPose(fig, P);
   hero.g.updateMatrixWorld(true);
   /* camera: FS track (lag-smoothed, push 1.03) -> polar arc 1.0 s around
-     his port side -> speaking MS from over the rail (push 1.06, kick on
+     his front -> speaking MS from over the rail (push 1.06, kick on
      "Closer."). The polar arc holds its radius — a straight lerp between
-     the two offsets would pass through him. */
+     the two offsets would pass through him.
+     QC FIX: the track used to sit inboard-AFT (-z offset), so the whole
+     walk was the captain's back and the (now offset) rail crewman blocked
+     the lane. The track now rides inboard-FRONT (+z offset): his face
+     reads 3/4 while he walks, rail + sea behind him, and the arc sweeps
+     the SHORT way around his front (signed delta, no 2pi wrap) from the
+     track offset to the over-rail speaking position. */
   const zs = v4RootZ(Math.max(0, f - 6)) * 0.2 + v4RootZ(Math.max(0, f - 3)) * 0.3 + z * 0.5;
   const capL = new THREE.Vector3(X, DECK_Y, zs);
   let off, lookL;
   if (f < 48) {
     const push = 1 - 0.03 * (f / 48);
-    off = new THREE.Vector3(-2.3 * push, 1.55, -1.9 * push);
+    off = new THREE.Vector3(-2.3 * push, 1.55, 1.9 * push);
     lookL = capL.clone().add(new THREE.Vector3(0, 1.02, 0));
   } else {
     const u = v4sm((f - 48) / 30); // arc dur 1.0 s (spec §9)
-    const A1 = Math.atan2(-2.3, -1.9), A2 = Math.atan2(2.6, 0.9), R1 = Math.hypot(2.3, 1.9), R2 = Math.hypot(2.6, 0.9);
-    const ang = A1 + ((A2 - Math.PI * 2) - A1) * u, rad = R1 + (R2 - R1) * u;
+    const A1 = Math.atan2(-2.3, 1.9), A2 = Math.atan2(2.6, 0.9), R1 = Math.hypot(2.3, 1.9), R2 = Math.hypot(2.6, 0.9);
+    let dA = A2 - A1; if (dA > Math.PI) dA -= V4_TAU; if (dA < -Math.PI) dA += V4_TAU;
+    const ang = A1 + dA * u, rad = R1 + (R2 - R1) * u;
     off = new THREE.Vector3(Math.sin(ang) * rad, 1.55 + 0.03 * u, Math.cos(ang) * rad); // ends over the stbd rail, front 3/4 MS: face + gripping hand + rail all judgeable
     let sc = (1 - 0.06 * v4sm((f - 69) / 81));
     const kw = V4_WORDS[V4_WORDS.length - 1], kf = Math.round((V4_LINE_T0 + kw[1]) * 30);
@@ -2416,6 +2441,11 @@ function testTick(t) {
   const lookW = hero.g.localToWorld(lookL);
   camera.position.copy(camW); camera.lookAt(lookW);
   camera.fov = 46; camera.updateProjectionMatrix();
+  if (v4Fill) { // warm fill rides the test camera onto his head (QC fix 3)
+    v4Fill.position.copy(camW);
+    v4Fill.target.position.copy(fig.head.getWorldPosition(new THREE.Vector3()));
+    v4Fill.target.updateMatrixWorld();
+  }
   if (f >= 48) { // gaze to camera while he speaks (kit 'cam' gaze, spec §7)
     const rel = fig.g.worldToLocal(camW.clone());
     P.turn = Math.max(-1, Math.min(1, Math.atan2(rel.x, rel.z) / 0.9)) * 0.85;
@@ -2428,7 +2458,11 @@ function testTick(t) {
      Billboard-parallax slide onto the figure's vertical plane, weight
      ramps over 6 frames; right hand lifts to gesture at f58. */
   const ramp = (a, b) => v4sm((f - a) / (b - a));
-  const kR = Math.max(0, ramp(38, 44) - ramp(58, 64)), kL = ramp(42, 48);
+  /* QC FIX: ramps re-timed inside the settle so BOTH fists are fully on
+     the bar by f44 (the old left ramp only completed at f48 — at the
+     f45 check moment that hand still hung at his hip and the grip read
+     one-handed). 6-frame ramps and the f58 right-hand release are kept. */
+  const kR = Math.max(0, ramp(36, 42) - ramp(58, 64)), kL = ramp(38, 44);
   if (kL > 0 || kR > 0) {
     const camDir = lookW.clone().sub(camW).normalize();
     const n = camDir.clone(); n.y = 0; n.normalize();
