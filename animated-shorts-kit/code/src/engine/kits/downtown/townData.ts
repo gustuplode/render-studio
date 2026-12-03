@@ -82,9 +82,3 @@ export function townSolids(): Box[] {
   for (const c of FAR_CARS) o.push([c.x - 2.2, c.x + 2.2, 0, 1.66, PARK_F - 0.95, PARK_F + 0.95, 'far car']);
   return o;
 }
-/** solids registration (U4a): the downtown block's full solid list, registered
- *  with the checkers in engine/check/solids_registry.ts (registerSolids
- *  'kit:downtown') so CAMIN hard-fails on any of these even if a story's
- *  solids.ts forgets to spread townSolids(). This export is the same list for
- *  any module that needs it directly. */
-export const DOWNTOWN_SOLIDS: Box[] = townSolids();
