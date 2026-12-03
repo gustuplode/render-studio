@@ -4,8 +4,7 @@
 // Limbs use an ink layer + fill layer per segment (all inks below all fills) so joints read as one continuous stroke.
 import React from 'react';
 import * as THREE from 'three';
-import {CART_K, SK, LOOKS, FACE, Who, View, Expr, Vis, HandK, EXPR, PartTex, InkFill, limbTex, handTex, footTex, bodyTex, headTex, hatTex, eyesTex, browsTex, mouthTex, accTex, cheekTex, basketTex, sweatTex} from './charparts';
-import {WORDS_REAL, realOf} from '../core/clock';
+import {CART_K, SK, LOOKS, FACE, Who, View, Expr, Vis, HandK, EXPR, PartTex, InkFill, limbTex, handTex, footTex, bodyTex, headTex, hatTex, eyesTex, browsTex, mouthTex, accTex, basketTex, sweatTex} from './charparts';
 
 type V3 = [number, number, number];
 export type ActName = 'idle' | 'walk' | 'talk' | 'push' | 'point' | 'cross' | 'flex' | 'shrug' | 'slump' | 'bounce' | 'cheer' | 'tired' | 'tiredWalk'
@@ -25,60 +24,6 @@ export type PersonP = {
   /** FACES: gaze target - a world point (scene partner's position / prop) or 'cam' (addressing the viewer). Drives pupils, a 3/4 face
    *  turn (features slide 10-20 % HW toward it) and a head roll. Explicit `look` / `turn` still win. */
   gaze?: V3 | 'cam';
-  /** HOOK PASS: emotion intensity 0..1 (default 0 = the film's normal register). Scales the face
-   *  amplitudes that otherwise stay subtle: cheek swell (past the old 1.0 cap, to 1.8), brow travel
-   *  (direction follows the expression's brow kind) and jaw drop. For hook / reaction beats that
-   *  must READ at phone size. */
-  emo?: number;
-  /** HOOK PASS: absolute frames on which a blink is forced (e.g. a deliberate double-blink on a
-   *  beat). The hash blink still runs otherwise. */
-  blinkF?: number[];
-  // ================= UPGRADE U1 — MOVEMENT v2 (additive; every field optional, absent = the
-  // original rig behaviour byte-for-byte, so old stories render exactly as before) =================
-  // PUBLIC API SUMMARY (staging sets these on PersonP per frame):
-  //   neckPitch: -1..1 (down..up)   neckYaw: -1..1 (left..right)   breath: 0..1 extra chest rise
-  //   chestLean: rad fwd pitch      chestTwist: -1..1 shoulders vs hips
-  //   sitT: 0..1 animate ~12-20f for sit-down / stand-up (feet planted, hips land on the seat)
-  //   walkDist: cumulative walked metres (+ stride?: m per cycle, default 0.76) = no-slide gait
-  //   stepTurn: {from, to, t0, dur} turn by stepping (turn units); set turn=to after t0+dur
-  //   fingerL/fingerR: 0..1 curl    pinchL/pinchR: screw pinch    holdProp: see grip.ts
-  /** Neck PITCH, separate from yaw: -1 looks fully down, +1 fully up (human-clamped in the rig).
-   *  Ease it in staging like any pose value; the rig applies it smoothly per frame. */
-  neckPitch?: number;
-  /** Neck YAW, separate from pitch: -1 looks fully left, +1 fully right (human-clamped). */
-  neckYaw?: number;
-  /** Breathing emphasis 0..1: EXTRA chest rise/fall depth on top of the idle breath (0 = baseline). */
-  breath?: number;
-  /** Chest lean (rad, + = forward), independent of the hips — the torso pitches, the pelvis stays. */
-  chestLean?: number;
-  /** Chest twist -1..1, independent of the hips: shoulders rotate toward the twist, head follows ~1/3. */
-  chestTwist?: number;
-  /** Sit transition 0..1 (0 = standing, 1 = fully seated at SEAT_HIP). Animate it over ~12-20 frames
-   *  in staging for a real sit-down / stand-up: hips drop to the seat, knees bend, the torso leans
-   *  forward mid-move (weight shift), feet stay planted. Supersedes the binary `sit` when present. */
-  sitT?: number;
-  /** Walk v2: cumulative metres this character has WALKED at this frame. When present, the gait
-   *  phase is locked to distance (phase = walkDist / stride), so the stance foot is world-fixed
-   *  (no sliding), the swing knee bends while the stance knee stays straight, arms counter-swing
-   *  and the body bobs twice per cycle. When absent, the original time-based walk runs unchanged. */
-  walkDist?: number;
-  /** Walk v2 stride: metres per full gait cycle (two steps). Default 0.76 — matched to the leg
-   *  length and swing amplitude so foot speed ≈ body speed through the stance. */
-  stride?: number;
-  /** Step-turn in place: turn by STEPPING (alternating small foot lifts, facing changes in
-   *  per-step increments), never by rigid swivel. `from`/`to` are rig `turn` units; the rig
-   *  derives the step count from the angle. Set `turn` = `to` after t0+dur in staging. */
-  stepTurn?: {from: number; to: number; t0: number; dur: number};
-  /** Finger curl 0..1 per hand (0 = open, 1 = fully wrapped). Drives the pose-level hand:
-   *  >= 0.25 renders the 'grip' hand (fingers wrapped), unless `pinchL/R` asks for 'pinch'. */
-  fingerL?: number; fingerR?: number;
-  /** Pinch grip per hand: thumb + forefinger pinching a small part (a screw). Beats finger curl. */
-  pinchL?: boolean; pinchR?: boolean;
-  /** UPGRADE U2: hold a prop at a world point — 2-bone IK solves the chosen hand(s) onto the
-   *  point (same billboard-plane projection as the cart grip, so hand and grip point coincide
-   *  on screen: zero drift). `curl` 0..1 drives the fingers ('grip' hand past 0.25). Normally
-   *  fed from grip.ts (createGrip().at(f).holdProp), not hand-written. */
-  holdProp?: {p: V3; hand: 'L' | 'R' | 'both'; k?: number; curl?: number; pinch?: boolean};
 };
 /** pick the action for a local frame from a list of [startFrame, act, expr]; cross-fades over `fade` frames */
 export function seq(lf: number, list: [number, ActName, Expr?][], fade = 6): Pick<PersonP, 'act' | 'expr' | 'from' | 'k' | 'lf'> {
@@ -112,13 +57,10 @@ export type Pose = {
   hd: number; hy: number; turn: number; look: number; lookY: number; brow: number; hat: number;
   aL: Arm; aR: Arm; lL: Leg; lR: Leg; stL: number; stR: number; hL: HandK; hR: HandK;
   expr: Expr; vis: Vis; blink: boolean; sweat: number; swing: number;
-  cheek: number; jaw: number;   // V3: cheek swell 0..1 (drives cheekTex) + jaw drop in metres (mouth offset)
-  ctw: number;                  // U1: chest twist -1..1 (shoulder-line offset in the render; 0 in every old pose)
-  fL: number; fR: number;       // U2: finger curl 0..1 per hand (pose-level fingers: hand texture choice)
 };
-const NUM: (keyof Pose)[] = ['x', 'y', 'sq', 'lean', 'tilt', 'tsy', 'sh', 'hd', 'hy', 'turn', 'look', 'lookY', 'brow', 'hat', 'stL', 'stR', 'sweat', 'swing', 'cheek', 'jaw', 'ctw', 'fL', 'fR'];
+const NUM: (keyof Pose)[] = ['x', 'y', 'sq', 'lean', 'tilt', 'tsy', 'sh', 'hd', 'hy', 'turn', 'look', 'lookY', 'brow', 'hat', 'stL', 'stR', 'sweat', 'swing'];
 const base = (): Pose => ({x: 0, y: 0, sq: 1, lean: 0, tilt: 0, tsy: 1, sh: 0, hd: 0, hy: 0, turn: 0, look: 0, lookY: 0, brow: 0, hat: 0,
-  aL: [0.08, 0.06, 0], aR: [0.08, 0.06, 0], lL: [0.03, 0, 0, 0], lR: [0.03, 0, 0, 0], stL: 1, stR: 1, hL: 'fist', hR: 'fist', expr: 'neutral', vis: 'M', blink: false, sweat: 0, swing: 0, cheek: 0.12, jaw: 0, ctw: 0, fL: 0, fR: 0});
+  aL: [0.08, 0.06, 0], aR: [0.08, 0.06, 0], lL: [0.03, 0, 0, 0], lR: [0.03, 0, 0, 0], stL: 1, stR: 1, hL: 'fist', hR: 'fist', expr: 'neutral', vis: 'M', blink: false, sweat: 0, swing: 0});
 function blend(a: Pose, b: Pose, k: number): Pose {
   const o = {...(k < 0.5 ? a : b)} as Pose;
   for (const n of NUM) (o as any)[n] = lerp(a[n] as number, b[n] as number, k);
@@ -346,73 +288,11 @@ function applyCarry(p: Pose, c: PersonP, view: View, S: number) {
   p.aR = [u, e, 0];
 }
 
-/** UPGRADE U2: solve the chosen hand(s) onto a world grip point (the cart grip's billboard-plane
- *  projection, generalised to one point): the hand lands exactly on the point on screen, so a
- *  carried prop locked to that point shows zero drift and never intersects the body — the arm
- *  reaches AROUND via the 2-bone IK elbow, it never pushes the hand through the torso. */
-function applyPropGrip(p: Pose, c: PersonP, view: View, dir: number, cam: THREE.Vector3, S: number) {
-  const h = c.holdProp!, k = h.k ?? 1; if (k <= 0) return;
-  const yaw = Math.atan2(cam.x - c.p[0], cam.z - c.p[2]), side = view === 'side', sq = Math.sqrt(p.sq), sx = dir * S / sq, sy = S * p.sq;
-  const drop = (l: Leg) => SK.T * (1 - l[3]) * Math.cos(l[0]) + SK.S * Math.cos(l[0] + l[1]) + SK.FH;
-  const hipY = Math.max(drop(p.lL), drop(p.lR)) + p.y, tr = -p.lean + p.tilt;
-  const right = [Math.cos(yaw), -Math.sin(yaw)];
-  let wx = h.p[0], wy = h.p[1], wz = h.p[2];
-  const nx = Math.sin(yaw), nz = Math.cos(yaw), den = (wx - cam.x) * nx + (wz - cam.z) * nz;
-  if (Math.abs(den) > 1e-4) { const k2 = Math.min(3, Math.max(0.3, ((c.p[0] - cam.x) * nx + (c.p[2] - cam.z) * nz) / den)); wx = cam.x + (wx - cam.x) * k2; wz = cam.z + (wz - cam.z) * k2; wy = cam.y + (wy - cam.y) * k2; }
-  wx -= c.p[0]; wz -= c.p[2];
-  const x = (wx * right[0] + wz * right[1]) / sx - p.x, y = wy / sy - hipY;
-  const lx = x * Math.cos(-tr) - y * Math.sin(-tr), ly = x * Math.sin(-tr) + y * Math.cos(-tr);
-  const solve = (s: number, shx: number, st: number): Arm => { const [u, e] = ik(s * lx, ly, s * shx, SK.SY * p.tsy + p.sh, SK.UA * st, SK.FA * st, side ? -1 : 1); return [u, e, 0]; };
-  const curl = h.curl ?? 1, hk: HandK = h.pinch ? 'pinch' : curl >= 0.25 ? 'grip' : 'open';
-  if (h.hand !== 'L') { p.aR = blendArm(p.aR, solve(1, side ? 0.02 : SK.SX, p.stR), k); p.hR = hk; p.fR = curl; }
-  if (h.hand !== 'R') { p.aL = blendArm(p.aL, solve(side ? 1 : -1, side ? -0.025 : -SK.SX, p.stL), k); p.hL = hk; p.fL = curl; }
-}
-
-/** UPGRADE U1 — WALK v2 legs (side view): phase is locked to DISTANCE, so through the stance
- *  half-cycle the foot's backward sweep matches the body's forward travel (world-fixed plant).
- *  The knee bends ONLY while that leg is swinging forward; the stance knee stays straight —
- *  the anatomically correct split the old time-based legSide approximated with a soft knee. */
-function legSideV2(ph: number): Leg {
-  const th = 0.5 * Math.sin(ph), swing = pos(Math.cos(ph));            // swing half: cos > 0
-  const knee = -(0.06 + 0.95 * swing * swing);                          // deep bend mid-swing, ~straight in stance
-  const ankle = -0.5 * pos(-Math.sin(ph)) * pos(Math.cos(ph) + 0.2) + 0.18 * swing;   // toe-off roll + swing dorsiflexion
-  return [th, knee, ankle, 0];
-}
-/** UPGRADE U1 — WALK v2 legs (front/back view): the lift (foreshortening) peaks only in swing;
- *  the planted foot keeps lift 0 for its whole stance, so it cannot skate vertically either. */
-function legFrontV2(ph: number): Leg {
-  const sw = Math.pow(pos(Math.cos(ph)), 1.6);
-  return [0.035 + 0.02 * Math.sin(ph), 0, 0, 0.34 * sw];
-}
-
-/** V3 WORD-SYNCED VISEMES: the mouth follows the story's real word table (WORDS_REAL).
-    Inside a spoken word the mouth cycles open shapes by position in the word (attack /
-    sustain / release) and closes at the word's end and in the gaps — so lip shapes, cheek
-    swell and head bob all ride the actual narration rhythm instead of a frame hash.
-    Falls back to the old hash only when a story ships no word table. */
-const VIS_OPEN: Record<Vis, number> = {M: 0, E: 0.45, A: 0.85, O: 0.65};
 function viseme(f: number, s: number): Vis {
-  if (!WORDS_REAL.length) { const k = Math.floor((f + s * 5) / 3), h = hash(k * 7.13 + s);
-    if (Math.floor((f + s * 11) / 3) % 6 === 5) return 'M'; return h < 0.12 ? 'M' : h < 0.55 ? 'A' : h < 0.8 ? 'E' : 'O'; }
-  const rt = realOf(f / 30);
-  const w = WORDS_REAL.find((q) => rt >= q[1] - 0.03 && rt <= q[2] + 0.03);
-  if (!w) return 'M';
-  const u = (rt - w[1]) / Math.max(0.09, w[2] - w[1]);
-  if (u > 0.88) return 'M';                                    // release: lips close at the word end
-  const h = hash(Math.round(w[1] * 30) * 1.31 + s), ph = Math.floor(u * 3);
-  if (ph === 0) return h < 0.4 ? 'E' : 'A';                    // attack
-  if (ph === 1) return h < 0.5 ? 'A' : 'O';                    // sustain (vowel core)
-  return h < 0.45 ? 'E' : 'A';                                 // pre-release
+  const k = Math.floor((f + s * 5) / 3), h = hash(k * 7.13 + s);
+  if (Math.floor((f + s * 11) / 3) % 6 === 5) return 'M';
+  return h < 0.12 ? 'M' : h < 0.55 ? 'A' : h < 0.8 ? 'E' : 'O';
 }
-/** smoothed mouth openness 0..1 (triangular window over ±2 frames) — drives cheeks + jaw + head bob,
-    so the face moves in continuous swells, never in steps */
-function speechOpen(f: number, s: number): number {
-  let a = 0, wsum = 0;
-  for (let d = -2; d <= 2; d++) { const wgt = 3 - Math.abs(d); a += wgt * VIS_OPEN[viseme(f + d, s)]; wsum += wgt; }
-  return a / wsum;
-}
-/** resting cheek swell per expression — numeric, so cross-fades interpolate it (no snapping) */
-const EXPR_CHEEK: Record<Expr, number> = {neutral: 0.12, happy: 0.55, fake: 0.5, sad: 0.15, smirk: 0.42, worried: 0.2, surprised: 0.3, closed: 0.6, wink: 0.5, angry: 0.35, smug: 0.45, tired: 0.1, proud: 0.4, rage: 0.38, grin: 0.65, shock: 0.32, cocky: 0.5, determined: 0.3};
 export function computePose(c: PersonP, f: number, view: View, dir: number, cam?: THREE.Vector3): Pose {
   const L = LOOKS[c.who], s = c.seed ?? (c.who.length * 1.37 + c.p[0] * 3.1 + c.p[2] * 1.7);
   const ctx: Ctx = {f, t: f / 30, lf: c.lf ?? f, s, view, pace: c.pace ?? 1.45, dir, pointUp: !!c.pointUp, scale: L.scale ?? 1};
@@ -421,61 +301,10 @@ export function computePose(c: PersonP, f: number, view: View, dir: number, cam?
     const q = ACTS[c.from.act]({...ctx, lf: 999}); q.expr = c.from.expr ?? p.expr;
     p = blend(q, p, sm(c.k ?? 1));
   }
-  // V3 CHEEKS: expression base, interpolated across the same cross-fade as the pose (no snap);
-  // movement adds a step-locked jiggle so cheeks stay alive while walking / pushing too
-  p.cheek = EXPR_CHEEK[p.expr] ?? 0.12;
-  if (c.from && (c.k ?? 1) < 1) p.cheek = lerp(EXPR_CHEEK[c.from.expr ?? p.expr] ?? 0.12, p.cheek, sm(c.k ?? 1));
-  if (c.act === 'walk' || c.act === 'tiredWalk' || c.act === 'push') p.cheek = cl(p.cheek + 0.09 * pos(Math.sin(TAU * (c.pace ?? 1.45) * ctx.t * 2 + s)));
-  if (c.act === 'bounce' || c.act === 'cheer') p.cheek = cl(p.cheek + 0.15);
-  if (c.talk) { const open = speechOpen(f, s); p.vis = viseme(f, s);
-    p.cheek = cl(p.cheek + 0.22 + 0.55 * open);              // cheeks swell with speech amplitude
-    p.jaw = 0.011 * open;                                    // jaw drops as the mouth opens
-    p.hd += 0.028 * Math.sin(f * 0.37 + s) * (0.4 + open);   // head bob locked to speech energy
-    p.hy += 0.006 * open; p.brow += 0.012 * Math.pow(pos(Math.sin(f * 0.21 + s)), 3); }
-  p.brow += 0.0035 * Math.sin(f * 0.13 + s * 2.7);           // V3: brow micro-motion, always alive
-  // HOOK PASS: emotion intensity - amplify the face channels that read small (cheeks past the old
-  // cap, brow travel in the expression's own direction, deeper jaw). emo = 0 (default) is a no-op.
-  const emo = c.emo ?? 0;
-  if (emo > 0) {
-    p.cheek = cl(p.cheek * (1 + 0.85 * emo), 0, 1.8);
-    const bk = EXPR[p.expr].b;
-    p.brow = p.brow * (1 + 1.2 * emo) + (bk === 'high' || bk === 'up' ? 0.016 * emo : bk === 'angry' ? -0.012 * emo : bk === 'worried' ? 0.006 * emo : 0);
-    p.jaw = p.jaw * (1 + 0.9 * emo);
-  }
-  if (c.blinkF && c.blinkF.includes(f)) p.blink = true;      // HOOK PASS: forced blink frames (double-blink on a beat)
-  // U1 WALK v2 (opt-in via walkDist): distance-locked gait — stance foot world-fixed, swing knee
-  // bent / stance knee straight, arm counter-swing on the same phase, body bob TWICE per cycle.
-  if (c.walkDist !== undefined && (c.act === 'walk' || c.act === 'tiredWalk' || c.act === 'push' || !c.act)) {
-    const ph = (TAU * c.walkDist) / (c.stride ?? 0.76) + s * 2, amp = c.act === 'tiredWalk' ? 0.72 : 1;
-    if (view === 'side') {
-      p.lR = legSideV2(ph); p.lL = legSideV2(ph + Math.PI);
-      if (!c.hold && !c.holdProp) { p.aR = [-0.55 * amp * Math.sin(ph - 0.3), 0.18 + 0.45 * pos(-Math.sin(ph - 0.7)), 0]; p.aL = [0.55 * amp * Math.sin(ph - 0.3), 0.18 + 0.45 * pos(Math.sin(ph - 0.7)), 0]; }
-    } else { p.lR = legFrontV2(ph); p.lL = legFrontV2(ph + Math.PI); p.x = 0.018 * Math.sin(ph); p.tilt = -0.035 * Math.sin(ph); }
-    p.y = 0.016 * amp * (0.5 - 0.5 * Math.cos(2 * ph));   // two bobs per cycle, lowest at double support
-    p.hy = -0.006 * Math.cos(2 * ph - 0.8);
-  }
+  if (c.talk) { p.vis = viseme(f, s); p.hd += 0.03 * Math.sin(f * 0.37 + s); p.hy += 0.005 * Math.abs(Math.sin(f * 0.5 + s)); p.brow += 0.012 * Math.pow(pos(Math.sin(f * 0.21 + s)), 3); }
   if (c.hold && cam) applyGrip(p, c, view, dir, cam, L.scale ?? 1);
   if (c.basket && !c.hold) applyCarry(p, c, view, L.scale ?? 1);
-  if (c.holdProp && cam) applyPropGrip(p, c, view, dir, cam, L.scale ?? 1);
-  // U2 pose-level fingers: explicit curl / pinch beats the action's own hand (a held prop's
-  // fingers stay wrapped while the body does other things); holdProp already set its own curl.
-  if (c.fingerR !== undefined) { p.fR = c.fingerR; p.hR = c.fingerR >= 0.25 ? 'grip' : p.hR; }
-  if (c.fingerL !== undefined) { p.fL = c.fingerL; p.hL = c.fingerL >= 0.25 ? 'grip' : p.hL; }
-  if (c.pinchR) { p.hR = 'pinch'; p.fR = Math.max(p.fR, 0.85); }
-  if (c.pinchL) { p.hL = 'pinch'; p.fL = Math.max(p.fL, 0.85); }
-  if (c.sitT !== undefined) {
-    // U1 SIT TRANSITION: blend standing -> seated on sitT. Hips land exactly on SEAT_HIP at
-    // sitT = 1, knees bend progressively (side: thigh forward + shin down; front: foreshortened
-    // lift), the torso pitches forward mid-transition (the weight shift that makes standing up
-    // read), and the feet keep lift 0 / planted rotation the whole way — no float, no chair clip
-    // (the hip path stays at/above the seat until the legs are fully folded).
-    const t = sm(c.sitT), seatL: Leg = view === 'side' ? [-1.45, 1.4, 0, 0] : [0.16, 0, 0, 0.82], seatR: Leg = view === 'side' ? [-1.4, 1.35, 0, 0] : [0.16, 0, 0, 0.82];
-    const mix = (a: Leg, b: Leg): Leg => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t), lerp(a[3], b[3], t)];
-    p.lL = mix(p.lL, seatL); p.lR = mix(p.lR, seatR);
-    const dr = (l: Leg) => SK.T * (1 - l[3]) * Math.cos(l[0]) + SK.S * Math.cos(l[0] + l[1]) + SK.FH;
-    p.y += t * (SEAT_HIP - Math.max(dr(p.lL), dr(p.lR)));
-    p.lean += 0.16 * Math.sin(Math.PI * t) + 0.05 * t;   // forward weight shift, strongest mid-move
-  } else if (c.sit) { if (view === 'side') { p.lL = [-1.45, 1.4, 0, 0]; p.lR = [-1.4, 1.35, 0, 0]; } else { p.lL = [0.16, 0, 0, 0.82]; p.lR = [0.16, 0, 0, 0.82]; }
+  if (c.sit) { if (view === 'side') { p.lL = [-1.45, 1.4, 0, 0]; p.lR = [-1.4, 1.35, 0, 0]; } else { p.lL = [0.16, 0, 0, 0.82]; p.lR = [0.16, 0, 0, 0.82]; }
     // FACES: hips stay on the chair seat (0.5 m) with the short legs dangling, independent of leg length
     const dr = (l: Leg) => SK.T * (1 - l[3]) * Math.cos(l[0]) + SK.S * Math.cos(l[0] + l[1]) + SK.FH; p.y += SEAT_HIP - Math.max(dr(p.lL), dr(p.lR)); }
   // FACES: gaze -> pupils + 3/4 turn + head roll (RC: 7/10 faces look off-lens toward the partner/object, heads tilt 5-15 deg)
@@ -487,26 +316,6 @@ export function computePose(c: PersonP, f: number, view: View, dir: number, cam?
     const a = c.from && (c.k ?? 1) < 1 ? sm(c.k ?? 1) : 1;
     if (g !== null) { p.look = lerp(p.look, g, a); p.turn = lerp(p.turn, 0.55 * g, a); p.hd += -0.13 * g + (c.gaze === 'cam' ? 0.05 * (hash(s) - 0.5) : 0); }
     else { const d0 = hash(s * 1.9) > 0.5 ? 1 : -1; p.turn += 0.22 * d0; p.look += 0.35 * d0; p.hd += -0.05 * d0; }   // never dead-front symmetric
-  }
-  // U1 NECK (pitch/yaw separate, human-clamped) + CHEST (breath / lean / twist independent of hips).
-  // Applied after gaze so a deliberate neck pose beats the auto-gaze; explicit look/turn below still win.
-  if (c.neckYaw !== undefined) { const ny = cl(c.neckYaw, -1, 1) * 0.85; p.turn += 0.55 * ny; p.look = cl(p.look + 0.8 * ny, -1, 1); }
-  if (c.neckPitch !== undefined) { const np = cl(c.neckPitch, -1, 1) * 0.45; p.lookY += 0.055 * np; p.hy += 0.022 * np; p.hd += -0.06 * np; }
-  if (c.chestLean !== undefined) p.lean += c.chestLean;
-  if (c.chestTwist !== undefined) { const tw = cl(c.chestTwist, -1, 1); p.ctw = tw; p.turn += 0.3 * tw; }
-  if (c.breath !== undefined && c.breath > 0) { const b = Math.sin((TAU * ctx.t) / 3.6 + s); p.tsy += 0.02 * c.breath * b; p.sh += 0.005 * c.breath * b; }
-  // U1 STEP-TURN: facing advances in per-step increments; the stepping foot alternates and lifts
-  // only inside its step window, the other foot stays planted — the body never swivels rigidly.
-  if (c.stepTurn) {
-    const st = c.stepTurn, u = cl((f - st.t0) / Math.max(1, st.dur));
-    if (u > 0 && u < 1) {
-      const steps = Math.max(2, Math.round(Math.abs(st.to - st.from) / 0.3)), si = Math.min(steps - 1, Math.floor(u * steps)), su = u * steps - si;
-      p.turn = lerp(st.from, st.to, (si + sm(Math.min(1, su * 1.5))) / steps);
-      const lift = Math.sin(Math.PI * cl(su * 1.4)) * 0.5, stepLeg: Leg = view === 'side' ? [0.22, -0.3, 0, 0] : [0.05, 0, 0, lift];
-      if (si % 2 === 0) { if (view === 'side') p.lR = stepLeg; else p.lR = [p.lR[0], p.lR[1], p.lR[2], lift]; }
-      else { if (view === 'side') p.lL = stepLeg; else p.lL = [p.lL[0], p.lL[1], p.lL[2], lift]; }
-      p.y += 0.008 * Math.sin(Math.PI * su);
-    } else if (u >= 1) p.turn = st.to;
   }
   if (c.look !== undefined) p.look = c.look;
   if (c.turn !== undefined) p.turn = c.turn;
@@ -532,7 +341,7 @@ const tintOf = (m: THREE.MeshBasicMaterial, k: string) => { const far = k.endsWi
 export function setCharTint(c: THREE.Color) { TINT.copy(c); mats.forEach((m, k) => tintOf(m, k)); }
 function mat(p: PartTex, far = false) {
   const k = p.key + (far ? '#far' : ''); let m = mats.get(k);
-  if (!m) { m = new THREE.MeshBasicMaterial({map: p.tex, alphaTest: 0.5, alphaToCoverage: false, side: THREE.DoubleSide, toneMapped: !isFace(k)}); tintOf(m, k); mats.set(k, m); }   // FACES: toneMapped off -> no tone-map grey on white faces
+  if (!m) { m = new THREE.MeshBasicMaterial({map: p.tex, alphaTest: 0.5, alphaToCoverage: true, side: THREE.DoubleSide, toneMapped: !isFace(k)}); tintOf(m, k); mats.set(k, m); }   // FACES: toneMapped off -> no tone-map grey on white faces
   return m;
 }
 const Part: React.FC<{p: PartTex; x?: number; y?: number; z?: number; sx?: number; sy?: number; far?: boolean}> = ({p, x = 0, y = 0, z = 0, sx = 1, sy = 1, far}) =>
@@ -602,17 +411,16 @@ export const Character: React.FC<{c: PersonP; f: number; cam: THREE.Vector3; vel
           {leg(p.lR, 1, hipx[1], Z.lR, false)}
           <group position={[p.x, 0, 0]} rotation={[0, 0, torsoRot]}>
             <Part p={bodyTex(c.who, view)} z={Z.body} sy={p.tsy} />
-            {arm(p.aL, sg, shx[0] - p.ctw * 0.022, Z.aL, side, p.stL, p.hL, false)}
-            {arm(p.aR, 1, shx[1] + p.ctw * 0.022, Z.aR, false, p.stR, p.hR, !!c.basket)}
+            {arm(p.aL, sg, shx[0], Z.aL, side, p.stL, p.hL, false)}
+            {arm(p.aR, 1, shx[1], Z.aR, false, p.stR, p.hR, !!c.basket)}
             <group position={[0, SK.NECK * p.tsy + p.sh * 0.6 + p.hy, Z.head]} rotation={[0, 0, p.hd]}>
               <group position={[0, SK.HC * hk, 0]}>
                 <Part p={headTex(c.who, view)} />
                 {/* FACES: 3/4 turn - features slide up to ~0.16 m*turn toward the look side and compress; eyes sit low and close under the brows */}
                 {!back && <group position={[(side ? 0.12 : 0.16) * turn * hk, p.lookY * hk, 0.002]} scale={[hk * (1 - 0.22 * Math.min(1, Math.abs(turn))), hk, 1]}>
-                  <Part p={cheekTex(p.cheek)} z={0.0008} />
                   <Part p={eyesTex(eyeK, p.look * 2.2)} x={p.look * 0.024} y={-0.004} z={0.001} />
                   <Part p={browsTex(ex.b)} x={p.look * 0.014} y={0.066 + p.brow} z={0.0015} />
-                  <Part p={mouthTex(ex.m, p.vis)} x={p.look * 0.016 + (side ? 0.012 : 0)} y={-0.112 - p.jaw} z={0.001} />
+                  <Part p={mouthTex(ex.m, p.vis)} x={p.look * 0.016 + (side ? 0.012 : 0)} y={-0.112} z={0.001} />
                   <Part p={accTex(c.who)} z={0.002} />
                 </group>}
                 {hat && <Part p={hat} y={p.hat} x={side ? 0.01 : 0} z={0.006} />}
