@@ -1,0 +1,338 @@
+// 06 MUDBOY FULL (57s cut): the proof's two-kingdom valley, extended with the battle, the eruption,
+// the lava river, the mud wall and the bridge. Roblox kit v3 only; staging per shot in SetBefore (02 pattern).
+import React from 'react';
+import * as THREE from 'three';
+import type {Tod} from '../../engine/look/look';
+import {useMats, type Mats} from '../../engine/kits/grocery/store';
+import {Roblox, robloxPoint, type RobloxP} from '../../engine/chars/roblox';
+import {shotAt} from '../../engine/core/clock';
+import type {Stage} from './stage';
+import {TAKES} from './takes';
+import {MOUTH} from './mouth';
+
+export const AUDIO: {voice: string | null; bed: string | null} = {voice: 'mudboy/voice.wav', bed: null};
+export const useSetData = () => useMats();
+type P = {d: Mats; f: number; st: Stage; cam: THREE.Vector3; vel: (THREE.Vector3 | null)[]; tod: Tod};
+const sm = (x: number) => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); };
+const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
+/** hero lip sync: the narrator IS the hero, so his mouth follows the voice loudness for the whole film */
+const heroTalk = (t: number) => { const v = MOUTH[Math.round(t * 30)] ?? 0; return v * (0.75 + 0.25 * Math.sin(t * 31)); };
+
+// ---- face key light (kit pattern from 02_roblox_midnight)
+const SUBJ: Record<string, THREE.Vector3> = Object.fromEntries(TAKES.map((tk) => { const m = /pos:([-\d.]+),([-\d.]+),([-\d.]+)/.exec(tk.keys[0].sub[0]);
+  return [tk.name, m ? new THREE.Vector3(+m[1], +m[2], +m[3]) : new THREE.Vector3()]; }));
+const FaceKey: React.FC<{n: string; cam: THREE.Vector3; i?: number}> = ({n, cam, i = 2.4}) => {
+  const s = SUBJ[n]; if (!s) return null;
+  const d = new THREE.Vector3(cam.x - s.x, 0, cam.z - s.z); if (d.lengthSq() < 1e-6) d.set(0, 0, 1); d.normalize().applyAxisAngle(new THREE.Vector3(0, 1, 0), 0.8);
+  return <pointLight position={[s.x + d.x * 1.1, s.y + 0.55, s.z + d.z * 1.1]} intensity={i} distance={3.4} decay={1.8} color="#ffe9cf" />;
+};
+
+// ---- deterministic scatter + basic shapes (from the proof set, unchanged)
+let seed = 11; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+const M = (c: string, r = 0.85, e?: string, ei = 0) => <meshStandardMaterial color={c} roughness={r} emissive={e ?? '#000000'} emissiveIntensity={ei} />;
+const Box: React.FC<{p: [number, number, number]; s: [number, number, number]; c: string; r?: number; ry?: number; rz?: number; e?: string; ei?: number}> =
+  ({p, s, c, r, ry = 0, rz = 0, e, ei}) => (<mesh position={p} rotation={[0, ry, rz]} castShadow receiveShadow><boxGeometry args={s} />{M(c, r ?? 0.85, e, ei)}</mesh>);
+const Cone: React.FC<{p: [number, number, number]; rad: number; h: number; c: string; seg?: number; e?: string; ei?: number}> =
+  ({p, rad, h, c, seg = 10, e, ei}) => (<mesh position={p} castShadow receiveShadow><coneGeometry args={[rad, h, seg]} />{M(c, 0.9, e, ei)}</mesh>);
+const Ball: React.FC<{p: [number, number, number]; rad: number; c: string; o?: number; e?: string; ei?: number; flat?: number}> =
+  ({p, rad, c, o = 1, e, ei, flat = 1}) => (<mesh position={p} scale={[1, flat, 1]} castShadow={o === 1}><sphereGeometry args={[rad, 14, 10]} />
+    <meshStandardMaterial color={c} roughness={0.7} transparent={o < 1} opacity={o} emissive={e ?? '#000000'} emissiveIntensity={ei ?? 0} /></mesh>);
+const Disc: React.FC<{p: [number, number, number]; rad: number; c: string; h?: number}> =
+  ({p, rad, c, h = 0.035}) => (<mesh position={p} receiveShadow castShadow><cylinderGeometry args={[rad, rad * 1.08, h, 18]} />{M(c, 0.95)}</mesh>);
+
+const Castle: React.FC<{x: number; main: string; roof: string; trim: string; win: string}> = ({x, main, roof, trim, win}) => (<>
+  <Box p={[x, 2.5, -16]} s={[6, 5, 5]} c={main} />
+  <Box p={[x, 5.35, -16]} s={[6.6, 0.7, 5.6]} c={trim} />
+  {[-2.6, 2.6].map((dx) => (<group key={dx}>
+    <Box p={[x + dx, 3.75, -16]} s={[1.7, 7.5, 1.7]} c={main} />
+    <Cone p={[x + dx, 8.6, -16]} rad={1.45} h={2.2} c={roof} seg={4} />
+  </group>))}
+  <Box p={[x, 1.1, -13.4]} s={[1.3, 2.2, 0.25]} c="#4a2e20" />
+  {[-1.6, 0, 1.6].map((dx) => <Box key={dx} p={[x + dx, 3.4, -13.42]} s={[0.8, 1.0, 0.18]} c={win} e={win} ei={0.55} />)}
+  <Box p={[x, 6.1, -13.6]} s={[1.0, 1.2, 0.18]} c={win} e={win} ei={0.55} />
+</>);
+const HouseB: React.FC<{p: [number, number, number]; wall: string; roof: string}> = ({p, wall, roof}) => (<>
+  <Box p={[p[0], 1.1, p[2]]} s={[2.6, 2.2, 2.4]} c={wall} />
+  <Cone p={[p[0], 2.95, p[2]]} rad={2.1} h={1.5} c={roof} seg={4} />
+  <Box p={[p[0], 0.8, p[2] + 1.22]} s={[0.7, 1.6, 0.12]} c="#4a2e20" />
+</>);
+const TreeB: React.FC<{p: [number, number, number]; fol: string}> = ({p, fol}) => (<>
+  <mesh position={[p[0], 0.7, p[2]]} castShadow><cylinderGeometry args={[0.14, 0.2, 1.4, 8]} />{M('#6b4a2f', 0.95)}</mesh>
+  <Cone p={[p[0], 2.3, p[2]]} rad={1.05} h={2.4} c={fol} seg={8} />
+</>);
+
+const BUBBLES = Array.from({length: 46}, () => ({x: (rnd() - 0.5) * 3.0, z: 14 - rnd() * 62, r: 0.09 + rnd() * 0.16, o: rnd() < 0.45}));
+const STEAM = Array.from({length: 30}, () => ({x: (rnd() - 0.5) * 2.6, z: 12 - rnd() * 58, y: 0.85 + rnd() * 1.3, r: 0.16 + rnd() * 0.22})).filter((q) => q.z < -21 || q.z > -8);
+const River: React.FC<{t: number}> = ({t}) => (<>
+  <mesh position={[0, 0.03, -16]} receiveShadow><boxGeometry args={[3.6, 0.06, 104]} /><meshStandardMaterial color="#2b7fa8" roughness={0.25} emissive="#0d3d55" emissiveIntensity={0.35} /></mesh>
+  {BUBBLES.map((b, i) => <Ball key={i} p={[b.x, 0.09 + 0.03 * Math.sin(t * 3 + i), b.z]} rad={b.r} c={b.o ? '#ff8c2e' : '#dff4ff'} e={b.o ? '#ff6a00' : '#9fd4ff'} ei={b.o ? 0.9 : 0.35} flat={0.55} />)}
+  {STEAM.map((s, i) => <Ball key={i} p={[s.x, s.y + 0.12 * Math.sin(t * 1.4 + i * 1.7), s.z]} rad={s.r} c="#ffffff" o={0.16} />)}
+</>);
+
+// ---- volcano: calm / rumble (woke) / erupt (top flies, fountain) / open (after)
+const Volcano: React.FC<{mode: string; t: number; p: number}> = ({mode, t, p}) => {
+  const shake = mode === 'rumble' ? 0.07 * Math.sin(t * 42) : 0;
+  const fly = mode === 'erupt' ? sm(p / 0.45) : mode === 'open' ? 1 : 0;
+  return (<group position={[shake, 0, 0]}>
+    <Cone p={[0, 9, -48]} rad={13} h={18} c="#6e564e" seg={12} />
+    {mode === 'rumble' && <Ball p={[0, 16.9, -48]} rad={2.6} c="#ff5a00" e="#ff4400" ei={1.2} flat={0.4} />}
+    <group position={[fly * 4.5, fly * 7, -fly * 2]} rotation={[0, 0, fly * 0.7]}>
+      <Cone p={[0, 15.5, -48]} rad={5.2} h={5} c="#59443e" seg={12} />
+      <mesh position={[0, 17.6, -48]}><cylinderGeometry args={[2.5, 3.1, 0.7, 12]} /><meshStandardMaterial color="#ff5a00" emissive="#ff4400" emissiveIntensity={1.6} roughness={0.4} /></mesh>
+    </group>
+    {fly > 0 && <mesh position={[0, 17.4, -48]}><cylinderGeometry args={[2.9, 3.4, 0.8, 12]} /><meshStandardMaterial color="#ff6a00" emissive="#ff5500" emissiveIntensity={2} roughness={0.4} /></mesh>}
+    {mode === 'erupt' && Array.from({length: 8}, (_, i) => { const a = (i / 8) * Math.PI * 2, ph = (p * 1.4 + i * 0.13) % 1;
+      return <Ball key={i} p={[Math.cos(a) * ph * 3.4, 17.8 + ph * 5.2 - ph * ph * 4.4, -48 + Math.sin(a) * ph * 3.4]} rad={0.34} c="#ff7b1c" e="#ff5a00" ei={1.8} />; })}
+    <Ball p={[-1.5, 19.6 + fly * 3, -48]} rad={1.5 + fly} c="#cfd6dd" o={0.4} />
+    <Ball p={[1.8, 21.2 + fly * 3.5, -49]} rad={2.1 + fly * 1.2} c="#cfd6dd" o={0.32} />
+    <Ball p={[0.2, 23.2 + fly * 4, -48]} rad={2.7 + fly * 1.4} c="#cfd6dd" o={0.24} />
+  </group>);
+};
+
+function signTexture(): THREE.Texture {
+  const c = document.createElement('canvas'); c.width = 512; c.height = 320; const g = c.getContext('2d')!;
+  g.fillStyle = '#7a5230'; g.fillRect(0, 0, 512, 320);
+  g.fillStyle = '#6d4829'; for (let y = 78; y < 320; y += 80) g.fillRect(0, y, 512, 7);
+  g.strokeStyle = '#3d2716'; g.lineWidth = 14; g.strokeRect(7, 7, 498, 306);
+  g.font = '900 104px Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.lineWidth = 16; g.strokeStyle = '#2e1a0c'; g.fillStyle = '#ffd23a';
+  g.strokeText('NEVER', 256, 92); g.fillText('NEVER', 256, 92);
+  g.font = '900 128px Arial, sans-serif'; g.lineWidth = 18;
+  g.strokeText('MIX', 256, 226); g.fillText('MIX', 256, 226);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
+}
+const Sign: React.FC = () => {
+  const tex = React.useMemo(signTexture, []);
+  return (<group position={[2.6, 0, -3.5]} rotation={[0, 0.5, 0]}>
+    {[-0.95, 0.95].map((dx) => <Box key={dx} p={[dx, 0.95, 0]} s={[0.16, 1.9, 0.16]} c="#5d3f24" />)}
+    <Box p={[0, 1.85, -0.03]} s={[2.5, 1.55, 0.1]} c="#7a5230" />
+    <mesh position={[0, 1.85, 0.03]}><planeGeometry args={[2.44, 1.5]} /><meshStandardMaterial map={tex} roughness={0.85} /></mesh>
+  </group>);
+};
+
+const Valley: React.FC<{t: number; vmode: string; vp: number}> = ({t, vmode, vp}) => (<>
+  <mesh position={[-20.9, -0.02, -16]} receiveShadow><boxGeometry args={[38.2, 0.05, 104]} />{M('#9c5a38', 1)}</mesh>
+  <mesh position={[20.9, -0.02, -16]} receiveShadow><boxGeometry args={[38.2, 0.05, 104]} />{M('#4d8577', 1)}</mesh>
+  <River t={t} />
+  <Volcano mode={vmode} t={t} p={vp} />
+  <Castle x={-7.8} main="#b34a2e" roof="#e2701d" trim="#7e2f1c" win="#ffd76a" />
+  <Castle x={7.8} main="#2e6fb3" roof="#19b3a6" trim="#1d4e79" win="#cfeaff" />
+  <mesh position={[0, 0.05, 4]} receiveShadow castShadow><cylinderGeometry args={[1.05, 1.25, 0.12, 12]} />{M('#7d746c', 0.95)}</mesh>
+  <mesh position={[0, 0.05, -12]} receiveShadow castShadow><cylinderGeometry args={[1.35, 1.55, 0.12, 12]} />{M('#7d746c', 0.95)}</mesh>
+  <Ball p={[0.4, 0.85, -4.6]} rad={0.34} c="#ffffff" o={0.28} /><Ball p={[-0.5, 1.15, -3.2]} rad={0.27} c="#ffffff" o={0.24} />
+  <Ball p={[-0.6, 0.75, -1.6]} rad={0.3} c="#ffffff" o={0.3} /><Ball p={[0.7, 1.05, -2.1]} rad={0.24} c="#ffffff" o={0.26} />
+  <HouseB p={[-6, 0, -5]} wall="#c96f3f" roof="#8f2f1d" />
+  <HouseB p={[6, 0, 5]} wall="#7fb2d9" roof="#1d6f8f" />
+  <HouseB p={[-6.5, 0, 7]} wall="#d98a4b" roof="#8f2f1d" />
+  <HouseB p={[6.5, 0, -11]} wall="#a8cbe8" roof="#1d6f8f" />
+  {[-7.5, -4.5].map((z) => (<group key={z}>
+    <mesh position={[-3.4, 0.8, z]} castShadow><cylinderGeometry args={[0.06, 0.08, 1.6, 8]} />{M('#3a2a20', 0.8)}</mesh>
+    <Ball p={[-3.4, 1.8, z]} rad={0.21} c="#ffb03a" e="#ff8c1a" ei={1.4} />
+    <pointLight position={[-3.4, 1.9, z]} intensity={3} distance={5} decay={1.7} color="#ff9a3c" />
+  </group>))}
+  <group>
+    <mesh position={[6, 0.35, -5]} castShadow receiveShadow><cylinderGeometry args={[1.15, 1.3, 0.7, 14]} />{M('#8fb8cc', 0.7)}</mesh>
+    <mesh position={[6, 0.78, -5]}><cylinderGeometry args={[1.0, 1.0, 0.1, 14]} /><meshStandardMaterial color="#57b6dd" roughness={0.2} emissive="#1d5d7d" emissiveIntensity={0.4} /></mesh>
+    <Cone p={[6, 1.55, -5]} rad={0.42} h={1.5} c="#bfe9ff" seg={10} />
+    <Ball p={[6, 2.45, -5]} rad={0.3} c="#dff6ff" o={0.75} />
+  </group>
+  <TreeB p={[-5.5, 0, -10]} fol="#d96c2c" /><TreeB p={[-11.5, 0, 3]} fol="#c9541e" /><TreeB p={[-4.5, 0, 12]} fol="#e08a3a" />
+  <TreeB p={[5.5, 0, -10]} fol="#2e9e7b" /><TreeB p={[11.5, 0, 3]} fol="#35b58a" /><TreeB p={[4.5, 0, 12]} fol="#2e9e7b" />
+  <Sign />
+</>);
+
+// ---- lava river: main flow from the volcano (z=-40) toward +z, front at z=front; stone = cooled fraction from the front
+const LAVA_B = Array.from({length: 22}, (_, i) => ({x: (rnd() - 0.5) * 2.8, dz: rnd(), r: 0.12 + rnd() * 0.2}));
+const LavaFlow: React.FC<{front: number; stone: number; t: number; branches: number}> = ({front, stone, t, branches}) => {
+  const z0 = -40, len = Math.max(0.5, front - z0), stoneLen = len * Math.min(1, stone), lavaLen = len - stoneLen;
+  return (<>
+    {lavaLen > 0.3 && <mesh position={[0, 0.07, z0 + lavaLen / 2]} receiveShadow><boxGeometry args={[3.4, 0.14, lavaLen]} /><meshStandardMaterial color="#e64f00" emissive="#ff5a00" emissiveIntensity={1.1} roughness={0.45} /></mesh>}
+    {stoneLen > 0.3 && <mesh position={[0, 0.07, front - stoneLen / 2]} receiveShadow><boxGeometry args={[3.4, 0.14, stoneLen]} />{M('#6f6a66', 0.95)}</mesh>}
+    {stone < 0.9 && LAVA_B.map((b, i) => { const z = z0 + b.dz * lavaLen; return <Ball key={i} p={[b.x, 0.2 + 0.04 * Math.sin(t * 4 + i * 2), z]} rad={b.r} c="#ffb03a" e="#ff7b00" ei={1.4} flat={0.6} />; })}
+    {branches > 0.02 && ([-1, 1] as const).map((s) => { const bl = 12 * branches; const cx = s * (bl * 0.36), cz = -33 + bl * 0.42;
+      return (<group key={s}>
+        <mesh position={[cx, 0.06, cz]} rotation={[0, s * 0.72, 0]} receiveShadow><boxGeometry args={[2.2, 0.12, bl]} /><meshStandardMaterial color={stone > 0.5 ? '#6f6a66' : '#e64f00'} emissive={stone > 0.5 ? '#000000' : '#ff5a00'} emissiveIntensity={stone > 0.5 ? 0 : 1.0} roughness={0.5} /></mesh>
+      </group>); })}
+    {stone < 0.9 && <pointLight position={[0, 1.1, front]} intensity={9} distance={9} decay={1.7} color="#ff7b1c" />}
+  </>);
+};
+
+// ---- the mud wall (z=-16) + its road on top
+const MudWall: React.FC<{h: number; road: boolean}> = ({h, road}) => {
+  if (h <= 0.05) return null;
+  return (<group>
+    <Box p={[0, h / 2, -16]} s={[26, h, 1.6]} c="#7a5a38" r={1} />
+    <Box p={[0, h * 0.36, -15.95]} s={[26, h * 0.1, 1.7]} c="#654826" r={1} />
+    <Box p={[0, h * 0.68, -15.95]} s={[26, h * 0.08, 1.7]} c="#8a683f" r={1} />
+    {road && <Box p={[0, h + 0.09, -16]} s={[26, 0.18, 1.9]} c="#5d564f" r={0.9} />}
+    {road && [-9, -5, -1, 3, 7, 11].map((x) => <Box key={x} p={[x, h + 0.19, -16]} s={[1.4, 0.03, 0.22]} c="#e8e2d4" />)}
+  </group>);
+};
+
+// ---- armies: three soldiers per side on the battle line (z ~ -30), facing each other across the river
+const Army: React.FC<{side: 1 | -1; expr: string; t: number; z?: number}> = ({side, expr, t, z = -30}) => {
+  const fire = side < 0;
+  const cast: [string, number][] = fire ? [['sam', -28.2], ['dad', -30.6], ['ollie', -33]] : [['maya', -28.2], ['mom', -30.6], ['mrsgreen', -33]];
+  return (<>{cast.map(([who, dz], i) => (
+    <Roblox key={who} c={{who: who as RobloxP['who'], p: [side * (4.2 + (i === 1 ? 0.7 : 0)), 0, z + (dz + 30)], ry: fire ? Math.PI / 2 : -Math.PI / 2, expr: expr as RobloxP['expr'], t, nod: i === 1 ? 0.08 : 0}} />
+  ))}</>);
+};
+
+// ---- arcing fireballs (fush / crash / firefail variants)
+const Fireballs: React.FC<{p: number; mode: 'cross' | 'fall' | 'lava'}> = ({p, mode}) => {
+  const balls = [0, 0.33, 0.66].map((off) => {
+    const q = (p * 1.15 + off) % 1;
+    if (mode === 'lava') { const x = lerp(-3.8, -0.7, q), z = lerp(-26.5, -31, q), y = 1.6 + Math.sin(q * Math.PI) * 2.4; return {x, y, z, r: 0.42}; }
+    const x = lerp(-4.2, 4.2, q); const y = mode === 'fall' && q > 0.52 ? lerp(4.6, 0.4, (q - 0.52) / 0.48) : 1.5 + Math.sin(Math.min(q, 0.98) * Math.PI) * 4.6;
+    return {x, y, z: -26.5 + Math.sin(q * 5 + off * 9) * 0.7, r: 1.05};
+  });
+  return (<>{balls.map((b, i) => <group key={i}>
+    <Ball p={[b.x, b.y, b.z]} rad={b.r} c="#f96d00" e="#ff6a00" ei={1.7} />
+    <Ball p={[b.x, b.y, b.z]} rad={b.r * 0.42} c="#ffe9a8" e="#ffcf4d" ei={2.2} />
+  </group>)}</>);
+};
+const WaveWall: React.FC<{x: number; h: number; z: number; o?: number}> = ({x, h, z, o = 0.92}) => (
+  <mesh position={[x, h / 2, z]} castShadow><boxGeometry args={[0.55, h, 6.4]} />
+    <meshStandardMaterial color="#3f9fd8" roughness={0.25} transparent opacity={o} emissive="#1d5d7d" emissiveIntensity={0.5} /></mesh>);
+const SteamBurst: React.FC<{p: [number, number, number]; k: number; t: number}> = ({p, k, t}) => (<>
+  {Array.from({length: 7}, (_, i) => { const a = i * 0.9; return <Ball key={i} p={[p[0] + Math.cos(a) * 0.7 * k, p[1] + k * (0.7 + 0.16 * Math.sin(t * 2 + i)), p[2] + Math.sin(a) * 0.7 * k]} rad={0.3 + 0.34 * k} c="#ffffff" o={0.42 - 0.2 * k} />; })}
+</>);
+
+// ---- P2 props (proof, unchanged): fingertip flame + marshmallow
+const ToastProps: React.FC<{fk: RobloxP; t: number}> = ({fk, t}) => {
+  const h = robloxPoint(fk, 'handR');
+  const fl = 1 + 0.18 * Math.sin(t * 13);
+  return (<group>
+    <mesh position={[h[0] + 0.10, h[1] + 0.16, h[2] + 0.05]} rotation={[0.5, 0, -0.35]}><cylinderGeometry args={[0.016, 0.016, 0.42, 6]} />{M('#8a6134', 0.9)}</mesh>
+    <mesh position={[h[0] + 0.17, h[1] + 0.36, h[2] + 0.10]} castShadow><boxGeometry args={[0.13, 0.13, 0.13]} />{M('#fff6ea', 0.55)}</mesh>
+    <mesh position={[h[0], h[1] + 0.13, h[2]]} scale={[1, fl, 1]}><coneGeometry args={[0.085, 0.30, 10]} /><meshStandardMaterial color="#ff9a1f" emissive="#ff7b00" emissiveIntensity={2.2} roughness={0.4} /></mesh>
+    <Ball p={[h[0], h[1] + 0.10, h[2]]} rad={0.05} c="#ffe9a8" e="#ffcf4d" ei={2} />
+    <pointLight position={[h[0], h[1] + 0.25, h[2]]} intensity={2.2} distance={2.6} decay={1.7} color="#ff9a3c" />
+  </group>);
+};
+
+const HANDS_DOWN = {l: {at: [0.24, 0.30, 0.32] as [number, number, number], palm: [0, -1, -0.3] as [number, number, number], fingers: [0, 0.2, 1] as [number, number, number], elbow: [0.5, -1, 0] as [number, number, number]},
+  r: {at: [-0.24, 0.30, 0.32] as [number, number, number], palm: [0, -1, -0.3] as [number, number, number], fingers: [0, 0.2, 1] as [number, number, number], elbow: [-0.5, -1, 0] as [number, number, number]}};
+const HANDS_UP = {l: {at: [0.36, 1.48, 0.26] as [number, number, number], palm: [0, 0.4, -1] as [number, number, number], fingers: [0, 1, 0.2] as [number, number, number], elbow: [0.6, -0.4, 0] as [number, number, number]},
+  r: {at: [-0.36, 1.48, 0.26] as [number, number, number], palm: [0, 0.4, -1] as [number, number, number], fingers: [0, 1, 0.2] as [number, number, number], elbow: [-0.6, -0.4, 0] as [number, number, number]}};
+
+export const SetBefore: React.FC<P> = ({f, cam}) => {
+  const sh = shotAt(f), t = f / 30, n = sh.name, u = sh.t;
+  const vmode = n === 'woke' ? 'rumble' : ['erupt'].includes(n) ? 'erupt' : ['firefail', 'waterfail', 'slam', 'harder', 'wallrise', 'walltall', 'cool', 'bridge', 'final'].includes(n) ? 'open' : 'calm';
+  const front = n === 'erupt' ? lerp(-40, -33, sm(u)) : n === 'firefail' ? lerp(-33, -30.5, sm(u)) : n === 'waterfail' ? lerp(-30.5, -28.5, sm(u))
+    : n === 'slam' ? lerp(-28.5, -24, sm(u)) : n === 'harder' ? lerp(-24, -22, sm(u)) : n === 'wallrise' ? lerp(-22, -18.2, sm(u))
+    : ['walltall', 'cool', 'bridge', 'final'].includes(n) ? -17.3 : -40;
+  const showLava = !['hook', 'firekid', 'rule', 'hero', 'mud', 'tease', 'fush', 'crash', 'woke'].includes(n);
+  const stone = n === 'cool' ? sm(u) * 0.9 : ['bridge', 'final'].includes(n) ? 1 : 0;
+  const wallH = n === 'harder' ? 1.1 * sm(u) : n === 'wallrise' ? lerp(1.1, 10, sm(u)) : ['walltall', 'cool', 'bridge', 'final'].includes(n) ? 10 : 0;
+  const fireKid: RobloxP = {who: 'sam', p: [-5.5, 0, 1.5], ry: 0.35, expr: 'grin', look: -0.25, nod: 0.12, t, talk: 0,
+    hands: {r: {at: [-0.40, 1.08, 0.30], palm: [0.3, -0.4, -1], fingers: [0.15, 1, 0.2], elbow: [-0.5, -1, -0.2]}, k: 1}};
+  const heroAt = (p: [number, number, number], extra: Partial<RobloxP>): RobloxP => ({who: 'kid', p, ry: 0, expr: 'smile', t, talk: heroTalk(t), ...extra});
+  return (<>
+    <Valley t={t} vmode={vmode} vp={u} />
+    {showLava && <LavaFlow front={front} stone={stone} t={t} branches={n === 'erupt' ? sm(u) : showLava ? 1 : 0} />}
+    <MudWall h={wallH} road={wallH >= 9.9} />
+
+    {n === 'hook' && (<>
+      <Roblox c={heroAt([0, 0.11, 4], {expr: 'wow'})} />
+      <Roblox c={{who: 'sam', p: [-2.4, 0, -2], ry: Math.PI / 2, expr: 'angry', t}} />
+      <Roblox c={{who: 'maya', p: [2.4, 0, -2], ry: -Math.PI / 2, expr: 'angry', t}} />
+      <FaceKey n={n} cam={cam} i={2.2} />
+    </>)}
+    {n === 'firekid' && (<>
+      <Roblox c={fireKid} />
+      <ToastProps fk={fireKid} t={t} />
+      <FaceKey n={n} cam={cam} />
+    </>)}
+    {n === 'rule' && <FaceKey n={n} cam={cam} i={1.2} />}
+    {n === 'hero' && (<>
+      <Roblox c={heroAt([0, 0, 2.4], {expr: u > 0.78 ? 'sad' : 'smile'})} />
+      <Roblox c={{who: 'mom', p: [-1.8, 0, 3.6], ry: 0.15, expr: 'smile', t}} />
+      <Roblox c={{who: 'dad', p: [1.8, 0, 3.6], ry: -0.15, expr: 'smile', t}} />
+      {u > 0.8 && <Disc p={[0, 0.03, 1.2]} rad={0.55} c="#7a5a38" />}
+      <FaceKey n={n} cam={cam} />
+    </>)}
+    {n === 'mud' && (<>
+      <Roblox c={heroAt([0, 0, 2.2], {expr: u > 0.55 ? 'wow' : 'grin', wave: Math.sin(Math.min(1, u * 1.6) * Math.PI) * 0.9, waveT: t * 1.4})} />
+      <Disc p={[0, 0.03, 1.0]} rad={0.28 + 0.5 * sm((u - 0.45) / 0.2)} c="#7a5a38" />
+      <FaceKey n={n} cam={cam} />
+    </>)}
+    {n === 'tease' && (<>
+      <Roblox c={heroAt([0, 0, 2.3], {expr: 'sad', nod: 0.14, talk: 0})} />
+      <Roblox c={{who: 'sam', p: [-2.3, 0, 2.5], ry: 0.5, expr: 'laugh', t, look: 0.5}} />
+      <Roblox c={{who: 'maya', p: [2.3, 0, 2.5], ry: -0.5, expr: 'laugh', t, look: -0.5}} />
+      <Disc p={[0, 0.03, 1.1]} rad={0.6} c="#7a5a38" />
+      <FaceKey n={n} cam={cam} />
+    </>)}
+    {n === 'fush' && (<>
+      <Army side={-1} expr="angry" t={t} z={-26} />
+      <Army side={1} expr="angry" t={t} z={-26} />
+      <Fireballs p={u} mode="cross" />
+    </>)}
+    {n === 'crash' && (<>
+      <Army side={-1} expr="angry" t={t} z={-26} />
+      <Army side={1} expr="angry" t={t} z={-26} />
+      <Fireballs p={u} mode="fall" />
+      <WaveWall x={lerp(4.4, 1.6, sm(u))} h={lerp(1, 5, sm(u / 0.6))} z={-26.5} />
+    </>)}
+    {n === 'woke' && (<>
+      <Army side={-1} expr="scared" t={t} />
+      <Army side={1} expr="scared" t={t} />
+      <FaceKey n={n} cam={cam} i={1.4} />
+    </>)}
+    {n === 'erupt' && (<>
+      <Army side={-1} expr="scared" t={t} />
+      <Army side={1} expr="scared" t={t} />
+    </>)}
+    {n === 'firefail' && (<>
+      <Army side={-1} expr={u > 0.6 ? 'worried' : 'angry'} t={t} z={-26} />
+      <Fireballs p={u} mode="lava" />
+      <FaceKey n={n} cam={cam} i={1.6} />
+    </>)}
+    {n === 'waterfail' && (<>
+      <Army side={1} expr={u > 0.6 ? 'scared' : 'angry'} t={t} z={-26} />
+      <WaveWall x={lerp(4.2, 1.2, sm(u / 0.55))} h={3.1} z={-27} o={u > 0.6 ? 0.35 : 0.92} />
+      {u > 0.45 && <SteamBurst p={[0.4, 1, -27]} k={sm((u - 0.45) / 0.4)} t={t} />}
+      <FaceKey n={n} cam={cam} i={1.6} />
+    </>)}
+    {n === 'slam' && (<>
+      <Roblox c={heroAt([0, 0.11, -12], {expr: 'angry', lean: 0.38 * sm(u / 0.35), hands: {...HANDS_DOWN, k: sm(u / 0.35)}})} />
+      <Disc p={[0, 0.03, -10.9]} rad={0.3 + 0.55 * sm((u - 0.55) / 0.2)} c="#7a5a38" />
+      <FaceKey n={n} cam={cam} />
+    </>)}
+    {n === 'harder' && (<>
+      <Roblox c={heroAt([0, 0.11, -12], {expr: 'angry', lean: -0.14, hands: {...HANDS_UP, k: 1}})} />
+      <FaceKey n={n} cam={cam} />
+    </>)}
+    {n === 'wallrise' && (<>
+      <Roblox c={heroAt([0, 0.11, -12], {expr: 'wow', lean: -0.1, hands: {...HANDS_UP, k: 1}})} />
+      <FaceKey n={n} cam={cam} i={1.6} />
+    </>)}
+    {n === 'walltall' && (<>
+      <Roblox c={heroAt([0, 0.11, -12], {expr: 'wow'})} />
+      <FaceKey n={n} cam={cam} i={1.4} />
+    </>)}
+    {n === 'cool' && (<>
+      <Army side={-1} expr="neutral" t={t} z={-26} />
+      <Army side={1} expr="neutral" t={t} z={-26} />
+      <Roblox c={heroAt([1.9, 0, -12.4], {expr: 'smile'})} />
+      <FaceKey n={n} cam={cam} i={1.4} />
+    </>)}
+    {n === 'bridge' && (<>
+      <Roblox c={{who: 'sam', p: [lerp(-2.2, -0.5, u), 10.18, -16], ry: Math.PI / 2, walk: (lerp(-2.2, -0.5, u) + 2.2) / 0.5, stepLen: 0.5, expr: 'laugh', t}} />
+      <Roblox c={{who: 'maya', p: [lerp(2.2, 0.5, u), 10.18, -16], ry: -Math.PI / 2, walk: (2.2 - lerp(2.2, 0.5, u)) / 0.5, stepLen: 0.5, expr: 'laugh', t}} />
+      <Roblox c={{who: 'leo', p: [0, 10.18, -16.4], ry: 0, expr: 'grin', wave: 0.8, waveT: t, t}} />
+    </>)}
+    {n === 'final' && (<>
+      <Roblox c={heroAt([0, 0.11, 4], {expr: 'grin'})} />
+      <Roblox c={{who: 'sam', p: [-2.4, 0, -0.5], ry: 0.4, expr: 'laugh', t}} />
+      <Roblox c={{who: 'maya', p: [2.4, 0, -0.5], ry: -0.4, expr: 'laugh', t}} />
+      <Roblox c={{who: 'mom', p: [-3.8, 0, 2.6], ry: 0.2, expr: 'smile', t}} />
+      <Roblox c={{who: 'dad', p: [3.8, 0, 2.6], ry: -0.2, expr: 'smile', t}} />
+      <Ball p={[-2.4, 0.95, -0.08]} rad={0.13} c="#7a5a38" flat={0.8} /><Ball p={[2.35, 0.8, -0.05]} rad={0.11} c="#7a5a38" flat={0.8} />
+      <Ball p={[-2.2, 0.6, -0.1]} rad={0.09} c="#654826" flat={0.8} /><Ball p={[2.55, 1.05, -0.12]} rad={0.1} c="#654826" flat={0.8} />
+      <FaceKey n={n} cam={cam} i={2.2} />
+    </>)}
+  </>);
+};
+export const SetAfter: React.FC<P> = () => (<></>);
