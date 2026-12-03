@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 export const INK = '#241726';
 const cv = (w: number, h: number) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
-const tex = (c: HTMLCanvasElement) => { const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 16; return t; };
+const tex = (c: HTMLCanvasElement) => { const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; };
 const rr = (g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) => {
   g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath();
 };
@@ -203,18 +203,14 @@ export function drawWood(base: string, o: {planks?: number; vertical?: boolean; 
   }
   g.restore(); return rep(tex(c));
 }
-export function drawBrick(base = '#b9552f', mortar = '#d8c9a8') { // 1 m tile, 4 x 10 bricks (drawn at 512 for crisp mortar + per-brick variation)
-  const [c, g] = mk(512, 512), rnd = R(9); g.fillStyle = mortar; g.fillRect(0, 0, 512, 512);
-  speck(g, 512, 512, 900, 0.10, rnd, 3, '90,70,50');   // mortar grain
+export function drawBrick(base = '#b9552f', mortar = '#d8c9a8') { // 1 m tile, 4 x 10 bricks
+  const [c, g] = mk(256, 256), rnd = R(9); g.fillStyle = mortar; g.fillRect(0, 0, 256, 256);
   for (let r = 0; r < 10; r++) for (let i = -1; i < 4; i++) {
-    const x = i * 128 + (r % 2 ? 64 : 0), y = r * 51.2;
-    const col = new THREE.Color(base).offsetHSL((rnd() - 0.5) * 0.03, (rnd() - 0.5) * 0.08, (rnd() - 0.5) * 0.11 - (rnd() < 0.07 ? 0.10 : 0));   // tone drift + the odd dark burnt brick
-    g.fillStyle = '#' + col.getHexString(); g.fillRect(x + 4, y + 4, 120, 43.2);
-    g.fillStyle = 'rgba(255,230,200,.16)'; g.fillRect(x + 4, y + 4, 120, 6); g.fillStyle = 'rgba(30,10,5,.22)'; g.fillRect(x + 4, y + 39, 120, 8);
-    if (rnd() < 0.16) { g.fillStyle = mortar; const cxp = x + 4 + (rnd() < 0.5 ? 0 : 104), cyp = y + 4 + (rnd() < 0.5 ? 0 : 32); g.fillRect(cxp, cyp, 16, 11); }   // chipped corner
-    if (rnd() < 0.10) { g.strokeStyle = 'rgba(30,10,5,.35)'; g.lineWidth = 2; g.beginPath(); g.moveTo(x + 20 + rnd() * 70, y + 6); g.lineTo(x + 30 + rnd() * 70, y + 44); g.stroke(); }   // hairline crack
+    const x = i * 64 + (r % 2 ? 32 : 0), y = r * 25.6, col = new THREE.Color(base).offsetHSL((rnd() - 0.5) * 0.02, 0, (rnd() - 0.5) * 0.09);
+    g.fillStyle = '#' + col.getHexString(); g.fillRect(x + 2, y + 2, 60, 21.6);
+    g.fillStyle = 'rgba(255,230,200,.16)'; g.fillRect(x + 2, y + 2, 60, 3); g.fillStyle = 'rgba(30,10,5,.22)'; g.fillRect(x + 2, y + 19, 60, 4);
   }
-  speck(g, 512, 512, 1100, 0.12, rnd, 3); return rep(tex(c));
+  speck(g, 256, 256, 500, 0.12, rnd, 3); return rep(tex(c));
 }
 export function drawMatcap(kind: 'chrome' | 'brass') {
   const [c, g] = mk(256, 256);
@@ -233,25 +229,16 @@ export function drawTin() { // pressed-tin ceiling, 1 tile = 1 m
     g.beginPath(); g.arc(x + 32, y + 32, 14, 0, 7); g.strokeStyle = 'rgba(90,60,30,.4)'; g.stroke(); g.beginPath(); g.arc(x + 32, y + 32, 3, 0, 7); g.fillStyle = 'rgba(90,60,30,.4)'; g.fill(); }
   return rep(tex(c));
 }
-export function drawAsphalt(base = '#5c5e6c') { const [c, g] = mk(512, 512), rnd = R(21); g.fillStyle = base; g.fillRect(0, 0, 512, 512);
-  // V3: multi-scale grain — coarse tonal patches, mid aggregate, fine speckle, tar seams, faint oil stains
-  for (let k = 0; k < 26; k++) { const x = rnd() * 512, y = rnd() * 512, r = 30 + rnd() * 90; const gr = g.createRadialGradient(x, y, 2, x, y, r); const dark = rnd() < 0.6; gr.addColorStop(0, dark ? 'rgba(24,20,30,.13)' : 'rgba(255,255,255,.06)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2); }
-  speck(g, 512, 512, 5200, 0.20, rnd, 2, '255,255,255'); speck(g, 512, 512, 2600, 0.28, rnd, 3); speck(g, 512, 512, 500, 0.16, rnd, 5, '200,205,220');
-  g.strokeStyle = 'rgba(20,12,24,.34)'; g.lineWidth = 3; for (let k = 0; k < 4; k++) { g.beginPath(); let x = rnd() * 512, y = rnd() * 512; g.moveTo(x, y); for (let s = 0; s < 5; s++) { x += rnd() * 80 - 20; y += rnd() * 80 - 20; g.lineTo(x, y); } g.stroke(); }
-  for (let k = 0; k < 3; k++) { const x = rnd() * 512, y = rnd() * 512, r = 18 + rnd() * 30; const gr = g.createRadialGradient(x, y, 1, x, y, r); gr.addColorStop(0, 'rgba(12,10,18,.28)'); gr.addColorStop(1, 'rgba(12,10,18,0)'); g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2); }
-  // loose gravel clusters + pale stone chips kicked up from the surface
-  for (let k = 0; k < 7; k++) { const cx = rnd() * 512, cy = rnd() * 512; for (let s = 0; s < 26; s++) { g.fillStyle = `rgba(${rnd() < 0.5 ? '215,218,228' : '40,36,44'},${0.14 + rnd() * 0.2})`; g.fillRect(cx + (rnd() - 0.5) * 44, cy + (rnd() - 0.5) * 30, 2.6, 2.6); } }
-  speck(g, 512, 512, 300, 0.10, rnd, 4, '225,228,238'); return rep(tex(c)); }
-export function drawSidewalk(base = '#b9b3a8') { const [c, g] = mk(512, 512), rnd = R(33); g.fillStyle = base; g.fillRect(0, 0, 512, 512);
-  // V3: per-slab tint drift, fine concrete grain, hairline cracks, dark joints
-  for (const [sx, sy] of [[0, 0], [256, 0], [0, 256], [256, 256]]) { g.fillStyle = `rgba(${rnd() < 0.5 ? '255,255,255' : '30,24,30'},${0.03 + rnd() * 0.05})`; g.fillRect(sx, sy, 256, 256); }
-  speck(g, 512, 512, 4200, 0.18, rnd, 2, '255,255,255'); speck(g, 512, 512, 2200, 0.16, rnd, 3); speck(g, 512, 512, 260, 0.10, rnd, 6, '90,84,80');
-  g.strokeStyle = 'rgba(36,23,38,.16)'; g.lineWidth = 1.5; for (let k = 0; k < 5; k++) { g.beginPath(); let x = rnd() * 512, y = rnd() * 512; g.moveTo(x, y); for (let s = 0; s < 4; s++) { x += rnd() * 46 - 23; y += rnd() * 46 - 23; g.lineTo(x, y); } g.stroke(); }
-  // chipped slab corners (dark notches at the joints) + trodden gum spots + a pale wear sheen along the middle of each slab
-  g.fillStyle = 'rgba(40,34,36,.35)'; for (const [sx, sy] of [[0, 0], [256, 0], [0, 256], [256, 256]]) for (const [ox, oy] of [[0, 0], [244, 0], [0, 244], [244, 244]]) if (rnd() < 0.55) g.fillRect(sx + ox, sy + oy, 12, 12);
-  for (let k = 0; k < 22; k++) { g.beginPath(); g.ellipse(rnd() * 512, rnd() * 512, 3 + rnd() * 3, 2 + rnd() * 2, rnd() * 3, 0, 7); g.fillStyle = `rgba(38,32,36,${0.16 + rnd() * 0.16})`; g.fill(); }
-  for (const [sx, sy] of [[0, 0], [256, 0], [0, 256], [256, 256]]) { const gr = g.createLinearGradient(sx, sy, sx, sy + 256); gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(0.5, 'rgba(255,255,255,.05)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(sx, sy, 256, 256); }
-  g.strokeStyle = 'rgba(36,23,38,.55)'; g.lineWidth = 6; g.strokeRect(0, 0, 512, 512); g.beginPath(); g.moveTo(256, 0); g.lineTo(256, 512); g.lineWidth = 3; g.stroke(); return rep(tex(c)); }
+export function drawAsphalt(base = '#5c5e6c') { const [c, g] = mk(256, 256), rnd = R(21); g.fillStyle = base; g.fillRect(0, 0, 256, 256); speck(g, 256, 256, 1800, 0.22, rnd, 2, '255,255,255'); speck(g, 256, 256, 900, 0.3, rnd, 3);
+  g.strokeStyle = 'rgba(20,12,24,.4)'; g.lineWidth = 2; for (let k = 0; k < 3; k++) { g.beginPath(); let x = rnd() * 256, y = rnd() * 256; g.moveTo(x, y); for (let s = 0; s < 5; s++) { x += rnd() * 40 - 10; y += rnd() * 40 - 10; g.lineTo(x, y); } g.stroke(); } return rep(tex(c)); }
+export function drawSidewalk(base = '#b9b3a8') {   // v18: 2x2 paving slabs, each its own tone + worn edges + faint stains (RC grounds are never one flat colour)
+  const [c, g] = mk(256, 256), rnd = R(33); g.fillStyle = base; g.fillRect(0, 0, 256, 256);
+  for (let sx = 0; sx < 2; sx++) for (let sy = 0; sy < 2; sy++) { const x = sx * 128, y = sy * 128, t = (rnd() - 0.5) * 0.16;
+    g.fillStyle = t > 0 ? `rgba(255,248,236,${t})` : `rgba(60,44,40,${-t})`; g.fillRect(x, y, 128, 128);
+    const gr = g.createRadialGradient(x + 64, y + 64, 20, x + 64, y + 64, 92); gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(70,50,45,.16)'); g.fillStyle = gr; g.fillRect(x, y, 128, 128);
+    for (let k = 0; k < 2; k++) { g.beginPath(); g.ellipse(x + 20 + rnd() * 88, y + 20 + rnd() * 88, 8 + rnd() * 18, 5 + rnd() * 10, rnd() * 3, 0, 7); g.fillStyle = 'rgba(80,60,55,.07)'; g.fill(); } }
+  speck(g, 256, 256, 1400, 0.18, rnd, 2, '255,255,255'); speck(g, 256, 256, 900, 0.12, rnd, 2);
+  g.strokeStyle = 'rgba(36,23,38,.5)'; g.lineWidth = 4; g.strokeRect(0, 0, 256, 256); g.beginPath(); g.moveTo(128, 0); g.lineTo(128, 256); g.moveTo(0, 128); g.lineTo(256, 128); g.lineWidth = 3; g.stroke(); return rep(tex(c)); }
 export function drawBurlap() { const [c, g] = mk(128, 128), rnd = R(4); g.fillStyle = '#d6b98a'; g.fillRect(0, 0, 128, 128);
   for (let i = 0; i < 128; i += 4) { g.fillStyle = 'rgba(90,60,30,.16)'; g.fillRect(i, 0, 1.6, 128); g.fillRect(0, i, 128, 1.6); } speck(g, 128, 128, 300, 0.2, rnd, 2);
   g.fillStyle = 'rgba(90,40,30,.75)'; g.font = `900 30px ${FONT}`; g.textAlign = 'center'; g.fillText('FLOUR', 64, 66); g.font = `900 14px ${FONT}`; g.fillText('50 LBS', 64, 88); return tex(c); }
@@ -342,115 +329,3 @@ export function drawInterior() { // dim warm store interior seen through the sho
   for (const x of [60, 196]) { const lg = g.createRadialGradient(x, 30, 2, x, 30, 70); lg.addColorStop(0, 'rgba(255,230,160,.95)'); lg.addColorStop(1, 'rgba(255,200,120,0)'); g.fillStyle = lg; g.fillRect(0, 0, 256, 140); }
   g.fillStyle = '#3b8884'; g.fillRect(0, 232, 256, 24); const rf = g.createLinearGradient(0, 0, 256, 256); rf.addColorStop(0.35, 'rgba(255,255,255,0)'); rf.addColorStop(0.5, 'rgba(255,255,255,.2)'); rf.addColorStop(0.6, 'rgba(255,255,255,0)'); g.fillStyle = rf; g.fillRect(0, 0, 256, 256); return tex(c);
 }
-
-// ------------------------------------------------------------------ V3 detail painters (wheels, glass, lenses)
-/** tyre tread band — wraps the circumference (x = around, y = across). Chevron blocks with
-    shadowed grooves + two wear ribs; used as map AND bumpMap so the tread reads in light. */
-export function drawTireTread() {
-  const [c, g] = mk(1024, 256), rnd = R(77);
-  g.fillStyle = '#17141b'; g.fillRect(0, 0, 1024, 256);   // groove floor: near-black rubber
-  const N = 28, bw = 1024 / N;   // 28 blocks — matches the ribbed tyre geometry in street.tsx
-  for (let i = 0; i < N; i++) { const x = i * bw, tone = 0.92 + rnd() * 0.16;
-    for (const s of [-1, 1]) { g.save(); g.translate(x + bw / 2, 128); g.rotate(s * 0.52);
-      g.fillStyle = `rgb(${Math.round(68 * tone)},${Math.round(63 * tone)},${Math.round(80 * tone)})`;
-      g.fillRect(-bw * 0.36, s > 0 ? -118 : 8, bw * 0.72, 110);
-      g.fillStyle = 'rgba(255,255,255,.22)'; g.fillRect(-bw * 0.36, s > 0 ? -118 : 8, bw * 0.72, 9);   // lit leading edge
-      g.fillStyle = 'rgba(0,0,0,.55)'; g.fillRect(-bw * 0.36, s > 0 ? -20 : 103, bw * 0.72, 15);       // shadowed trailing edge
-      g.fillStyle = 'rgba(0,0,0,.5)'; for (let k = 0; k < 3; k++) g.fillRect(-bw * 0.36, (s > 0 ? -100 : 26) + k * 34, bw * 0.72, 4);   // sipe cuts
-      g.restore(); }
-    g.fillStyle = 'rgba(0,0,0,.8)'; g.fillRect(x, 0, 5, 256); }   // deep groove between blocks
-  // circumferential wear ribs + centre line (aligned with the geometry grooves at |t| = .17 / 0)
-  g.fillStyle = 'rgba(0,0,0,.75)'; g.fillRect(0, 256 * 0.335 - 5, 1024, 10); g.fillRect(0, 256 * 0.665 - 5, 1024, 10); g.fillRect(0, 124, 1024, 8);
-  g.fillStyle = 'rgba(255,255,255,.10)'; g.fillRect(0, 256 * 0.335 + 5, 1024, 3); g.fillRect(0, 256 * 0.665 + 5, 1024, 3);
-  speck(g, 1024, 256, 1400, 0.16, rnd, 3, '205,205,220'); speck(g, 1024, 256, 500, 0.12, rnd, 4, '150,130,100'); return rep(tex(c)); }
-/** tyre sidewall disc (cap UV = full disc): outer shoulder ring, raised sidewall rings,
-    lettering arcs, wire-spoke annulus, whitewall ring, hub centre for the chrome cap. */
-export function drawTireSide() {
-  const [c, g] = mk(1024, 1024), rnd = R(78); const C = 512;
-  g.fillStyle = '#232028'; g.fillRect(0, 0, 1024, 1024);
-  const ring = (r: number, col: string, wdt: number) => { g.beginPath(); g.arc(C, C, r, 0, 7); g.strokeStyle = col; g.lineWidth = wdt; g.stroke(); };
-  // shoulder + sidewall moulding rings: dark groove with a lit lip under each (embossed read)
-  ring(496, 'rgba(0,0,0,.6)', 20); ring(478, 'rgba(255,255,255,.07)', 9);
-  ring(452, 'rgba(0,0,0,.5)', 10); ring(440, 'rgba(255,255,255,.09)', 5);
-  ring(424, 'rgba(0,0,0,.45)', 9); ring(414, 'rgba(255,255,255,.06)', 5);
-  // scuff arcs from a life on the street
-  for (let k = 0; k < 9; k++) { const r = 400 + rnd() * 84, a0 = rnd() * 6.3; g.beginPath(); g.arc(C, C, r, a0, a0 + 0.5 + rnd() * 0.9); g.strokeStyle = `rgba(255,255,255,${0.04 + rnd() * 0.05})`; g.lineWidth = 5 + rnd() * 10; g.stroke(); }
-  // RAISED lettering: dark drop pass + light face pass so the letters stand off the rubber
-  const arcText = (txt: string, r: number, a0: number, fs: number, flip = false) => { const n = txt.length;
-    for (const [dy, col] of [[3, 'rgba(0,0,0,.6)'], [0, 'rgba(218,215,228,.62)']] as [number, string][]) { g.fillStyle = col; g.font = `900 ${fs}px ${FONT}`;
-      for (let i = 0; i < n; i++) { const a = a0 + (i - (n - 1) / 2) * (fs * 0.0029); g.save(); g.translate(C + Math.cos(a) * r, C + Math.sin(a) * r + dy); g.rotate(a + (flip ? -Math.PI / 2 : Math.PI / 2)); g.fillText(txt[i], 0, 0); g.restore(); } } };
-  g.textAlign = 'center'; g.textBaseline = 'middle';
-  arcText('CORD · BALLOON', 392, -Math.PI / 2, 50); arcText('30 x 5', 392, Math.PI / 2, 50, true);
-  arcText('MADE IN U.S.A.', 392, -Math.PI / 2 - 2.05, 30); arcText('TUBE TYPE', 392, -Math.PI / 2 + 2.05, 30);
-  ring(352, 'rgba(0,0,0,.4)', 5);
-  g.beginPath(); g.arc(C, C, 336, 0, 7); g.fillStyle = '#ddd6c4'; g.fill(); ring(336, 'rgba(36,23,38,.35)', 7); ring(282, 'rgba(36,23,38,.25)', 5);
-  g.fillStyle = 'rgba(120,100,80,.16)'; g.beginPath(); g.arc(C, C, 336, 0, 7); g.fill();   // dust film over the whitewall
-  speck(g, 1024, 1024, 700, 0.09, rnd, 4, '120,100,80');
-  g.beginPath(); g.arc(C, C, 276, 0, 7); g.fillStyle = '#17141c'; g.fill();
-  g.strokeStyle = 'rgba(198,206,220,.78)'; g.lineWidth = 5;
-  for (let i = 0; i < 28; i++) { const a = (i / 28) * Math.PI * 2; g.beginPath(); g.moveTo(C + Math.cos(a) * 68, C + Math.sin(a) * 68); g.lineTo(C + Math.cos(a) * 268, C + Math.sin(a) * 268); g.stroke(); }
-  ring(272, 'rgba(0,0,0,.7)', 9); ring(72, '#0e0c12', 10);
-  g.beginPath(); g.arc(C, C, 66, 0, 7); g.fillStyle = '#262230'; g.fill(); return tex(c); }
-/** diagonal reflection streak (alpha) for glass / paint / panel faces */
-export function drawGlint(a = 0.55) {
-  const [c, g] = mk(256, 256);
-  const gr = g.createLinearGradient(0, 0, 256, 256);
-  gr.addColorStop(0.30, 'rgba(255,255,255,0)'); gr.addColorStop(0.44, `rgba(255,255,255,${a * 0.55})`); gr.addColorStop(0.52, `rgba(255,255,255,${a})`); gr.addColorStop(0.60, `rgba(255,255,255,${a * 0.5})`); gr.addColorStop(0.74, 'rgba(255,255,255,0)');
-  g.fillStyle = gr; g.fillRect(0, 0, 256, 256);
-  const gr2 = g.createLinearGradient(0, 0, 256, 256);
-  gr2.addColorStop(0.62, 'rgba(255,255,255,0)'); gr2.addColorStop(0.72, `rgba(255,255,255,${a * 0.4})`); gr2.addColorStop(0.78, 'rgba(255,255,255,0)');
-  g.fillStyle = gr2; g.fillRect(0, 0, 256, 256);
-  const t = tex(c); t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; return t; }
-/** headlight lens face: concentric prism rings + radial fluting + warm core */
-export function drawLens() {
-  const [c, g] = mk(256, 256); const C = 128;
-  const gr = g.createRadialGradient(C, C, 6, C, C, 126); gr.addColorStop(0, '#fff6d8'); gr.addColorStop(0.45, '#f2dd9a'); gr.addColorStop(0.8, '#c8a452'); gr.addColorStop(1, '#8a6c2c'); g.fillStyle = gr; g.beginPath(); g.arc(C, C, 126, 0, 7); g.fill();
-  for (let r = 112; r > 16; r -= 13) { g.beginPath(); g.arc(C, C, r, 0, 7); g.strokeStyle = 'rgba(90,64,20,.4)'; g.lineWidth = 4; g.stroke(); g.beginPath(); g.arc(C, C, r - 5, 0, 7); g.strokeStyle = 'rgba(255,255,255,.35)'; g.lineWidth = 2; g.stroke(); }
-  g.strokeStyle = 'rgba(90,64,20,.28)'; g.lineWidth = 3; for (let i = 0; i < 24; i++) { const a = (i / 24) * Math.PI * 2; g.beginPath(); g.moveTo(C + Math.cos(a) * 22, C + Math.sin(a) * 22); g.lineTo(C + Math.cos(a) * 112, C + Math.sin(a) * 112); g.stroke(); }
-  const hl = g.createRadialGradient(92, 84, 2, 92, 84, 60); hl.addColorStop(0, 'rgba(255,255,255,.9)'); hl.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = hl; g.fillRect(0, 0, 256, 256);
-  g.beginPath(); g.arc(C, C, 124, 0, 7); g.lineWidth = 7; g.strokeStyle = INK; g.stroke(); return tex(c); }
-
-/** V4 horse coat: near-white multiplier canvas (toon colour shows through) carrying soft
-    dapple blotches, a faint shoulder/hip shading falloff and fine hair speckle — the coat
-    reads as a surface, not a flat fill, without leaving the kit's flat-toon grammar. */
-/** V5 FACE texture for the horse's tapered face cylinder: same near-white base as drawCoat
-    (the material colour tints it) with a WHITE BLAZE painted at u 0.70-0.80 — the cylinder's
-    local -X direction, which the head build rotates to the face's front. Painted on, the
-    blaze hugs the surface exactly; a separate white mesh floated / loafed on top. */
-export function drawFace() {
-  const [c, g] = mk(256, 256), rnd = R(37);
-  g.fillStyle = '#f7f1e6'; g.fillRect(0, 0, 256, 256);
-  const lg = g.createLinearGradient(0, 0, 0, 256);
-  lg.addColorStop(0, 'rgba(58,34,16,0.10)'); lg.addColorStop(0.5, 'rgba(255,240,205,0.08)'); lg.addColorStop(1, 'rgba(58,34,16,0.16)');
-  g.fillStyle = lg; g.fillRect(0, 0, 256, 256);
-  // blaze: soft-edged white band, forehead (v~0.88 in canvas y-down = near skull) to nose
-  const bx = 0.75 * 256;
-  for (const [w, a] of [[30, 0.25], [22, 0.45], [15, 0.95]] as [number, number][]) {
-    const gr = g.createLinearGradient(bx - w, 0, bx + w, 0);
-    gr.addColorStop(0, 'rgba(250,246,238,0)'); gr.addColorStop(0.5, `rgba(250,246,238,${a})`); gr.addColorStop(1, 'rgba(250,246,238,0)');
-    g.fillStyle = gr; g.fillRect(bx - w, 8, w * 2, 240);
-  }
-  speck(g, 256, 256, 500, 0.04, rnd, 2, '90,60,35');
-  return tex(c); }
-export function drawCoat() {
-  const [c, g] = mk(512, 256), rnd = R(91);
-  g.fillStyle = '#f7f1e6'; g.fillRect(0, 0, 512, 256);
-  // V5 COAT: NO dapple rings (round-1 eye-check: the rings read as spots printed on the
-  // flank). Only LARGE soft shading: darker along the top line, a warm sheen band through
-  // the middle (the kit sun raking the barrel), lighter belly, fine grain over everything.
-  const lg = g.createLinearGradient(0, 0, 0, 256);
-  lg.addColorStop(0, 'rgba(58,34,16,0.26)'); lg.addColorStop(0.30, 'rgba(58,34,16,0.05)');
-  lg.addColorStop(0.46, 'rgba(255,240,205,0.17)'); lg.addColorStop(0.60, 'rgba(255,240,205,0.05)');
-  lg.addColorStop(0.82, 'rgba(255,248,232,0.13)'); lg.addColorStop(1, 'rgba(58,34,16,0.12)');
-  g.fillStyle = lg; g.fillRect(0, 0, 512, 256);
-  // a few very large, very soft tonal clouds so big forms never read as flat plastic
-  for (let i = 0; i < 7; i++) {
-    const x = rnd() * 512, y = 40 + rnd() * 176, r = 60 + rnd() * 90;
-    const rg = g.createRadialGradient(x, y, 0, x, y, r);
-    const dark = rnd() > 0.45;
-    rg.addColorStop(0, dark ? 'rgba(60,36,18,0.055)' : 'rgba(255,242,214,0.05)'); rg.addColorStop(1, 'rgba(0,0,0,0)');
-    g.fillStyle = rg; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
-  }
-  speck(g, 512, 256, 1500, 0.045, rnd, 2, '90,60,35');
-  speck(g, 512, 256, 700, 0.045, rnd, 2, '255,250,240');
-  return tex(c); }
