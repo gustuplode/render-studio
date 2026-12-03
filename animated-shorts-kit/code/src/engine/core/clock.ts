@@ -42,5 +42,3 @@ export const T = (shot: string, word: string, n = 1) => {
   throw new Error(`word ${word}#${n} not in shot ${shot}`);
 };
 export {SHOT_REAL, END_REAL, warp};
-/** V3: the real word table, re-exported so the character rig can sync mouths + cheeks to speech */
-export {WORDS_REAL};

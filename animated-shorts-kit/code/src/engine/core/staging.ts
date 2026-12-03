@@ -7,25 +7,21 @@ import {LEG_DROP} from '../chars/charparts';
 import type {CarP, MeterP} from '../kits/downtown/street';
 import {stage} from '@story/stage';
 
-/** car path: list of [frame, x, z] keys; V3 motion graphs — BOTH axes run a smootherstep
- *  profile between keys (accelerate out of a key, decelerate into the next), so cars never
- *  glide at constant speed; yaw follows the path tangent (front = (cos ry, -sin ry)) */
+/** car path: list of [frame, x, z] keys, smooth-stepped between keys; yaw follows the path tangent (front = (cos ry, -sin ry)) */
 export type Key = [number, number, number];
-const smoother = (u: number) => { u = Math.min(1, Math.max(0, u)); return u * u * u * (u * (u * 6 - 15) + 10); };
 export function pathAt(keys: Key[], lf: number): [number, number] {
   if (lf <= keys[0][0]) return [keys[0][1], keys[0][2]];
-  for (let i = 1; i < keys.length; i++) if (lf <= keys[i][0]) { const [a, x0, z0] = keys[i - 1], [b, x1, z1] = keys[i], u = smoother((lf - a) / (b - a));
-    return [x0 + (x1 - x0) * u, z0 + (z1 - z0) * u]; }
+  for (let i = 1; i < keys.length; i++) if (lf <= keys[i][0]) { const [a, x0, z0] = keys[i - 1], [b, x1, z1] = keys[i], u = (lf - a) / (b - a);
+    // x: constant speed inside a segment (eased only at the path ends), z: smooth lane change
+    const ux = i === keys.length - 1 ? 1 - (1 - u) * (1 - u) : i === 1 && keys.length > 2 ? u * u : u;
+    return [x0 + (x1 - x0) * ux, z0 + (z1 - z0) * sm01(u)]; }
   const k = keys[keys.length - 1]; return [k[1], k[2]];
 }
 export function carOn(keys: Key[], lf: number, col: string, base = Math.PI, driver?: string): CarP {
   const [x, z] = pathAt(keys, lf), [x2, z2] = pathAt(keys, lf + 1), [xb, zb] = pathAt(keys, lf - 1), dx = x2 - xb, dz = z2 - zb, mv = Math.hypot(dx, dz) > 1e-4;
   let ry = mv ? Math.atan2(-dz, dx) : base; if (mv && Math.cos(ry - base) < 0) ry += Math.PI;   // reversing keeps the nose
   let d = 0, px = keys[0][1], pz = keys[0][2]; for (let f = keys[0][0] + 1; f <= Math.min(lf, keys[keys.length - 1][0]); f++) { const q = pathAt(keys, f); d += Math.hypot(q[0] - px, q[1] - pz); px = q[0]; pz = q[1]; }
-  // V3 body pitch from the speed change: braking dives the nose, acceleration lifts it
-  const sp = (g: number) => { const [ax, az] = pathAt(keys, g), [bx, bz] = pathAt(keys, g + 1); return Math.hypot(bx - ax, bz - az); };
-  const pitch = Math.max(-0.055, Math.min(0.04, (sp(lf - 3) - sp(lf + 3)) * 1.5));
-  return {p: [x, 0, z], ry, col, spin: d / 0.36, driver, pitch};
+  return {p: [x, 0, z], ry, col, spin: d / 0.36, driver};
 }
 /** driver seat in world coordinates for a car pose (driver on the left = street side for a -x heading car) */
 export const SEAT_Y = -0.07 + LEG_DROP;
