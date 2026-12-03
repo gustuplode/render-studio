@@ -16,7 +16,7 @@ if (await pg.evaluate(() => window.err)) { console.log('page error'); process.ex
 const t0 = Date.now();
 for (const f of frames) {
 if (process.env.RESUME && fs.existsSync(path.join(outdir, `f${String(f).padStart(4,'0')}.jpg`))) continue;
-const d = await pg.evaluate(([f, q]) => { if (window.location.hash==="#nd") window.DEBUG_ND=1; if (window.location.hash==="#nd2") window.DEBUG_ND=2; window.__go(f, q); return new Promise(r => { const i = setInterval(() => { if (window.__shot) { clearInterval(i); r(window.__shot); window.__shot = null; } }, 50); }); }, [f, +qual]);
+const d = await pg.evaluate(([f, q]) => { if (window.location.hash==="#nd") window.DEBUG_ND=1; if (window.location.hash==="#nd2") window.DEBUG_ND=2; if (typeof window.__go === 'function') { window.__go(f, q); } else if (typeof window.renderFrame === 'function') { window.renderFrame(f); const c = document.querySelector('canvas'); if (!c) throw new Error('no canvas for frame capture'); window.__shot = c.toDataURL('image/jpeg', q); } else { throw new Error('page defines neither __go nor renderFrame'); } return new Promise(r => { const i = setInterval(() => { if (window.__shot) { clearInterval(i); r(window.__shot); window.__shot = null; } }, 50); }); }, [f, +qual]);
 fs.writeFileSync(path.join(outdir, `f${String(f).padStart(4,'0')}.jpg`), Buffer.from(d.split(',')[1], 'base64'));
 }
 console.log(`done ${frames.length} frames, ${((Date.now() - t0) / frames.length / 1000).toFixed(2)}s/frame`);
