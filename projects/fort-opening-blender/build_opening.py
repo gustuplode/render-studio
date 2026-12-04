@@ -144,6 +144,7 @@ ARMOR_BLUE = plain_mat("ArmorBlue", (0.10, 0.20, 0.45), 0.38, 0.75)
 HOLE_M = plain_mat("HoleDark", (0.02, 0.015, 0.01), 1.0)
 CLOTH_W = plain_mat("HeadbandWhite", (0.92, 0.90, 0.86), 0.95)
 RED = plain_mat("PlumeRed", (0.62, 0.08, 0.08), 0.9)
+UMB_M = plain_mat("UmbrellaDark", (0.16, 0.03, 0.04), 0.9)
 YELLOW = plain_mat("BannerYellow", (0.92, 0.72, 0.10), 0.9)
 GREEN = plain_mat("ValleyGreen", (0.24, 0.42, 0.16), 1.0)
 DIRT = plain_mat("RoadDirt", (0.45, 0.36, 0.24), 1.0)
@@ -295,8 +296,8 @@ army_far = empty_at("ArmyFar", Vector((100, 25, 0)), parent=ex)
 ARMY_M = plain_mat("ArmyFarMat", (0.20, 0.20, 0.24), 0.8, 0.3)
 for r_ in range(4):
     for c_ in range(7):
-        box(f"FarSoldier{r_}_{c_}", (97.4 + c_ * 0.9, 25 + r_ * 1.2, 0.62), (0.40, 0.26, 1.25), ARMY_M, parent=army_far)
-        cyl(f"FarSpear{r_}_{c_}", (97.4 + c_ * 0.9 + 0.22, 25 + r_ * 1.2, 1.35), 0.018, 1.7, IRON, parent=army_far)
+        box(f"FarSoldier{r_}_{c_}", (98.55 + c_ * 0.47, 25 + r_ * 1.2, 0.72), (0.36, 0.24, 1.45), ARMY_M, parent=army_far)
+        cyl(f"FarSpear{r_}_{c_}", (98.55 + c_ * 0.47 + 0.14, 25 + r_ * 1.2, 1.50), 0.018, 1.7, IRON, parent=army_far)
 box("FarBanner", (101.8, 25.5, 1.75), (0.95, 0.04, 0.70), YELLOW, parent=army_far)
 seg("FarBannerPole", Vector((101.8, 25.5, 0.2)), Vector((101.8, 25.5, 2.4)), 0.028, WOOD_DARK, parent=army_far)
 
@@ -322,6 +323,8 @@ def low_soldier(parent, x, y, mat):
     seg("LSSpear", Vector((x + 0.22, y, 0.35)), Vector((x + 0.22, y, 1.95)), 0.014, WOOD_DARK, parent=parent)
     box("LSShield", (x - 0.24, y - 0.05, 0.72), (0.07, 0.42, 0.62), WOOD_DARK, bevel=0.01, parent=parent)
 for r_ in range(4):
+    if r_ == 0:
+        continue  # front rank = real MPFB humans (added in CHARACTERS section, v2 fix)
     for c_ in range(6):
         low_soldier(ranks, 197.2 + c_ * 1.05 + (0.4 if r_ % 2 else 0), 14 + r_ * 1.5, SOLD_M if (r_ + c_) % 3 else SOLD_M2)
 # leader platform (centre-front of ranks)
@@ -332,21 +335,12 @@ for wx in (199.35, 200.65):
         cyl("PlatWheel", (wx, wy, 0.42), 0.42, 0.07, WOOD_DARK, rot=(0, math.pi / 2, 0), verts=18, parent=plat)
 seg("PlatShaftL", Vector((199.5, 11.2, 0.55)), Vector((199.2, 9.6, 0.45)), 0.03, WOOD_DARK, parent=plat)
 seg("PlatShaftR", Vector((200.5, 11.2, 0.55)), Vector((200.8, 9.6, 0.45)), 0.03, WOOD_DARK, parent=plat)
-# leader figure (dark armour, helmet, cape) standing on deck
-cyl("LeaderBody", (200, 11.9, 1.45), 0.20, 0.85, plain_mat("LeaderArmor", (0.13, 0.13, 0.16), 0.4, 0.8), verts=12, parent=plat)
-bpy.ops.mesh.primitive_uv_sphere_add(radius=0.14, location=(200, 11.9, 2.02))
-lh = bpy.context.active_object; lh.name = "LeaderHead"; lh.data.materials.append(plain_mat("SkinLow2", (0.76, 0.58, 0.44), 0.8))
-lh.parent = plat; lh.matrix_parent_inverse = plat.matrix_world.inverted()
-cyl("LeaderHelm", (200, 11.9, 2.13), 0.155, 0.11, IRON, verts=12, parent=plat)
-box("LeaderCape", (200, 12.12, 1.45), (0.42, 0.05, 0.85), RED, parent=plat)
-leader_arm = empty_at("LeaderArm", Vector((200.22, 11.85, 1.78)), parent=plat)
-seg("LeaderArmSeg", Vector((200.22, 11.85, 1.78)), Vector((200.30, 11.55, 1.86)), 0.05,
-    plain_mat("LeaderArmor2", (0.13, 0.13, 0.16), 0.4, 0.8), parent=leader_arm)
-seg("LeaderSword", Vector((200.30, 11.55, 1.86)), Vector((200.34, 10.95, 1.98)), 0.018, STEEL, parent=leader_arm)
-# ceremonial umbrella over leader
-seg("UmbPole", Vector((199.55, 12.25, 1.0)), Vector((199.55, 12.25, 2.75)), 0.022, WOOD_DARK, parent=plat)
-bpy.ops.mesh.primitive_cone_add(vertices=18, radius1=0.85, radius2=0.05, depth=0.35, location=(199.55, 12.25, 2.80))
-umb = bpy.context.active_object; umb.name = "Umbrella"; umb.data.materials.append(RED)
+# leader figure = real MPFB human (added in CHARACTERS section, v2 fix — the
+# primitive cylinder+ball leader read as toy blocks in the v1 render)
+# ceremonial umbrella over leader (deep dark red, muted — v2 fix)
+seg("UmbPole", Vector((199.55, 12.25, 1.0)), Vector((199.55, 12.25, 3.02)), 0.022, WOOD_DARK, parent=plat)
+bpy.ops.mesh.primitive_cone_add(vertices=18, radius1=0.85, radius2=0.05, depth=0.35, location=(199.55, 12.25, 3.07))
+umb = bpy.context.active_object; umb.name = "Umbrella"; umb.data.materials.append(UMB_M)
 umb.parent = plat; umb.matrix_parent_inverse = plat.matrix_world.inverted()
 # yellow banner at ranks' right
 seg("BannerPole", Vector((201.9, 14.5, 0)), Vector((201.9, 14.5, 2.6)), 0.028, WOOD_DARK, parent=ranks)
@@ -520,6 +514,86 @@ for f in (164, 183, 203, 223):
     wheel.rotation_euler = (math.pi / 2, (f - 164) * 0.22, 0)
     wheel.keyframe_insert(data_path="rotation_euler", frame=f)
 
+# ---- army leader + front rank: REAL MPFB humans (v2 fix) ----
+# v1's primitive cylinder+ball leader and block front rank read as toy blocks
+# in shot 3's frontal medium-wide. Leader + all 6 front-rank soldiers are now
+# the same MPFB human as the hero characters.
+LEAD_ARMOR = plain_mat("LeaderArmor", (0.13, 0.13, 0.16), 0.4, 0.8)
+def root_part(obj, root):
+    obj.parent = root
+    obj.matrix_parent_inverse = root.matrix_world.inverted()
+    return obj
+
+# leader: stands on the platform deck (top z=1.0), marches with it y 11.9 -> 8.5
+ld = append_char("LD"); tint_suit(ld, (0.20, 0.20, 0.24))
+set_expr(ld, brow_lower=0.5, mouth_tight=0.4)
+curl_fingers(ld, amount=0.5)
+ld["root"].location = Vector((200, 11.9, 1.0))
+key_loc(ld["root"], 0, Vector((200, 11.9, -6))); key_loc(ld["root"], 80, Vector((200, 11.9, -6)))
+key_loc(ld["root"], 81, Vector((200, 11.9, 1.0)))
+_f = 86
+while _f <= 163:
+    key_loc(ld["root"], _f, Vector((200, 11.9 - (_f - 81) * (3.4 / 82), 1.0)))
+    _f += 5
+key_loc(ld["root"], 163, Vector((200, 8.5, 1.0))); key_loc(ld["root"], 164, Vector((200, 8.5, -6)))
+# IK arms: right at side, POINTS toward the fort (-Y) from f158; left at side
+ld_ik_r = empty_at("LD_IK_R", Vector((200.30, 11.72, 1.98)))
+ld_ik_l = empty_at("LD_IK_L", Vector((199.70, 11.85, 1.95)))
+ld_pr, ld_pl = add_ik(ld, ld_ik_r, ld_ik_l, Vector((200.85, 12.6, 2.2)), Vector((199.15, 12.6, 2.2)))
+for fr, p in ((81, (200.30, 11.72, 1.98)), (148, (200.30, 8.94, 1.98)),
+              (158, (200.32, 7.85, 2.55)), (163, (200.32, 7.64, 2.55))):
+    key_loc(ld_ik_r, fr, Vector(p))
+for fr, p in ((81, (199.70, 11.85, 1.95)), (163, (199.70, 8.45, 1.95))):
+    key_loc(ld_ik_l, fr, Vector(p))
+for fr, p in ((81, (200.85, 12.6, 2.2)), (163, (200.85, 9.2, 2.2))):
+    key_loc(ld_pr, fr, Vector(p))
+for fr, p in ((81, (199.15, 12.6, 2.2)), (163, (199.15, 9.2, 2.2))):
+    key_loc(ld_pl, fr, Vector(p))
+# leader helmet / chest / cape from the evaluated pose at f120 (commander pattern)
+scene.frame_set(120); bpy.context.view_layer.update()
+_dg = bpy.context.evaluated_depsgraph_get(); _ev = ld["rig"].evaluated_get(_dg)
+ld_head = ld["rig"].matrix_world @ _ev.pose.bones["head"].head
+ld_pos = ld["root"].matrix_world.translation.copy()
+bpy.ops.mesh.primitive_uv_sphere_add(radius=0.105, location=tuple(ld_head + Vector((0, 0.01, 0.09))))
+helm2 = bpy.context.active_object; helm2.name = "LdHelm"; helm2.scale = (1.13, 1.13, 0.92)
+bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
+helm2.data.materials.append(LEAD_ARMOR); root_part(helm2, ld["root"])
+root_part(cyl("LdHelmBrim", tuple(ld_head + Vector((0, 0, 0.085))), 0.118, 0.016, IRON, verts=24), ld["root"])
+bpy.ops.mesh.primitive_uv_sphere_add(radius=0.21, location=tuple(ld_pos + Vector((0, -0.055, 1.22))))
+ch2 = bpy.context.active_object; ch2.name = "LdChest"; ch2.scale = (0.95, 0.48, 1.15)
+bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
+ch2.data.materials.append(LEAD_ARMOR); root_part(ch2, ld["root"])
+root_part(box("LdCape", tuple(ld_pos + Vector((0, 0.24, 0.95))), (0.42, 0.05, 0.85),
+              plain_mat("LdCapeMat", (0.30, 0.06, 0.08), 0.9)), ld["root"])
+scene.frame_set(0); bpy.context.view_layer.update()
+# leader sword (contract: sword in raised right hand on the point beat) —
+# grip placed on the MEASURED hand_r position at f158 (200.074, 8.261, 2.476;
+# probed from the evaluated rig — the first estimate floated 0.4 m off),
+# parked below ground until the point beat, tracking the hand's -0.216 y drift
+swd = seg("LdSword", Vector((200.07, 8.26, 2.48)), Vector((200.10, 7.55, 2.58)), 0.016, STEEL)
+_sw = swd.location.copy()
+key_loc(swd, 81, _sw + Vector((0, 0, -6))); key_loc(swd, 148, _sw + Vector((0, 0, -6)))
+key_loc(swd, 158, _sw); key_loc(swd, 163, _sw + Vector((0, -0.216, 0)))
+
+# front rank: 6 MPFB soldiers with spear + shield + helmet, marching with the ranks
+for i in range(6):
+    fx = 197.2 + i * 1.05
+    fs = append_char(f"F{i}")
+    tint_suit(fs, (0.32, 0.34, 0.40) if i % 3 else (0.48, 0.40, 0.28))
+    set_expr(fs, brow_lower=0.4, mouth_tight=0.3)
+    curl_fingers(fs, amount=0.6)
+    fs["root"].location = Vector((fx, 14, 0))
+    bpy.context.view_layer.update()
+    seg("FSSpear", Vector((fx + 0.24, 14, 0.30)), Vector((fx + 0.24, 14, 2.00)), 0.014, WOOD_DARK, parent=fs["root"])
+    box("FSShield", (fx - 0.27, 13.94, 0.75), (0.07, 0.44, 0.64), WOOD_DARK, bevel=0.01, parent=fs["root"])
+    cyl("FSHelm", (fx, 14, 1.74), 0.115, 0.10, IRON, verts=14, parent=fs["root"])
+    key_loc(fs["root"], 0, Vector((fx, 14, -6))); key_loc(fs["root"], 80, Vector((fx, 14, -6)))
+    _f = 81
+    while _f <= 163:
+        key_loc(fs["root"], _f, Vector((fx, 14 - (_f - 81) * (3.4 / 82), 0.045 if (_f // 5) % 2 else 0.0)))
+        _f += 5
+    key_loc(fs["root"], 164, Vector((fx, 10.6, -6)))
+
 # ---- army animation (shot 3, frames 81-163) ----
 key_loc(ranks, 81, Vector((200, 14, 0))); key_loc(ranks, 163, Vector((200, 10.6, 0)))
 key_loc(plat, 81, Vector((200, 11.8, 0))); key_loc(plat, 163, Vector((200, 8.4, 0)))
@@ -530,8 +604,6 @@ while f <= 163:
     banner.rotation_euler = (0, 0.09 if (f // 6) % 2 else -0.09, 0)
     banner.keyframe_insert(data_path="rotation_euler", frame=f)
     f += 5
-key_rot_e(leader_arm, 81, (0, 0, 0)); key_rot_e(leader_arm, 148, (0, 0, 0))
-key_rot_e(leader_arm, 158, (-0.55, 0, 0)); key_rot_e(leader_arm, 163, (-0.55, 0, 0))
 # distant army drift (shot 2)
 key_loc(army_far, 51, Vector((100, 25, 0))); key_loc(army_far, 80, Vector((100, 24.2, 0)))
 
@@ -591,8 +663,11 @@ cam_key(cam1, 50, (0.78, -1.82, 1.57), (0.0, -0.30, 1.05))
 cam_key(cam1, 224, (0.88, -1.98, 1.60), (0.0, -0.30, 1.05))
 cam_key(cam1, 282, (0.78, -1.82, 1.57), (0.0, -0.30, 1.05))
 cam2 = make_cam("Cam2", 35)
-cam_key(cam2, 51, (97, -4.5, 3.2), (98.0, 3.0, 5.5))
-cam_key(cam2, 80, (97, -15.0, 16.5), (99.5, 28.0, 0.0))
+# v2 fix: crane-up OVER the wall (top z=6, merlons 6.7) with a ~23 deg downward
+# tilt — v1 was ~55% empty sky; a lower camera (iter 1) hid the army behind
+# the wall, so the camera rises 5.5 -> 13 while tilting down at the valley.
+cam_key(cam2, 51, (97, -5.0, 5.5), (99.5, 10.0, 0.5))
+cam_key(cam2, 80, (96.5, -11.0, 13.0), (100.0, 27.0, -4.0))
 cam3 = make_cam("Cam3", 40)
 cam_key(cam3, 81, (200, 5.2, 1.7), (200, 11.6, 1.35))
 cam_key(cam3, 163, (200, 2.4, 1.7), (200, 8.2, 1.35))
@@ -630,6 +705,71 @@ scene.view_settings.view_transform = "AgX"
 scene.view_settings.exposure = 0.15
 r.filepath = os.path.join(SCRIPT_DIR, "frames", "f_")
 os.makedirs(os.path.join(SCRIPT_DIR, "frames"), exist_ok=True)
+
+# ---- SELF-CONTAINED TEXTURES (v2 fix) ----
+# Root cause of the v1 magenta render: the MPFB library's images point at
+# //../../../.config/blender/... (the local MPFB install) — those files do not
+# exist on the GitHub runner. Fix: every image is repointed at the copy in
+# this project's own textures/ folder (uploaded with the project) and PACKED
+# into the saved .blend, so the runner needs nothing outside the repo.
+def fix_textures():
+    texdir = os.path.join(SCRIPT_DIR, "textures")
+    # 1) repoint every image at the project's own textures/ copy + reload
+    for img in list(bpy.data.images):
+        if img.source != "FILE":
+            continue
+        base = os.path.basename(img.filepath) if img.filepath else img.name
+        local = os.path.join(texdir, base)
+        if os.path.exists(local):
+            img.filepath = local
+            try:
+                img.reload()
+            except Exception:
+                pass
+    # 2) dedupe: each character append brought its own copy of the same 13
+    #    images (.001, .002, ...) — remap all material texture nodes to ONE
+    #    canonical copy per file, or the packed .blend balloons ~11x.
+    groups = {}
+    for img in list(bpy.data.images):
+        if img.source == "FILE":
+            groups.setdefault(os.path.basename(img.filepath), []).append(img)
+    for base, imgs in groups.items():
+        if len(imgs) < 2:
+            continue
+        canon = next((i for i in imgs if i.name == base), imgs[0])
+        # scan material trees AND shared node groups (the MPFB skin material
+        # keeps its diffuse + SSS images inside a node group)
+        trees = [m.node_tree for m in bpy.data.materials if m.use_nodes]
+        trees += list(bpy.data.node_groups)
+        for dup in imgs:
+            if dup is canon:
+                continue
+            for tree in trees:
+                for n in tree.nodes:
+                    if n.type == "TEX_IMAGE" and n.image is dup:
+                        n.image = canon
+            if dup.users == 0:
+                bpy.data.images.remove(dup)
+    # 3) pack what remains (one copy of each file)
+    missing = []
+    for img in list(bpy.data.images):
+        if img.source != "FILE":
+            continue
+        base = os.path.basename(img.filepath) if img.filepath else img.name
+        local = os.path.join(texdir, base)
+        if os.path.exists(local):
+            img.filepath = local
+            try:
+                img.pack()
+            except Exception as e:
+                print("PACK FAIL", base, e)
+        else:
+            missing.append(base)
+    print("TEXTURES repointed+deduped+packed; MISSING:", missing)
+    for img in bpy.data.images:
+        if img.source == "FILE":
+            print("IMG", img.name, "| packed:", bool(img.packed_file), "| path:", img.filepath)
+fix_textures()
 
 blend_path = os.path.join(SCRIPT_DIR, "scene.blend")
 bpy.ops.wm.save_as_mainfile(filepath=blend_path)
