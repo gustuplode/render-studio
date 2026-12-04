@@ -1,0 +1,98 @@
+name: Blender Fort Opening Render
+
+# Manual dispatch ONLY (workflow_dispatch) — never triggered by pushes.
+# Realistic Fort Device opening demo: projects/fort-opening-blender/build_opening.py
+# builds scene.blend on the runner (character = MPFB human appended from the
+# studio_library.blend staged in the project folder — no MPFB addon needed),
+# 6 matrix jobs render frames 0-416 (417 frames, 30 fps, 640x1138 Cycles 32),
+# finish publishes frames.zip as a Release tagged blender-fort-opening-<run_number>.
+# Final assembly (voice slice + SFX + loudnorm -14 LUFS) happens locally.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        chunk: [0, 1, 2, 3, 4, 5]
+      fail-fast: false
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cache Blender tarball
+        uses: actions/cache@v4
+        with:
+          path: blender.tar.xz
+          key: blender-4.2.3-linux-x64
+      - name: Cache Blender 4.2.3 (extracted dir)
+        uses: actions/cache@v4
+        with:
+          path: blender-4.2.3-linux-x64
+          key: blender-4.2.3-linux-x64-extracted-v1
+      - name: Download + extract Blender 4.2.3
+        run: |
+          if [ -x blender-4.2.3-linux-x64/blender ]; then
+            echo "Extracted Blender restored from cache — skipping download/extract."
+          else
+            if [ ! -f blender.tar.xz ]; then
+              curl -L --retry 3 -o blender.tar.xz "https://download.blender.org/release/Blender4.2/blender-4.2.3-linux-x64.tar.xz" \
+                || curl -L --retry 3 -o blender.tar.xz "https://mirrors.ocf.berkeley.edu/blender/release/Blender4.2/blender-4.2.3-linux-x64.tar.xz" \
+                || curl -L --retry 3 -o blender.tar.xz "https://ftp.nluug.nl/pub/graphics/blender/release/Blender4.2/blender-4.2.3-linux-x64.tar.xz" \
+                || curl -L --retry 3 -o blender.tar.xz "https://mirror.clarkson.edu/blender/release/Blender4.2/blender-4.2.3-linux-x64.tar.xz"
+            fi
+            tar -xJf blender.tar.xz
+          fi
+          ./blender-4.2.3-linux-x64/blender --version
+      - name: Build scene (bpy script, deterministic)
+        run: |
+          ./blender-4.2.3-linux-x64/blender -b --factory-startup --python-exit-code 1 \
+            -P projects/fort-opening-blender/build_opening.py -- blend
+          ls -lh projects/fort-opening-blender/scene.blend
+      - name: Render chunk ${{ matrix.chunk }}
+        run: |
+          START=$(( ${{ matrix.chunk }} * 70 ))
+          END=$(( (${{ matrix.chunk }} + 1) * 70 - 1 ))
+          if [ $END -gt 416 ]; then END=416; fi
+          echo "frames $START-$END"
+          mkdir -p frames
+          time ./blender-4.2.3-linux-x64/blender -b projects/fort-opening-blender/scene.blend \
+            -o frames/f_#### -s $START -e $END -a
+          echo "frames rendered: $(ls frames/*.png | wc -l)"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: frames-${{ matrix.chunk }}
+          path: frames/*.png
+          retention-days: 1
+
+  finish:
+    needs: render
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: frames-*
+          merge-multiple: true
+          path: frames
+      - name: Verify frame count + publish frames.zip Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          COUNT=$(ls frames/*.png | wc -l)
+          echo "frames downloaded: $COUNT"
+          if [ "$COUNT" -ne 417 ]; then
+            echo "FAIL: expected 417 frames (0-416), got $COUNT"
+            exit 1
+          fi
+          ls frames/ | head -3; ls frames/ | tail -3
+          cd frames && zip -q ../frames.zip *.png && cd ..
+          ls -lh frames.zip
+          TAG="blender-fort-opening-${{ github.run_number }}"
+          gh release create "$TAG" frames.zip \
+            --title "Realistic Fort Opening frames (Blender run ${{ github.run_number }})" \
+            --notes "Blender 4.2 Cycles render: 417 frames (0-416) @30fps, 640x1138, 6 chunks. Assembly (voice+SFX+loudnorm) is local."
