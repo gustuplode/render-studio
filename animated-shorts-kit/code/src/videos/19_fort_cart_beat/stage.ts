@@ -1,0 +1,432 @@
+// 19_fort_cart_beat — BEAT-MATCHED staging for Abid's supplied voice
+// (66.844 s, 235 words, faster-whisper timings in timeline.ts). IDENTITY WARP:
+// staging frame == voice frame, so wl(shot, word) is the EXACT frame the word is
+// spoken — every gesture, expression, effect and camera anchor binds to it
+// (see ~/workspace/fort-cart-beat/BEAT_SYNC_REPORT.md; diff 0 on the action beats).
+// CAST (repo-safe kit cast only): inventor = 'shopper2', commander = 'cop',
+// army captain = 'man', fort men + army ranks = 'youngman'/'rancher' ONLY
+// (the GitHub repo engine has no 'oldman' look — two earlier renders died on it).
+// DEVICE stays in the courtyard (-0.55,0,8.15) ry 0 the whole film (this script
+// never pushes it to the road): its state evolves charges -> strings -> rope ->
+// coat (rain) -> coat ripped off -> lit -> arrows -> launched.
+// Lip-sync: talk=true ONLY on the commander during his one dialogue line
+// (beat 'cheese'); every other mouth stays shut (narration is voice-over).
+import {TOTAL, shotAt, T, S, cl, sm01, warp, SHOT_REAL, type V3} from '../../engine/core/clock';
+import {autoGaze} from '../../engine/core/staging';
+import {PersonP, seq} from '../../engine/chars/rig';
+import type {CarP, MeterP, Things} from '../../engine/kits/downtown/street';
+import type {CartP} from '../../engine/kits/grocery/store';
+import type {FxEv} from './fx';
+export {TOTAL, shotAt};
+export type DevP = {p: V3; ry: number; crank: number; charges: number; door: number; lit: number;
+  strings: number; rope: number; coat: number; coatFly: number; arrows: number};
+export type SpearP = {p: V3; tilt: number; flat: boolean; ry: number};
+export type Stage = {people: PersonP[]; carts: CartP[]; extra: string[]; cars: CarP[]; meters: MeterP[]; things: Things; clock: number; nStoryCars: number; fx: FxEv[]; dev: DevP; spears: SpearP[]; board: boolean; ladders: number;
+  /** the inventor LYING on the covered cart (rain/drop beats): rendered by
+   *  set.tsx as a Character inside a z-rotated wrapper (the kit rig has no
+   *  lying pose); c.p is his real feet position so the rig's yaw/gaze math
+   *  stays true, the wrapper rotates about that pivot. */
+  lie: {c: PersonP; pivot: V3; rz: number} | null};
+
+const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+/** local frame at which `word` is spoken inside `shot` (identity warp: exact) */
+const wl = (shot: string, word: string, n = 1) => Math.round((warp(T(shot, word, n)) - warp(SHOT_REAL[shot])) * 30);
+/** person walking a straight line a->b over local frames [f0, f1] (smootherstep) */
+const walkP = (lf: number, f0: number, f1: number, a: V3, b: V3): V3 => {
+  const u = sm01(cl((lf - f0) / Math.max(1, f1 - f0)));
+  return [lerp(a[0], b[0], u), 0, lerp(a[2], b[2], u)];
+};
+const COURT: V3 = [-0.55, 0, 8.15];
+const BOARD_C: V3 = [-0.55, 1.42, 7.85];          // board centre, courtyard device
+const BOARD_TOP: V3 = [-0.30, 2.20, 7.90];       // rope gather point above the board
+const INV_BOARD: V3 = [0.05, 0, 8.62];           // inventor at the board front (loading; close enough that push/pull hands reach the charges)
+const ROPE_END: V3 = [0.95, 1.15, 8.35];         // the hanging rope end the soldier reaches for
+const CRANK_AXLE: V3 = [0.31, 1.02, 7.85];       // crank axle, courtyard device (set.tsx local (0.86, 1.02, -0.30))
+const INV_CRANK: V3 = [0.92, 0, 7.92];           // inventor's stance at the crank: LEFT shoulder (the crank-side one) ~0.2-0.5 m from every point of the handle's working arc — inside the rig's 0.415-unit arm reach at all phases
+/** crank handle grip point at crank angle a: the handle circles the axle at
+ *  r 0.32 in the YZ plane, x offset +0.20 from the axle (set.tsx crank group) */
+const crankHand = (a: number): V3 => [0.51, 1.02 - 0.32 * Math.cos(a), 7.85 - 0.32 * Math.sin(a)];
+const BOARD_POST: V3 = [0.25, 1.45, 7.85];       // the board's right frame post — his bracing hand while cranking
+const LIE_FEET: V3 = [-1.12, 2.52, 8.13];        // his feet (card root) lying on the coat: coat top y ~2.30, head lands at the east end by the drop
+
+const RANKS: ('youngman' | 'rancher')[] = ['youngman', 'rancher', 'youngman', 'rancher', 'youngman'];
+type ArmyMode = 'walk' | 'charge' | 'idle' | 'packed' | 'flinch' | 'fall';
+/** the army: captain + 4 rows x 5. cx = front column x. Packed mode compresses
+ *  the spacing (shoulder to shoulder); fall mode drops them where they stood.
+ *  In packed mode the captain's teeth-baring GRIN lands from local frame 86
+ *  (the word "teeth") while the ranks grit ('determined') around him. In fall
+ *  mode 15 of 20 ranks go down and the other 5 reel on their feet ('slump') —
+ *  nobody stands idle in the result. */
+function army(cx: number, mode: ArmyMode, lf = 0, fallAt = 0): {people: PersonP[]; spears: SpearP[]} {
+  const P: PersonP[] = [];
+  const packed = mode === 'packed' || mode === 'flinch' || mode === 'fall';
+  const sx = packed ? 0.60 : 1.15, sz = packed ? 0.72 : 1.25;
+  const fallen = mode === 'fall' && lf >= fallAt;
+  const capAct = mode === 'walk' || mode === 'charge' ? 'walk' : fallen ? 'slump' : 'idle';
+  const capExpr = mode === 'packed' ? (lf >= 86 ? 'grin' : 'angry')
+    : mode === 'flinch' || mode === 'fall' ? 'shock' : 'angry';
+  // THE FALL: in fall mode the captain and 15 of 20 ranks actually GO DOWN.
+  // The rig's blended sit alone does NOT drop anyone — its SEAT_HIP (0.50)
+  // sits HIGHER than the standing hip (0.395), being calibrated for chairs
+  // with a pre-raised root; and a butt-on-ground sit (sink 0.255) still
+  // reads as standing in this chibi rig (head + torso are most of the
+  // height). So the fall pairs sitK (legs fold, staggered by (r*5+c)%5 over
+  // 8 frames) with a root sink of 0.50 * sitK: the hips land at ground
+  // level, only torso + head stay above the ground plane — unmistakably
+  // DOWN next to the 5 reeling standers at full height. An earlier cut only
+  // swapped the act to 'slump' and the army stood through the finale.
+  const capK = fallen ? cl((lf - fallAt) / 8) : 0;
+  P.push({who: 'man', p: [cx - 2.1, -0.50 * capK, 11.65], act: capAct, expr: capExpr, emo: 0.8,
+    sit: fallen, sitK: capK,
+    pace: mode === 'charge' ? 1.7 : 1, gaze: [cx - 9, 1.2, 11]});
+  for (let r = 0; r < 4; r++) for (let c = 0; c < 5; c++) {
+    const x = cx + c * sx + (r % 2) * 0.18, z = 10.3 + r * sz;
+    const isFall = fallen && (r * 5 + c) % 4 !== 3;   // 15 of 20 fall; the rest reel standing (slump below)
+    const k = isFall ? cl((lf - fallAt - ((r * 5 + c) % 5)) / 8) : 0;
+    P.push({who: RANKS[(r * 5 + c) % 5], p: [x, -0.50 * k, z], bg: true, seed: r * 5 + c + 1,
+      sit: isFall, sitK: k,
+      act: mode === 'walk' || mode === 'charge' ? 'walk' : mode === 'idle' ? 'idle' : mode === 'packed' ? 'idle' : 'slump',
+      expr: mode === 'flinch' || mode === 'fall' ? 'shock' : packed ? 'determined' : mode === 'idle' ? 'neutral' : 'determined',
+      emo: 0.55, pace: mode === 'charge' ? 1.7 : 1, gaze: [cx - 9, 1.1, z]});
+  }
+  const spears: SpearP[] = [];
+  for (let r = 0; r < 4; r++) {
+    if (mode === 'fall') spears.push({p: [cx + 0.4 + r * 0.3, 0, 10.6 + r * sz], tilt: 0, flat: true, ry: 0.4 + r * 0.35});
+    else spears.push({p: [cx + 0.32 + (r % 2) * 0.18, 0, 10.3 + r * sz + 0.10], tilt: packed ? 0.85 : 0.12, flat: false, ry: 0});
+  }
+  return {people: P, spears};
+}
+const devAt = (p: V3, ry: number, o: Partial<DevP> = {}): DevP =>
+  ({p, ry, crank: 0.6, charges: 0, door: 0, lit: 0, strings: 0, rope: 0, coat: 0, coatFly: 0, arrows: 0, ...o});
+/** the device state that persists across the middle beats (loaded + strung + roped) */
+const LOADED: Partial<DevP> = {charges: 6, strings: 1, rope: 1};
+
+export function stage(f: number): Stage {
+  const s = shotAt(f), lf = s.lf, len = s.len, P: PersonP[] = [], K: CarP[] = [], Mt: MeterP[] = [];
+  // the assault ladders, once slammed up (frame ~1130), STAY on the wall for
+  // the rest of the film — the 'ladders' case overrides this with its rise ramp
+  let fx: FxEv[] = [], spears: SpearP[] = [], ladders = f >= 1096 ? 1 : 0, clock = 9 + f / 30 / 120;
+  let lie: Stage['lie'] = null;
+  let dev: DevP = devAt(COURT, 0);
+  const A = S(s.name);   // absolute frame of this shot's start (fx anchors)
+  switch (s.name) {
+    case 'drill': {
+      // BEAT 1a — the hook: he works the drill crank. The crank PUMPS through
+      // its top arc (angle pi +/- sin(lf*.22)*.95): the full circle's bottom
+      // is beyond the rig's arm reach from any stance (measured — the solve
+      // saturates and the hand lags), the top arc is inside reach at every
+      // phase, so his LEFT hand (gripT, the crank-side shoulder) stays ON the
+      // handle. A glint on the board exactly on "82" (frame 13).
+      const ca = Math.PI + Math.sin(lf * 0.22) * 0.95;
+      dev = devAt(COURT, 0, {charges: 0, crank: ca});
+      P.push({who: 'shopper2', p: INV_CRANK, act: 'push', expr: 'determined', emo: 0.95, gaze: CRANK_AXLE,
+        gripT: {pts: [crankHand(ca)], k: 1, hand: 'L'}});
+      P.push({who: 'cop', p: [3.3, 0, 7.6], act: 'cross', expr: 'angry', emo: 0.4, bg: true, gaze: [0.2, 1.2, 8.4]});
+      P.push({who: 'rancher', p: [-3.4, 0, 9.9], act: 'idle', expr: 'neutral', emo: 0.35, bg: true, gaze: BOARD_C});
+      fx = [{kind: 'glint', p: [-0.55, 2.1, 7.8], t0: A + wl('drill', '82')}];
+      break;
+    }
+    case 'march': {
+      // BEAT 1b — on "down the hill": the wide reveal, the army marching
+      // straight for the fort down the valley road.
+      const cx = lerp(31, 29, cl(lf / Math.max(1, len - 1)));
+      const a = army(cx, 'walk', lf);
+      P.push(...a.people); spears = a.spears;
+      fx = [{kind: 'dust', p: [cx - 1, 0, 11], t0: A + 6, dur: 30},
+            {kind: 'dust', p: [cx + 2, 0, 12.5], t0: A + 22, dur: 30}];
+      break;
+    }
+    case 'sharpen': {
+      // BEAT 2 — everyone else sharpens swords (working push/pull at the crate
+      // bench); the inventor, in the corner, STILL drilling. On "drilling"
+      // (lf 99) the workers pause and glance at him.
+      const ca = Math.PI + Math.sin(lf * 0.15) * 0.95;   // same pump arc, slower — he keeps drilling while the crew works
+      dev = devAt(COURT, 0, {charges: 0, crank: ca});
+      const pause = lf >= wl('sharpen', 'drilling');
+      const sw = Math.floor(lf / 7) % 2 === 0, sw2 = Math.floor((lf + 3) / 7) % 2 === 0;
+      P.push({who: 'rancher', p: [-3.35, 0, 7.95], act: pause ? 'idle' : (sw ? 'push' : 'pull'),
+        expr: pause ? 'surprised' : 'determined', emo: 0.7, bg: true, gaze: pause ? BOARD_C : [-4.0, 0.5, 7.2]});
+      P.push({who: 'youngman', p: [-1.9, 0, 10.7], act: pause ? 'idle' : (sw2 ? 'pull' : 'push'),
+        expr: pause ? 'surprised' : 'neutral', emo: 0.55, bg: true, gaze: pause ? BOARD_C : [-2.6, 0.6, 10.2]});
+      P.push({who: 'shopper2', p: INV_CRANK, act: 'push', expr: 'neutral', emo: 0.8, gaze: CRANK_AXLE,
+        gripT: {pts: [crankHand(ca)], k: 1, hand: 'L'}});
+      P.push({who: 'cop', p: [3.3, 0, 7.6], act: 'cross', expr: 'worried', emo: 0.55, bg: true, gaze: [8, 1.2, 9]});
+      break;
+    }
+    case 'cheese': {
+      // BEAT 3 — THE dialogue beat (the film's only lip-sync): the commander
+      // walks up and asks his line; talk=true ONLY while his words sound
+      // ("are" lf 32 .. "cheese?" ends lf 88). The inventor stops drilling on
+      // "fighting" (lf 37), looks up surprised, answers with a smirk.
+      const fA = wl('cheese', 'fighting');
+      const ca = Math.PI + Math.sin(Math.min(lf, fA) * 0.22) * 0.95;   // the pump stops when he does
+      dev = devAt(COURT, 0, {charges: 0, crank: ca});
+      const copP = walkP(lf, 0, 30, [3.3, 0, 7.6], [1.65, 0, 8.35]);
+      const line = lf >= wl('cheese', 'are') && lf <= 88;
+      P.push({who: 'cop', p: copP, talk: line,
+        ...seq(lf, [[0, 'walk', 'neutral'], [30, 'cross', 'angry'], [wl('cheese', 'are'), 'talk', 'smug'], [89, 'cross', 'surprised']]),
+        emo: 0.9, gaze: [0.98, 1.25, 7.95]});
+      const gk = cl((fA - lf) / 4);   // grip release ramp into the look-up
+      P.push({who: 'shopper2', p: INV_CRANK,
+        ...(gk > 0 ? {gripT: {pts: [crankHand(ca)], k: gk, hand: 'L'}} : {}),
+        ...seq(lf, [[0, 'push', 'determined'],
+                    [fA, 'lookSide', 'surprised'],
+                    [wl('cheese', 'cheese'), 'idle', 'smirk']]),
+        emo: 0.9, gaze: lf < fA ? CRANK_AXLE : [1.65, 1.3, 8.35]});
+      P.push({who: 'rancher', p: [-3.4, 0, 9.9], act: 'idle', expr: 'neutral', emo: 0.3, bg: true, gaze: [1.2, 1.2, 8.6]});
+      break;
+    }
+    case 'weird': {
+      // BEAT 4 — "But it gets weirder": the inventor presents the board to us,
+      // cocky, then taps it thinking. The commander shrugs behind him.
+      dev = devAt(COURT, 0, {charges: 0});
+      P.push({who: 'shopper2', p: [0.35, 0, 9.2],
+        ...seq(lf, [[0, 'point', 'cocky'], [18, 'think', 'cocky']]), emo: 0.95, gaze: 'cam'});
+      P.push({who: 'cop', p: [1.65, 0, 8.35], act: 'shrug', expr: 'surprised', emo: 0.6, bg: true, gaze: BOARD_C});
+      break;
+    }
+    case 'bolt': {
+      // BEAT 5 — he wheels the board-cart from its hiding spot to the courtyard
+      // centre ("bolts... onto a cart"), then loads the long thin paper-wrapped
+      // charges hole by hole ("into every hole goes something...").
+      const u = sm01(cl((lf - 3) / 37));
+      const dp: V3 = [lerp(-2.7, COURT[0], u), 0, lerp(9.9, COURT[2], u)];
+      const loading = lf >= wl('bolt', 'into');
+      const n = !loading ? 0 : Math.min(6, 1 + Math.floor((lf - wl('bolt', 'into')) / 14));
+      dev = devAt(dp, lerp(-0.5, 0, u), {charges: n});
+      const sw = Math.floor(lf / 7) % 2 === 0;
+      if (!loading) {
+        P.push({who: 'shopper2', p: [dp[0] - 1.3, 0, dp[2] + 0.6], act: 'push', expr: 'determined', emo: 0.85, gaze: [dp[0], 1.1, dp[2]]});
+      } else if (lf >= wl('bolt', 'paper')) {
+        P.push({who: 'shopper2', p: INV_BOARD, act: 'present', expr: 'proud', emo: 0.9, gaze: BOARD_C});
+      } else {
+        P.push({who: 'shopper2', p: INV_BOARD, act: sw ? 'push' : 'pull', expr: 'determined', emo: 0.9, gaze: BOARD_C});
+      }
+      P.push({who: 'cop', p: [3.3, 0, 7.6], act: 'cross', expr: 'neutral', emo: 0.45, bg: true, gaze: [dp[0], 1.1, dp[2]]});
+      break;
+    }
+    case 'string': {
+      // BEAT 6 — "each with a string": strings now run from every charge tip to
+      // one gather point; glints travel the strings exactly on "string". He
+      // works at the fan's base, pointing up its length (the gather point at
+      // 2.20 m is beyond the rig's arm reach from the ground — measured — so
+      // no grip is faked onto it; the reach + pointUp + gaze carry the read).
+      dev = devAt(COURT, 0, {charges: 6, strings: 1});
+      P.push({who: 'shopper2', p: [0.30, 0, 8.62], act: 'push', expr: 'determined', emo: 0.9, pointUp: true, gaze: BOARD_TOP});
+      const sA = wl('string', 'string');
+      fx = [{kind: 'glint', p: [-0.75, 1.95, 7.95], t0: A + sA},
+            {kind: 'glint', p: [-0.30, 2.05, 7.92], t0: A + sA + 4},
+            {kind: 'glint', p: [0.05, 1.95, 7.95], t0: A + sA + 8}];
+      break;
+    }
+    case 'twist': {
+      // BEAT 7 — he twists all the strings into ONE rope (rope thickens from
+      // "twists" to "rope"); on "nobody's allowed to touch" he steps in front
+      // of the cart, arms crossed, and guards it. DIFF-0 BEAT.
+      const rope = cl((lf - wl('twist', 'twists')) / Math.max(1, wl('twist', 'rope') - wl('twist', 'twists')));
+      dev = devAt(COURT, 0, {charges: 6, strings: 1, rope});
+      const guard = lf >= wl('twist', "nobody's");
+      const sw = Math.floor(lf / 6) % 2 === 0;
+      P.push({who: 'shopper2', p: guard ? [0.5, 0, 8.85] : [0.30, 0, 8.62],
+        act: guard ? 'cross' : (sw ? 'push' : 'pull'), expr: guard ? 'angry' : 'smug',
+        emo: guard ? 1.0 : 0.85, gaze: guard ? [2.6, 1.2, 9.6] : BOARD_TOP});
+      P.push({who: 'rancher', p: [2.6, 0, 9.6], act: 'idle', expr: guard ? 'surprised' : 'neutral', emo: 0.5, bg: true, gaze: ROPE_END});
+      P.push({who: 'cop', p: [3.3, 0, 7.6], act: 'cross', expr: 'neutral', emo: 0.4, bg: true, gaze: BOARD_C});
+      break;
+    }
+    case 'slap': {
+      // BEAT 8 — a soldier reaches for the rope: his right hand is SOLVED onto
+      // the rope end (gripT) as he arrives. On "slaps" (lf 44) the inventor's
+      // right hand cracks onto the SAME point (gripT k ramps sA-2 -> sA, so
+      // contact lands exactly on the word frame) — then the soldier recoils,
+      // slumped and shocked, stepping back. DIFF-0 BEAT.
+      dev = devAt(COURT, 0, {...LOADED});
+      const sA = wl('slap', 'slaps'), rA = wl('slap', 'reaches');
+      const reachEnd: V3 = [1.05, 0, 8.50];   // close enough that his shoulder-to-ROPE_END distance (0.39) is inside the rig's 0.415 arm reach — the grip lands ON the rope end, not toward it
+      const rP = lf < sA ? walkP(lf, 0, rA, [2.6, 0, 9.6], reachEnd)
+        : walkP(lf, sA + 1, sA + 17, reachEnd, [1.85, 0, 9.45]);
+      const sGrip = lf <= sA ? cl((lf - (rA - 6)) / 6) : 0;   // his hand settles onto the rope end, holds through the impact frame
+      P.push({who: 'rancher', p: rP,
+        ...(sGrip > 0 ? {gripT: {pts: [ROPE_END], k: sGrip, hand: 'R'}} : {}),
+        ...seq(lf, [[0, 'walk', 'neutral'], [rA, 'idle', 'smug'], [sA, 'slump', 'shock'], [sA + 18, 'idle', 'shock']], 1),
+        emo: 0.85, gaze: ROPE_END});
+      const iGrip = lf < sA - 2 ? 0 : lf <= sA ? cl((lf - (sA - 2)) / 2) : 1 - cl((lf - sA) / 3);
+      P.push({who: 'shopper2', p: [0.62, 0, 8.70],   // his shoulder-to-ROPE_END distance is 0.40 — inside reach, so the slap hand lands on the soldier's hand
+        ...(iGrip > 0 ? {gripT: {pts: [ROPE_END], k: iGrip, hand: 'R'}} : {}),
+        ...seq(lf, [[0, 'cross', 'angry'], [sA - 2, 'point', 'rage'], [sA + 5, 'cross', 'angry']], 2),
+        emo: 1.0, gaze: ROPE_END});
+      const heard = lf >= wl('slap', 'whole');
+      P.push({who: 'cop', p: [3.3, 0, 7.6], act: 'cross', expr: heard ? 'surprised' : 'neutral', emo: 0.55, bg: true, gaze: [0.8, 1.2, 8.8]});
+      P.push({who: 'youngman', p: [-2.2, 0, 10.5], act: 'idle', expr: heard ? 'surprised' : 'neutral', emo: 0.5, bg: true, gaze: [0.8, 1.2, 8.8]});
+      fx = [{kind: 'glint', p: [0.95, 1.2, 8.4], t0: A + sA, dur: 8, s: 0.5}];
+      break;
+    }
+    case 'rain': {
+      // BEAT 9 — night pours (MOOD night in look.ts). On "throws" (lf 56) his
+      // coat flies over the cart; on "lies" (lf 104) he CLIMBS ON TOP of it:
+      // from that frame he leaves `people` and is rendered LYING across the
+      // coat via st.lie (see the Stage type) — a human umbrella, not a man
+      // standing beside the cart. (Cop is pushed FIRST in this shot so the
+      // inventor leaving the array never shifts another person's index.)
+      clock = 21.2;
+      dev = devAt(COURT, 0, {...LOADED, coat: cl((lf - wl('rain', 'throws')) / 16)});
+      const pA = wl('rain', 'pours'), tA = wl('rain', 'throws'), lA = wl('rain', 'lies');
+      P.push({who: 'cop', p: [2.9, 0, 7.1], act: 'cross', expr: 'worried', emo: 0.6, bg: true, gaze: BOARD_C});
+      if (lf >= lA) {
+        lie = {c: {who: 'shopper2', p: LIE_FEET, act: 'slump', expr: 'sad', emo: 0.95, turn: 0, look: 0},
+          pivot: LIE_FEET, rz: -Math.PI / 2};
+      } else if (lf >= tA - 6) {
+        P.push({who: 'shopper2', p: [0.75, 0, 8.6], act: 'push', expr: 'worried', emo: 0.9, gaze: BOARD_C});
+      } else {
+        P.push({who: 'shopper2', p: walkP(lf, 0, 20, [0.5, 0, 8.85], [0.8, 0, 8.65]),
+          act: lf < 20 ? 'walk' : 'cross', expr: 'worried', emo: 0.8, gaze: BOARD_C});
+      }
+      fx = [{kind: 'rain', p: COURT, t0: A + pA, dur: len - pA + 4}];
+      break;
+    }
+    case 'drop': {
+      // BEAT 10 — one drop: it falls toward the coat's edge on "drop" (lf 4),
+      // hangs over the charges... and slides off harmlessly. He is STILL LYING
+      // on the coat (st.lie, head at the east end by the drop); his face
+      // tracks it — fear peaks on "dead", then relief.
+      clock = 21.4;
+      dev = devAt(COURT, 0, {...LOADED, coat: 1});
+      const dA = wl('drop', 'drop');
+      lie = {c: {who: 'shopper2', p: LIE_FEET, emo: 1.0, turn: 0, look: 0, gaze: [0.18, 2.5, 7.95],
+          ...seq(lf, [[0, 'slump', 'worried'], [wl('drop', 'dead'), 'slump', 'shock'], [wl('drop', 'dead') + 12, 'slump', 'sad']])},
+        pivot: LIE_FEET, rz: -Math.PI / 2};
+      P.push({who: 'cop', p: [2.9, 0, 7.1], act: 'cross', expr: 'worried', emo: 0.5, bg: true, gaze: BOARD_C});
+      fx = [{kind: 'rain', p: COURT, t0: A, dur: len},
+            {kind: 'drop', p: [0.18, 3.1, 7.95], t0: A + dA, dur: 26},
+            {kind: 'glint', p: [0.30, 0.75, 8.15], t0: A + dA + 26, dur: 8, s: 0.22}];
+      break;
+    }
+    case 'ladders': {
+      // BEAT 11 — morning: ladders SLAM against the east wall (rise from
+      // "ladders", impact on "slam" — kick in takes.ts), and the army CHARGES.
+      // DIFF-0 BEAT.
+      clock = 7.1;
+      dev = devAt(COURT, 0, {...LOADED, coat: 1});
+      ladders = cl((lf - wl('ladders', 'ladders')) / 7);
+      const cA = wl('ladders', 'charges');
+      const cx = lf < cA ? 26 : lerp(26, 16.5, sm01(cl((lf - cA) / Math.max(1, len - cA))));
+      const a = army(cx, lf < cA ? 'walk' : 'charge', lf);
+      P.push(...a.people); spears = a.spears;
+      P.push({who: 'shopper2', p: [0.62, 0, 8.45], act: 'idle', expr: 'worried', emo: 0.7, bg: true, gaze: [8, 1.6, 9.4]});
+      fx = [{kind: 'dust', p: [cx - 1, 0, 11], t0: A + cA, dur: 26},
+            {kind: 'dust', p: [4.9, 0, 9.4], t0: A + wl('ladders', 'slam'), dur: 12}];
+      break;
+    }
+    case 'panic': {
+      // BEAT 12 — everyone SCREAMS at him (panic acts from "screams") while he
+      // just WATCHES, arms crossed, dead calm — the contrast is the beat.
+      clock = 7.3;
+      dev = devAt(COURT, 0, {...LOADED, coat: 1});
+      const sA = wl('panic', 'screams'), wA = wl('panic', 'watches');
+      const panicAct = (i: number) => lf < sA ? 'idle' : (Math.floor((lf + i * 3) / 6) % 2 === 0 ? 'bounce' : 'point');
+      P.push({who: 'youngman', p: [-1.9, 0, 10.6], act: panicAct(0), expr: lf < sA ? 'worried' : 'shock', emo: 0.95, bg: true, gaze: [8, 1.6, 9.4]});
+      P.push({who: 'rancher', p: [2.2, 0, 10.2], act: panicAct(1), expr: lf < sA ? 'worried' : 'shock', emo: 0.95, bg: true, gaze: [8, 1.6, 9.4]});
+      P.push({who: 'cop', p: [3.1, 0, 7.3], act: lf < sA ? 'cross' : 'bounce', expr: lf < sA ? 'worried' : 'shock', emo: 0.9, bg: true, gaze: [0.4, 1.2, 8.6]});
+      P.push({who: 'shopper2', p: [0.45, 0, 8.8],
+        ...seq(lf, [[0, 'idle', 'worried'], [wA, 'cross', 'smug']]), emo: 0.9, gaze: [9, 1.4, 9.6]});
+      const a = army(16.5, 'walk', lf);
+      P.push(...a.people.slice(0, 7)); spears = a.spears;
+      break;
+    }
+    case 'packed': {
+      // BEAT 13 — the army packs shoulder to shoulder at the wall, close
+      // enough to see their teeth: the captain grins on "teeth" (army()
+      // switches his expr at local frame 86 = the word's frame).
+      clock = 7.5;
+      dev = devAt(COURT, 0, {...LOADED, coat: 1});
+      const a = army(11.5, 'packed', lf);
+      P.push(...a.people); spears = a.spears;
+      break;
+    }
+    case 'light': {
+      // BEAT 14 — he RIPS the coat off (lf 14..24, coat flies aside) and
+      // LIGHTS the rope: the flame catches exactly on "lights" (lf 47).
+      // DIFF-0 BEAT.
+      clock = 7.6;
+      const rA = wl('light', 'rips'), lA = wl('light', 'lights');
+      dev = devAt(COURT, 0, {...LOADED,
+        coat: lf < rA ? 1 : 1 - cl((lf - rA) / 10),
+        coatFly: cl((lf - rA) / 12),
+        lit: lf >= lA ? 0.02 : 0});
+      P.push({who: 'shopper2', p: [0.55, 0, 8.7],
+        ...seq(lf, [[0, 'idle', 'determined'], [rA - 4, 'pull', 'angry'], [rA + 12, 'idle', 'determined'], [lA - 8, 'point', 'determined']]),
+        emo: 1.0, gaze: ROPE_END});
+      P.push({who: 'cop', p: [3.1, 0, 7.3], act: 'cross', expr: 'surprised', emo: 0.7, bg: true, gaze: BOARD_C});
+      fx = lf >= lA ? [{kind: 'sparkRun', p: ROPE_END, p2: BOARD_TOP, t0: A + lA, dur: 20},
+                       {kind: 'glint', p: ROPE_END, t0: A + lA, dur: 10, s: 0.4}] : [];
+      break;
+    }
+    case 'spark': {
+      // BEAT 15 — the spark races down the rope (from "spark" to "splits"),
+      // then splits into 82 tiny flames: the board's holes light one after
+      // another until every tube is hit ("hits", lf 134) — dev.lit 0 -> 1.
+      // DIFF-0 BEAT.
+      clock = 7.7;
+      const sA = wl('spark', 'spark'), spA = wl('spark', 'splits'), hA = wl('spark', 'hits');
+      dev = devAt(COURT, 0, {...LOADED, lit: lf < spA ? 0.02 : cl((lf - spA) / Math.max(1, hA - spA))});
+      P.push({who: 'shopper2', p: walkP(lf, 0, 20, [0.55, 0, 8.7], [0.7, 0, 9.4]),
+        act: 'idle', expr: lf >= wl('spark', 'flames') ? 'shock' : 'surprised', emo: 1.0, gaze: BOARD_C});
+      P.push({who: 'cop', p: [3.1, 0, 7.3], act: 'cross', expr: 'surprised', emo: 0.7, bg: true, gaze: BOARD_C});
+      fx = [{kind: 'sparkRun', p: BOARD_TOP, p2: BOARD_C, t0: A + sA, dur: spA - sA},
+            {kind: 'glint', p: BOARD_C, t0: A + hA, dur: 14, s: 0.55}];
+      break;
+    }
+    case 'rocket': {
+      // BEAT 16 — arrows appear strapped to the tubes (dev.arrows 0 -> 1
+      // across "strapped... arrow"); he checks his work, proud, as the board
+      // glints on "rocket".
+      clock = 7.8;
+      dev = devAt(COURT, 0, {...LOADED, lit: 1, arrows: cl(lf / 40)});
+      P.push({who: 'shopper2', p: [0.35, 0, 9.1],
+        ...seq(lf, [[0, 'think', 'proud'], [52, 'present', 'proud']]), emo: 0.95, gaze: BOARD_C});
+      P.push({who: 'cop', p: [3.1, 0, 7.3], act: 'cross', expr: 'proud', emo: 0.6, bg: true, gaze: BOARD_C});
+      const rA = wl('rocket', 'rocket');
+      fx = [{kind: 'glint', p: [-0.55, 2.2, 7.8], t0: A + rA, dur: 10, s: 0.4}];
+      break;
+    }
+    case 'blast': {
+      // BEAT 17 — ALL 82 BLAST OFF at once: the launch lands exactly on
+      // "blast" (lf 17) — 82 rockets fan out every which way (fx), the jet
+      // bursts, the inventor recoils, the packed army flinches as one.
+      // DIFF-0 BEAT.
+      clock = 7.9;
+      const bA = wl('blast', 'blast');
+      dev = devAt(COURT, 0, {...LOADED, lit: lf < bA ? 1 : 0.3, arrows: lf < bA ? 1 : 0});
+      P.push({who: 'shopper2', p: [0.7, 0, 9.4], act: lf < bA ? 'idle' : 'pull', expr: lf < bA ? 'determined' : 'shock', emo: 1.0, gaze: BOARD_C});
+      const a = army(11.5, lf < bA ? 'packed' : 'flinch', lf);
+      P.push(...a.people); spears = a.spears;
+      fx = [{kind: 'rockets', p: BOARD_C, t0: A + bA, dur: 72, max: 82},
+            {kind: 'jet', p: [0.1, 1.42, 7.9], t0: A + bA, dur: 22},
+            {kind: 'ring', p: COURT, t0: A + bA, dur: 20, max: 4.5}];
+      break;
+    }
+    case 'hits': {
+      // BEAT 18 — not a single one misses: the rockets plunge onto the packed
+      // army (from "army", lf 8), dust bursts walk the ranks, the army falls
+      // where it stood. END on the result — the fort standing, the field
+      // down, smoke settling. Nobody speaks; nobody's mouth moves.
+      clock = 8.1;
+      dev = devAt(COURT, 0, {...LOADED, lit: 0.15, arrows: 0});
+      const aA = wl('hits', 'army'), fA = aA + 18;
+      const a = army(11.5, lf < fA ? 'packed' : 'fall', lf, fA);
+      P.push(...a.people); spears = a.spears;
+      P.push({who: 'shopper2', p: [0.45, 0, 8.8], act: 'idle', expr: 'proud', emo: 0.8, gaze: [11, 1.2, 11]});
+      const cheer = lf >= wl('hits', 'misses') - 10;
+      P.push({who: 'cop', p: [3.1, 0, 7.3], act: cheer ? 'cheer' : 'cross', expr: cheer ? 'happy' : 'proud', emo: 0.8, bg: true, gaze: [11, 1.2, 11]});
+      P.push({who: 'youngman', p: [-1.9, 0, 10.6], act: cheer ? 'cheer' : 'idle', expr: cheer ? 'happy' : 'proud', emo: 0.8, bg: true, gaze: [11, 1.2, 11]});
+      fx = [{kind: 'rockets', p: [11.5, 0, 11.5], t0: A + aA, dur: 55, max: 60, mode: 1},
+            {kind: 'dust', p: [10.6, 0, 11], t0: A + fA + 4, dur: 30},
+            {kind: 'dust', p: [12.6, 0, 12.3], t0: A + fA + 16, dur: 30},
+            {kind: 'dust', p: [11.4, 0, 10.4], t0: A + fA + 28, dur: 30},
+            {kind: 'smoke', p: [11.5, 1.1, 11.2], t0: A + fA + 10, dur: 90}];
+      break;
+    }
+  }
+  autoGaze(P, Mt);
+  return {people: P, carts: [], extra: [], cars: K, meters: Mt, things: {}, clock, nStoryCars: 0, fx, dev, spears, board: false, ladders, lie};
+}
