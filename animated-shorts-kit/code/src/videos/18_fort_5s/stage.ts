@@ -1,7 +1,10 @@
 // 18_fort_5s staging — 3 shots, 150 frames, identity clock (frame == real frame).
 // SAME cast / device / fort / army as 13_fort_device (identity preserved by reusing
 // the kit cast and the copied set): inventor = 'shopper2' (brick-red suit),
-// commander = 'cop', army captain = 'man', ranks = youngman/rancher/oldman.
+// commander = 'cop', army captain = 'man', ranks = youngman/rancher only —
+// 'oldman' is NOT in the GitHub repo's LOOKS (13 looks vs 21 local), so the
+// repo render crashed at frame 66 (first army frame) with LOOKS['oldman'].scale
+// undefined; never use a look the repo engine does not have (run #47 lesson).
 // Shots: crank (0-35) inventor turns the crank, quick push/pull in sync;
 // fort (36-65) courtyard group under the battlements (camera tilts up, takes.ts);
 // army (66-149) captain + 20 ranks marching west toward the fort, spears held,
@@ -22,7 +25,7 @@ const COURT: V3 = [-0.55, 0, 8.15];
 const CRANK_COURT: V3 = [0.51, 0.95, 7.85];
 const INV_CRANK_COURT: V3 = [0.74, 0, 7.88];
 
-const LOOKS: ('youngman' | 'rancher' | 'oldman')[] = ['youngman', 'rancher', 'oldman', 'youngman', 'rancher'];
+const LOOKS: ('youngman' | 'rancher')[] = ['youngman', 'rancher', 'youngman', 'rancher', 'youngman'];
 /** the army: captain + 4 rows x 5 columns marching in step (same builder as 13_fort_device) */
 function army(cx: number): {people: PersonP[]} {
   const P: PersonP[] = [];
