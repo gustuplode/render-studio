@@ -1,1 +1,8 @@
-{"chunks": 3, "fps": 12, "project": "grass-pond", "run": "1", "title": "Grass Pond Place", "total_frames": 36}
+{
+  "project": "cloud-caller",
+  "title": "The Man Who Could Call the Clouds",
+  "total_frames": 1797,
+  "fps": 30,
+  "chunks": 12,
+  "run": "1"
+}
