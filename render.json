@@ -1,8 +1,8 @@
 {
-  "project": "tree-demo",
-  "title": "Target Fixation — Tree Hook (5s demo)",
-  "total_frames": 150,
+  "project": "goat-demo",
+  "title": "The Goat That Ate The Winning Ticket",
+  "total_frames": 159,
   "fps": 30,
   "chunks": 2,
-  "run": "1"
+  "run": "2"
 }
