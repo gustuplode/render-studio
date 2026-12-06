@@ -825,18 +825,30 @@ function makeChar(who, opts={}){
       const A=this.arms[side], sh=this._sh(side);
       const r=solveArm2(sh.x, sh.y, tx, ty+0.008);   // fist disc hangs +0.008 below the wrist target
       A.shG.position.set(sh.x, -sh.y, sh.z-0.030);
-      A.shG.rotation.z=segAng(r.ex-sh.x, -(r.ey-sh.y));
-      A.elG.rotation.z=segAng(r.fx-r.ex, -(r.fy-r.ey)) - A.shG.rotation.z;
       if(tz===null){
-        A.shG.rotation.y=0; A.elG.rotation.y=0; A.elG.position.z=0;
+        A.shG.rotation.set(0, 0, segAng(r.ex-sh.x, -(r.ey-sh.y)));
+        A.elG.rotation.set(0, 0, segAng(r.fx-r.ex, -(r.fy-r.ey)) - A.shG.rotation.z);
+        A.elG.position.z=0;
         tz=0.036;
       } else {
         // true 3D reach (demo3's drawArm convention): elbow takes 45% of
-        // the z gap, both segments yaw so their planes point at the fist
-        const ez=(tz-sh.z)*0.45;
-        A.elG.position.z=ez;
-        A.shG.rotation.y=Math.asin(THREE.MathUtils.clamp(ez/SK.UA, -1, 1));
-        A.elG.rotation.y=Math.asin(THREE.MathUtils.clamp((tz-sh.z-ez)/SK.FA, -1, 1));
+        // the z gap; both segments are AIMED at the solved elbow / fist
+        // points with quaternions, so the arm stays connected at every
+        // crank phase. (The asin-yaw decomposition this replaces swung
+        // the arm behind the torso and disconnected it at the far
+        // phases of the circle — the run-1 bare-peg defect.)
+        const S=new THREE.Vector3(sh.x, -sh.y, sh.z);
+        const E=new THREE.Vector3(r.ex, -r.ey, sh.z+(tz-sh.z)*0.45);
+        const F=new THREE.Vector3(r.fx, -r.fy, tz);
+        const DOWN=new THREE.Vector3(0,-1,0);
+        const d1=E.clone().sub(S).normalize();
+        const q1=new THREE.Quaternion().setFromUnitVectors(DOWN, d1);
+        A.shG.quaternion.copy(q1);
+        A.elG.position.set(0, -SK.UA, 0);
+        const Ew=S.clone().addScaledVector(d1, SK.UA);
+        const d2=F.clone().sub(Ew).normalize();
+        const q2=new THREE.Quaternion().setFromUnitVectors(DOWN, d2);
+        A.elG.quaternion.copy(q1.clone().invert().multiply(q2));
       }
       for(const hk in A.hands) A.hands[hk].visible = hk===kind;
       const hm=A.hands[kind];
@@ -848,8 +860,8 @@ function makeChar(who, opts={}){
       // direct angles (three.js rotation.z) for gestures: present, cross, point
       const A=this.arms[side], sh=this._sh(side);
       A.shG.position.set(sh.x, -sh.y, sh.z-0.030);
-      A.shG.rotation.y=0; A.elG.rotation.y=0; A.elG.position.z=0;
-      A.shG.rotation.z=shAng; A.elG.rotation.z=elAng;
+      A.shG.rotation.set(0, 0, shAng); A.elG.rotation.set(0, 0, elAng);
+      A.elG.position.z=0;
       const ex=sh.x+Math.sin(shAng)*SK.UA, ey=sh.y+Math.cos(shAng)*SK.UA;
       const fa=shAng+elAng;
       const fx=ex+Math.sin(fa)*SK.FA, fy=ey+Math.cos(fa)*SK.FA;
@@ -1533,6 +1545,32 @@ const groundFlat=()=>0;
 const CHAR_POS = new THREE.Vector3(-0.178, 0, -0.058);
 const goldmanA = makeChar('goldman');
 goldmanA.g.position.copy(CHAR_POS); scene.add(goldmanA.g);
+// CRANK-OPERATOR LAYERING (fix round, run 2): demo3 drew the character as
+// layered planes (depthWrite off); the factory port made every part a
+// depth-writing solid, so when the crank circle swings behind goldman's
+// torso plane, his own body depth-occluded the cranking arm + fist (the
+// run-1 bare-peg defect, worst at f35/f50). For the operator only: his
+// torso stops writing depth and his arm segments + hands render as a
+// layer above it — still depth-TESTED, so the gear, bracket and board
+// still occlude them exactly as before.
+goldmanA.bodyMesh.material = goldmanA.bodyMesh.material.clone();
+goldmanA.bodyMesh.material.transparent = true;
+goldmanA.bodyMesh.material.depthWrite = false;
+goldmanA.bodyMesh.renderOrder = 2;
+for(const _s of ['R','L']){
+  const _A = goldmanA.arms[_s];
+  for(const _m of [_A.ua, _A.fa]){
+    _m.material = _m.material.clone();
+    _m.material.transparent = true; _m.material.depthWrite = false;
+    _m.renderOrder = 8;
+  }
+  for(const _hk in _A.hands){
+    const _hm = _A.hands[_hk];
+    _hm.material = _hm.material.clone();
+    _hm.material.transparent = true; _hm.material.depthWrite = false;
+    _hm.renderOrder = 9;
+  }
+}
 const commanderA = makeChar('cop');
 commanderA.g.position.set(-3.4, 0, 0.9); commanderA.g.visible=false; scene.add(commanderA.g);
 // sharpening soldiers (scene A) + the slapped soldier (youngman again)
@@ -2042,7 +2080,7 @@ function shot4(f){
     const cs=gl.x>=0?'R':'L', ss=gl.x>=0?'L':'R';
     goldmanA.setArm(cs, lerp(gl.x, 0.30*(cs==='R'?1:-1), u), lerp(gl.y, -0.40, u), 'fist', lerp(gl.z+0.03, 0.036, u));
     const rl=goldmanA.toLocal(-0.45, 0.70, 0.08);
-    goldmanA.setArm(ss, lerp(rl.x, -0.30*(ss==='R'?1:-1), u), lerp(rl.y+0.03, -0.40, u), 'fist');
+    goldmanA.setArm(ss, lerp(rl.x, 0.30*(ss==='R'?1:-1), u), lerp(rl.y+0.03, -0.40, u), 'fist');
     goldmanA.stand(0.11);
     if(f<356) FF(goldmanA, 'worried', 'M', f, -1, -0.5);
     else FF(goldmanA, 'proud', 'M', f, -0.5, 0);
