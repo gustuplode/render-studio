@@ -309,6 +309,8 @@ function l1EyesTex(kind) {
         g.beginPath(); l1ell(g, x - 0.004, 0.0, 0.0035, 0.0045); g.fillStyle = '#ffffff'; g.fill();
         continue;
       }
+      if (kind === 'blink') { /* v2: closed eye — shallow downward-bowed line */
+        l1brush(g, [x - 0.028, -0.004], [x, 0.014], [x + 0.028, -0.004], 0.004, 0.012, 0.004); continue; }
       /* 'lid' — RC deadpan: tall black oval under a flat lid bar */
       g.save(); g.beginPath(); g.moveTo(x - 0.05, -0.006 + s * 0.002); g.lineTo(x + 0.05, -0.006 - s * 0.002); g.lineTo(x + 0.05, 0.06); g.lineTo(x - 0.05, 0.06); g.closePath(); g.clip();
       g.beginPath(); l1ell(g, x, 0.004, 0.0205, 0.03); g.fillStyle = L1_INK; g.fill(); g.restore();
@@ -833,11 +835,12 @@ function buildGoat() {
     const m = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 3, r), mat);
     m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; (parent || G).add(m); return m;
   };
+  const legHips = [];
   for (const lx of [-0.115, 0.115]) for (const lz of [0.27, -0.27]) {
     /* two-segment leg with a slight knee break (front knees bow back,
        hind knees bow forward) — hoof spot and total height unchanged */
     const kneeZ = lz > 0 ? -0.028 : 0.028;
-    const hip = new THREE.Group(); hip.position.set(lx, 0.40, lz); G.add(hip);
+    const hip = new THREE.Group(); hip.position.set(lx, 0.40, lz); G.add(hip); legHips.push(hip);
     const upper = RB(0.092, 0.24, 0.10, 0.03, furMat, 0, -0.10, kneeZ / 2, hip);
     upper.rotation.x = Math.atan2(kneeZ, 0.20);
     const shinG = new THREE.Group(); shinG.position.set(0, -0.20, kneeZ); hip.add(shinG);
@@ -855,11 +858,13 @@ function buildGoat() {
   RB(0.21, 0.23, 0.27, 0.07, furMat, 0, 0, 0, head);                    /* skull */
   RB(0.145, 0.125, 0.18, 0.05, furMat, 0, -0.06, 0.155, head);         /* muzzle */
   const jaw = RB(0.115, 0.04, 0.15, 0.015, furMat, 0, -0.135, 0.125, head); jaw.rotation.x = 0.28;
+  const ears = [];
   for (const s of [-1, 1]) {
     const eye = new THREE.Mesh(new THREE.SphereGeometry(0.021, 10, 8), eyeMat);
     eye.position.set(s * 0.107, 0.035, 0.07); head.add(eye);
     const ear = RB(0.17, 0.045, 0.085, 0.02, furMat, s * 0.165, 0.07, -0.015, head);
     ear.rotation.z = -s * 0.55; ear.rotation.y = s * 0.25;
+    ears.push({m: ear, s, bz: -s * 0.55});
     const horn = new THREE.Mesh(new THREE.TorusGeometry(0.085, 0.016, 8, 14, 2.1), hornMat);
     horn.position.set(s * 0.052, 0.115, -0.035); horn.rotation.set(-0.7, s * 0.3, s * 0.35); horn.castShadow = true; head.add(horn);
     const nos = new THREE.Mesh(new THREE.SphereGeometry(0.011, 8, 6), eyeMat);
@@ -867,7 +872,7 @@ function buildGoat() {
   }
   const beard = new THREE.Mesh(new THREE.ConeGeometry(0.034, 0.12, 8), furDark);
   beard.position.set(0, -0.155, 0.09); beard.rotation.x = Math.PI; beard.castShadow = true; head.add(beard);
-  return {group: G, head, jaw, tail, body: bodyM};
+  return {group: G, head, jaw, tail, body: bodyM, ears, legHips};
 }
 const goat = buildGoat();
 /* rear-pivot wrapper: the group sits +0.30 z inside goatW, so pitching
@@ -929,16 +934,25 @@ const legMinG = charLegMinY(man);
 man.group.position.set(0.58, 0.0 - legMinG, 1.05);
 scene.add(man.group);
 console.log(`FEET_G man legMin=${legMinG.toFixed(4)} groupY=${man.group.position.y.toFixed(3)} surface=0.000`);
+/* v2: capture the kit blob shadow + base height so celebration hops can
+   counter-move the blob (it stays glued to the ground while he bounces) */
+const MAN_Y0 = man.group.position.y;
+const manBlob = man.inner.children.find(c => c.isMesh && c.geometry && c.geometry.type === 'CircleGeometry');
+const BLOB_Y0 = manBlob ? manBlob.position.y : 0.006, BLOB_SX = manBlob ? manBlob.scale.x : 0.27, BLOB_SY = manBlob ? manBlob.scale.y : 0.15, BLOB_OP = manBlob ? manBlob.material.opacity : 0.26;
 
 /* ================= GOAT-DEMO FILM HARNESS =================
-   5s demo in the tree Proof A style: ONE shot, slow push-in, the
+   5s demo in the tree Proof A style: ONE continuous shot, the
    approved proof scene animated. Beats from the real voice
    (whisper on the speed-85 take): "goat" onset 3.48s = f104 —
    the lunge starts; "ate" onset 3.86s = f116 — the bite lands.
-   The goat rears up (pitch about its rear hooves), snatches the
-   ticket out of the man's raised hand, retreats to the proof
-   position and chews it in; the man flips happy -> shock at the
-   bite and reaches out (the proof pose) to the end. */
+   V2 MOTION REBUILD (Abid rejected v1: "jinda nahi hai, animation
+   0, motion 0" — the first ~3.5s were a frozen pose + slow zoom):
+   now the celebration is alive (hops, ticket wave, look-arounds,
+   blinks; the goat sniffs, flicks its ears, creeps two steps
+   closer), the bite gets a camera punch-in + impact shake, and
+   afterwards the man recoils, then lunges/reaches twice while
+   the goat backs away chewing. The f110 hand anchor is kept
+   bit-identical to v1, so the solved bite (GOAT_P1) is unchanged. */
 const FPS = 30;
 const FILM = {"dur": 5.3, "totalFrames": 159, "captions": [{"w": "He", "s": 0.0, "e": 0.22, "c": 0}, {"w": "had", "s": 0.22, "e": 0.38, "c": 0}, {"w": "finally", "s": 0.38, "e": 1.0, "c": 0}, {"w": "won", "s": 1.0, "e": 1.36, "c": 0}, {"w": "the", "s": 1.36, "e": 1.58, "c": 0}, {"w": "lottery.", "s": 1.58, "e": 1.96, "c": 0}, {"w": "Then", "s": 2.54, "e": 3.0, "c": 1}, {"w": "the", "s": 3.0, "e": 3.48, "c": 1}, {"w": "goat", "s": 3.48, "e": 3.86, "c": 1}, {"w": "ate", "s": 3.86, "e": 4.26, "c": 1}, {"w": "the", "s": 4.26, "e": 4.5, "c": 1}, {"w": "ticket.", "s": 4.5, "e": 4.78, "c": 1}], "shots": [{"f0": 0, "f1": 159, "marks": []}]};
 const TOTAL = FILM.totalFrames, SHOTS = FILM.shots;
@@ -947,12 +961,39 @@ const clamp01 = (v) => Math.min(1, Math.max(0, v));
 const lerp = (a, b, k) => a + (b - a) * k;
 const easeOut = (k) => 1 - Math.pow(1 - clamp01(k), 3);
 const smooth = (k) => { k = clamp01(k); return k * k * (3 - 2 * k); };
+/* v2 keyframe helpers: smooth-interpolated scalar / Vector3 tracks */
+const kf = (f, keys) => {
+  if (f <= keys[0][0]) return keys[0][1];
+  for (let i = 1; i < keys.length; i++) {
+    if (f <= keys[i][0]) { const [f0, v0] = keys[i - 1], [f1, v1] = keys[i]; return lerp(v0, v1, smooth((f - f0) / (f1 - f0))); }
+  }
+  return keys[keys.length - 1][1];
+};
+const kf3 = (f, keys) => new THREE.Vector3(
+  kf(f, keys.map(k => [k[0], k[1].x])),
+  kf(f, keys.map(k => [k[0], k[1].y])),
+  kf(f, keys.map(k => [k[0], k[1].z])));
 
-/* camera: slow push-in, one angle (the proof camera, ~8% dolly) */
-const CAM0 = new THREE.Vector3(0.0, 1.35, 4.6), CAM1 = new THREE.Vector3(0.0, 1.325, 4.24), CAMT = new THREE.Vector3(0.1, 0.95, 0.2);
+/* camera: ACTION camera (v2) — constant handheld drift, an
+   anticipation push as the goat closes in, punch-in + impact
+   shake on the bite, then a follow-pan as the goat backs off.
+   One continuous shot, no cuts. */
+const CAMT_KEYS = [[0, new THREE.Vector3(0.1, 0.95, 0.2)], [80, new THREE.Vector3(0.1, 0.95, 0.2)], [116, new THREE.Vector3(0.02, 1.02, 0.55)], [130, new THREE.Vector3(0.02, 1.0, 0.55)], [150, new THREE.Vector3(-0.15, 0.85, 0.7)], [158, new THREE.Vector3(-0.15, 0.85, 0.7)]];
 function camAt(f) {
-  camera.position.lerpVectors(CAM0, CAM1, smooth(f / (TOTAL - 1)));
-  camera.lookAt(CAMT);
+  const t = f / FPS, u = f / (TOTAL - 1);
+  let z = lerp(4.6, 4.40, smooth(u));
+  let x = 0, y = lerp(1.35, 1.335, smooth(u));
+  z -= 0.16 * smooth((f - 84) / 32);                        /* anticipation push toward the ticket */
+  if (f >= ATE_F) z -= 0.30 * easeOut((f - ATE_F) / 7) * (1 - 0.35 * smooth((f - 128) / 16));   /* punch-in, partial release */
+  x += 0.045 * Math.sin(t * 0.5 + 0.7) + 0.018 * Math.sin(t * 1.63);
+  y += 0.022 * Math.sin(t * 0.83 + 2.0) + 0.010 * Math.sin(t * 2.2);
+  z += 0.020 * Math.sin(t * 0.61 + 4.0);
+  if (f >= ATE_F && f < ATE_F + 12) {                       /* impact shake, decaying */
+    const amp = 0.035 * Math.exp(-(f - ATE_F) / 3.2);
+    x += amp * Math.sin(f * 2.3); y += amp * 0.7 * Math.cos(f * 1.9);
+  }
+  camera.position.set(x, y, z);
+  camera.lookAt(kf3(f, CAMT_KEYS));
 }
 
 /* ---- the man: expression swap + arm targets ---- */
@@ -971,19 +1012,82 @@ const ARM_HOLD = {L: [-0.30, 0.60], R: [0.27, 0.40]};    /* proud: ticket up, fi
 const ARM_REACH = {L: [-0.30, 0.02], R: [-0.33, 0.20]};   /* the proof's shock reach */
 function poseMan(f) {
   const t = f / FPS;
-  const k = f >= ATE_F + 8 ? easeOut((f - ATE_F - 8) / 7) : 0;   /* frozen shock first; reach once the goat has backed clear */
-  const bobA = (f < 96 ? 1 : Math.max(0, 1 - (f - 96) / 8)) * (1 - k);
-  const bob = Math.sin(t * 2.4) * 0.007 * bobA;
-  l1SolveArm(man.armL, -1, lerp(ARM_HOLD.L[0], ARM_REACH.L[0], k), lerp(ARM_HOLD.L[1], ARM_REACH.L[1], k) + bob, 1);
-  l1SolveArm(man.armR, 1, lerp(ARM_HOLD.R[0], ARM_REACH.R[0], k), lerp(ARM_HOLD.R[1], ARM_REACH.R[1], k) + bob * 0.7, 1);
-  man.headG.rotation.z = lerp(-0.03, 0.0, k);
+  /* celebration envelope: full life until f88, settling to the exact
+     v1 hold by f102 — so the f110 hand anchor (and the solved bite)
+     stay bit-identical to v1 */
+  const env = f < 88 ? 1 : Math.max(0, 1 - (f - 88) / 14);
+  const envS = env * env * (3 - 2 * env);
+  const ph = t * Math.PI * 2 * 1.15;
+  /* body: happy hops + sway, a recoil step at the bite, then two
+     desperate lunges (step + forward lean + a little step-bob) */
+  let hopY = 0.030 * Math.pow(Math.max(0, Math.sin(ph)), 1.6) * envS;
+  if (f >= 128 && f < 140) hopY += 0.010 * Math.pow(Math.sin(Math.PI * (f - 128) / 12), 2);
+  if (f >= 150) hopY += 0.010 * Math.pow(Math.sin(Math.PI * Math.min(1, (f - 150) / 8)), 2);
+  man.group.position.set(0.58, MAN_Y0 + hopY, 1.05 + kf(f, [[115, 0], [126, -0.10], [140, 0.06], [148, 0.01], [158, 0.08]]));
+  man.group.rotation.z = 0.016 * Math.sin(ph * 0.5) * envS;
+  man.group.rotation.x = kf(f, [[115, 0], [126, -0.035], [140, 0.065], [148, 0.035], [158, 0.07]]);
+  if (manBlob) {   /* shadow stays glued to the ground while he hops */
+    manBlob.position.y = BLOB_Y0 - hopY / man.S;
+    const bs = 1 - 1.6 * hopY;
+    manBlob.scale.set(BLOB_SX * bs, BLOB_SY * bs, 1);
+    manBlob.material.opacity = BLOB_OP - 2.0 * hopY;
+  }
+  /* arms: proud ticket wave + fist pump -> frozen-shock tremble ->
+     two grabbing reach pulses synced with the lunges */
+  const k = kf(f, [[123, 0], [134, 1], [142, 0.78], [150, 1], [158, 1]]);
+  let lx = lerp(ARM_HOLD.L[0], ARM_REACH.L[0], k), ly = lerp(ARM_HOLD.L[1], ARM_REACH.L[1], k);
+  let rx = lerp(ARM_HOLD.R[0], ARM_REACH.R[0], k), ry = lerp(ARM_HOLD.R[1], ARM_REACH.R[1], k);
+  if (f < ATE_F) {
+    lx += Math.sin(ph) * 0.045 * envS; ly += Math.cos(ph * 0.9) * 0.028 * envS;
+    rx += Math.sin(ph + 2.2) * 0.05 * envS; ry += Math.max(0, Math.sin(ph + 2.2)) * 0.05 * envS;
+  } else if (f < 126) {
+    const tr = Math.sin(f * 1.6) * 0.006;
+    lx += tr; rx -= tr * 0.8;
+  } else {
+    const gw = Math.min(1, (f - 126) / 6);
+    lx += Math.sin(f * 0.85) * 0.018 * gw; ly += Math.cos(f * 0.7) * 0.014 * gw;
+    rx += Math.sin(f * 0.85 + 1.4) * 0.018 * gw; ry += Math.cos(f * 0.7 + 1.1) * 0.014 * gw;
+  }
+  l1SolveArm(man.armL, -1, lx, ly, 1);
+  l1SolveArm(man.armR, 1, rx, ry, 1);
+  /* head/face: bobbing with the bounce, glances ticket <-> camera,
+     a "no-no" head-shake after the bite, and blinks */
+  let headShake = 0;
+  if (f >= 122 && f < 140) headShake = 0.030 * Math.sin((f - 122) * 0.9) * Math.exp(-(f - 122) / 7);
+  man.headG.rotation.z = -0.03 + 0.035 * Math.sin(ph - 0.6) * envS + headShake;
+  faceG.position.x = kf(f, [[0, -0.098], [28, -0.098], [37, -0.045], [47, -0.045], [58, -0.098], [110, -0.098], [118, -0.062], [158, -0.062]]);
   setExpr(f < ATE_F ? 'happy' : 'shock');
+  const blinking = (f >= 38 && f <= 40) || (f >= 82 && f <= 84) || (f >= 150 && f <= 151);
+  const eyeMat = l1Mat(l1EyesTex(blinking ? 'blink' : (f < ATE_F ? 'happy' : 'wide')), true);
+  if (faceP.eyes.material !== eyeMat) faceP.eyes.material = eyeMat;
 }
 
 /* ---- the goat: lunge / rear-up / bite / retreat-and-chew ---- */
 const HEAD_BASE = {pos: new THREE.Vector3(0, 0.94, 0.53), rotX: 0.38};
 const HEAD_GRAB = {pos: new THREE.Vector3(0, 1.06, 0.56), rotX: 0.62};   /* head cranes DOWN toward the ticket, compensating the rear-up pitch — muzzle keeps the proof's camera-facing read */
 const GOAT_P1 = new THREE.Vector3();   /* wrapper pos at the bite — solved below */
+/* v2 life: before the lunge the goat creeps two small steps closer to
+   the man; after the bite it backs off PAST its start while chewing */
+const GOAT_DIR = new THREE.Vector3(0.58 - GOAT_BASE.x, 0, 1.05 - GOAT_BASE.z).normalize();
+const GOAT_CREEP = GOAT_BASE.clone().addScaledVector(GOAT_DIR, 0.30);
+const GOAT_BACK = GOAT_BASE.clone().addScaledVector(GOAT_DIR, -0.20);
+const CREEP_WINS = [[44, 58], [78, 92]];
+const BACK_WINS = [[122, 132], [136, 146], [148, 156]];
+function goatStepPose(f, wins, n) {
+  let move = 0, prog = 0, active = false;
+  for (const [a, b] of wins) {
+    if (f >= b) move += 1;
+    else if (f > a) { prog = (f - a) / (b - a); active = true; move += prog; break; }
+    else break;
+  }
+  return {
+    k: move / n,
+    bob: active ? Math.sin(Math.PI * prog) * 0.022 : 0,
+    rock: active ? Math.sin(Math.PI * 2 * prog) * 0.030 : 0,
+    swing: active ? Math.sin(Math.PI * 2 * prog) * 0.20 : 0,
+  };
+}
+const earFlickAmp = (f, start) => (f >= start && f <= start + 6) ? Math.sin((f - start) / 6 * Math.PI) : 0;
 function pitchAt(f) {
   if (f < GOAT_F) return 0;
   if (f < ATE_F) { const k = Math.min(1, (f - GOAT_F) / (ATE_F - GOAT_F) * 1.3); return -0.5 * k * k; }   /* rear completes early; last frames are pure stretch */
@@ -993,25 +1097,45 @@ function pitchAt(f) {
 }
 function poseGoat(f) {
   const t = f / FPS;
-  let pos, hp, hrx, jaw = 0.28, hrz = 0;
+  let pos, hp, hrx, jaw = 0.28, hrz = 0, hyaw = 0, roll = 0, legSwing = 0;
+  const flickL = Math.max(earFlickAmp(f, 20), earFlickAmp(f, 88), earFlickAmp(f, 132));
+  const flickR = Math.max(earFlickAmp(f, 54), earFlickAmp(f, 88));
   if (f < GOAT_F) {
-    pos = GOAT_BASE.clone();
+    /* alive at rest: weight shifts, tail wags, ears flick, head turns
+       to the ticket, two sniff dips, two creeping steps closer */
+    const st = goatStepPose(f, CREEP_WINS, 2);
+    pos = GOAT_BASE.clone().lerp(GOAT_CREEP, st.k);
+    pos.y += st.bob + 0.0025 * (1 + Math.sin(t * 1.6));
+    roll = st.rock + 0.018 * Math.sin(t * 0.8);
+    pos.y += Math.abs(roll) * 0.30;   /* roll-dip compensation: lowest point stays >= 0 */
+    legSwing = st.swing;
     hp = HEAD_BASE.pos.clone();
     hrx = HEAD_BASE.rotX + Math.sin(t * 1.7) * 0.02;
-    goat.tail.rotation.z = Math.sin(t * 2.3) * 0.18;
+    hyaw = kf(f, [[0, 0.10], [30, 0.10], [44, -0.38], [92, -0.38], [103, -0.20]]);
+    for (const [a, b] of [[34, 46], [68, 80]]) {
+      if (f > a && f < b) { const p = Math.sin(Math.PI * (f - a) / (b - a)); hrx += 0.13 * p; hp.y -= 0.025 * p; }
+    }
+    goat.tail.rotation.z = Math.sin(t * 3.2) * 0.30;
   } else if (f < ATE_F) {
     const k = (f - GOAT_F) / (ATE_F - GOAT_F), e = k * k;
-    pos = GOAT_BASE.clone().lerp(GOAT_P1, e); pos.y += Math.sin(k * Math.PI) * 0.07;
+    pos = GOAT_CREEP.clone().lerp(GOAT_P1, e); pos.y += Math.sin(k * Math.PI) * 0.07;
     hp = HEAD_BASE.pos.clone().lerp(HEAD_GRAB.pos, e);
     hrx = lerp(HEAD_BASE.rotX, HEAD_GRAB.rotX, e);
+    hyaw = lerp(-0.20, 0, e);
     jaw = lerp(0.28, 0.85, k);
     goat.tail.rotation.z = Math.sin(t * 3.1) * 0.1;
   } else {
-    const kr = easeOut((f - ATE_F) / 25);
+    /* retreat in three backward steps to GOAT_BACK, chewing throughout */
+    const st = goatStepPose(f, BACK_WINS, 3);
+    pos = GOAT_P1.clone().lerp(GOAT_BACK, st.k);
+    pos.y += st.bob;
+    roll = st.rock;
+    pos.y += Math.abs(roll) * 0.30;   /* roll-dip compensation */
+    legSwing = -st.swing;
     const krH = easeOut((f - ATE_F) / 14);   /* head tucks down early, clear of his face */
-    pos = GOAT_P1.clone().lerp(GOAT_BASE, kr);
     hp = HEAD_GRAB.pos.clone().lerp(HEAD_BASE.pos, krH);
     hrx = lerp(HEAD_GRAB.rotX, HEAD_BASE.rotX, krH);
+    hyaw = lerp(0, -0.15, easeOut((f - ATE_F) / 20));
     const env = f < 141 ? 1 : Math.max(0.3, 1 - (f - 141) / 25);
     if (f < ATE_F + 4) jaw = lerp(0.85, 0.30, (f - ATE_F) / 4);
     else jaw = 0.30 + 0.20 * Math.max(0, Math.sin((f - ATE_F) * 0.8)) * env;
@@ -1020,11 +1144,14 @@ function poseGoat(f) {
     goat.tail.rotation.z = Math.sin(t * 6.0) * 0.22 * env;
   }
   goatW.position.copy(pos);
-  goatW.rotation.set(pitchAt(f), 0.55, 0);
+  goatW.rotation.set(pitchAt(f), 0.55, roll);
   goat.head.position.copy(hp);
   goat.head.rotation.x = hrx;
+  goat.head.rotation.y = hyaw;
   goat.head.rotation.z = hrz;
   goat.jaw.rotation.x = jaw;
+  for (const e of goat.ears) e.m.rotation.z = e.bz + e.s * 0.38 * (e.s < 0 ? flickL : flickR);
+  goat.legHips.forEach((h, i) => { h.rotation.x = legSwing * ((i === 0 || i === 3) ? 1 : -1); });
 }
 
 /* ---- the ticket: hand-anchored, then mouth-anchored ---- */
