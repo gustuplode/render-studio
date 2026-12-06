@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="utf-8"><title>How One Cart Stopped an Entire Army — DEMO v5 (5s)</title>
+<html><head><meta charset="utf-8"><title>How One Cart Stopped an Entire Army — DEMO v6 (5s)</title>
 <style>html,body{margin:0;padding:0;background:#000}canvas{display:block}
 #cap{position:absolute;left:0;bottom:140px;width:1080px;text-align:center;z-index:10;
  font-family:Arial,Helvetica,sans-serif;font-weight:900;font-size:63px;line-height:1.22;color:#fff;
@@ -214,6 +214,16 @@ EXPR.softBlink={e:'blink',b:'flat',m:'grit'};
 EXPR.worriedBlink={e:'blink',b:'worried',m:'wavy'};
 EXPR.proudBlink={e:'blink',b:'up',m:'smirk'};
 Object.assign(EXPR_CHEEK,{determinedSoft:0.3,determinedBlink:0.3,softBlink:0.3,worriedBlink:0.2,proudBlink:0.45});
+// demo6 CAST VARIETY: register a variant of a base look under a new key
+// (its OWN LOOKS/SHAPES clones, so partMesh caches stay separate). The
+// base character's face — head shape, hair, mustache, glasses — is
+// inherited untouched; only body/tone parameters change: wide (build),
+// belly (a real lower-belly in the sack profile), headK, faceTone/skin.
+function variantLook(base, key, over={}){
+  LOOKS[key]=Object.assign({}, LOOKS[base], over);
+  SHAPES[key]=Object.assign({}, SHAPES[base], over.shapes||{});
+  return key;
+}
 
 // --- kit canvas helpers (ports) ---
 function polyP(g, pts){ g.moveTo(pts[0][0], pts[0][1]); for(const p of pts.slice(1)) g.lineTo(p[0], p[1]); g.closePath(); }
@@ -301,11 +311,19 @@ function hairPathG(g, who){
   }
   g.closePath();
 }
+// demo6: the head fill for the character currently being painted. The
+// kit paints every head the same near-white ball and keeps Look.skin
+// for bare arms/hands only; the film's cast needs human tone variety
+// INSIDE that one ink style, so a look may carry faceTone (its skin,
+// made readable on the head). drawEyeP's lid slab reads this too —
+// drawHeadG always runs immediately before the face in liveDraw.
+let HEAD_FILL=FACE;
 function drawHeadG(g, who){
   const L=LOOKS[who];
+  HEAD_FILL=L.faceTone??FACE;
   const hp=headPtsG(who), P=()=>polyP(g, hp);
   inkUnderP(g, P);
-  g.beginPath(); P(); g.fillStyle=FACE; g.fill();
+  g.beginPath(); P(); g.fillStyle=HEAD_FILL; g.fill();
   celBandP(g, P, 0.03, -0.035, '#ebe7ee');
   // demo4 volume shading: soft shadow side, hat-brim shadow on the forehead,
   // neck shade — gentle gradients clipped to the head silhouette so the
@@ -314,7 +332,7 @@ function drawHeadG(g, who){
   g.save(); g.beginPath(); P(); g.clip();
   const _sg=g.createLinearGradient(-_rx*0.35,0,_rx*1.05,0);
   _sg.addColorStop(0,'rgba(72,46,30,0)'); _sg.addColorStop(0.7,'rgba(72,46,30,0)');
-  _sg.addColorStop(1,'rgba(72,46,30,0.17)');
+  _sg.addColorStop(1,'rgba(72,46,30,0.22)');
   g.fillStyle=_sg; g.fillRect(-_rx*1.35,-_ry*1.35,_rx*2.7,_ry*2.7);
   if(L.hat){
     const _bg=g.createLinearGradient(0,-_ry*0.62,0,-_ry*0.02);
@@ -322,7 +340,7 @@ function drawHeadG(g, who){
     g.fillStyle=_bg; g.fillRect(-_rx*1.35,-_ry*0.62,_rx*2.7,_ry*0.60);
   }
   const _ng=g.createLinearGradient(0,_ry*0.5,0,_ry*1.05);
-  _ng.addColorStop(0,'rgba(72,46,30,0)'); _ng.addColorStop(1,'rgba(72,46,30,0.13)');
+  _ng.addColorStop(0,'rgba(72,46,30,0)'); _ng.addColorStop(1,'rgba(72,46,30,0.16)');
   g.fillStyle=_ng; g.fillRect(-_rx*1.35,_ry*0.5,_rx*2.7,_ry*0.55);
   g.restore();
   g.beginPath(); P(); inkSP(g);
@@ -443,7 +461,11 @@ function sackPtsG(top, bot, S){
 }
 function drawBodyG(g, who){
   const L=LOOKS[who], top=-SK.TOP, bot=SK.BOT, thin=0.0075;
-  const pts=sackPtsG(top, bot, sackForG(who)), P=()=>polyP(g, pts);
+  const _S=sackForG(who), _belly=L.belly??0;
+  if(_belly>0){ // demo6 fat build: wider at a LOWER max (a belly, not a barrel)
+    _S.m*=1+0.30*_belly; _S.b*=1+0.22*_belly; _S.my+=(0.78-_S.my)*0.65*_belly;
+  }
+  const pts=sackPtsG(top, bot, _S), P=()=>polyP(g, pts);
   inkUnderP(g, P);
   g.beginPath(); P(); g.fillStyle=L.main; g.fill();
   g.save(); g.beginPath(); P(); g.clip();
@@ -684,7 +706,7 @@ function drawEyeP(g, s, P){
   if(P.lidCut>0.02){
     const lidY=cy-ry+P.lidCut*(ry*1.15);
     g.beginPath(); g.rect(cx-rx-0.008, cy-ry-0.010, (rx+0.008)*2, Math.max(0, lidY-(cy-ry-0.010)));
-    g.fillStyle=FACE; g.fill();
+    g.fillStyle=HEAD_FILL; g.fill();
     brushP(g, [cx-0.031, lidY], [cx, lidY+0.0015], [cx+0.031, lidY-0.001], 0.008+P.lidCut*0.003, 0.009+P.lidCut*0.003, 0.004);
   }
 }
@@ -839,8 +861,7 @@ function solveArm2(sx, sy, tx, ty, es=0){
   }
   return {ex:cands[0].x, ey:cands[0].y, fx:sx+dx, fy:sy+dy};
 }
-function solveLeg2(sx, sy, tx, ty, side){
-  const l1=0.182, l2=0.183;
+function solveLeg2(sx, sy, tx, ty, side, l1=0.182, l2=0.183){
   let dx=tx-sx, dy=ty-sy, d=Math.hypot(dx, dy);
   const maxL=(l1+l2)*0.995;
   if(d>maxL){ dx*=maxL/d; dy*=maxL/d; d=maxL; }
@@ -864,9 +885,14 @@ const segAng=(dx, dyUp)=>Math.atan2(dx, -dyUp);
 const CHAR_S = 1.42;
 function makeChar(who, opts={}){
   const L=LOOKS[who], S=opts.scale??CHAR_S;
+  // demo6 proportions: legK lengthens/shortens the LEGS (hip height
+  // follows, torso + head untouched — height variety with NO squash:
+  // the head plane is never scaled non-uniformly).
+  const legK=opts.legK??1, leg1=0.182*legK, leg2=0.183*legK;
+  const upBaseY=SK.FH+(0.395-SK.FH)*legK;
   const g=new THREE.Group(); g.rotation.order='YXZ';
   g.scale.setScalar(S * (L.scale??1));
-  const up=new THREE.Group(); up.position.set(0, 0.395, 0); g.add(up);
+  const up=new THREE.Group(); up.position.set(0, upBaseY, 0); g.add(up);
   const headG=new THREE.Group(); headG.position.set(0, 1.09-0.395, 0); up.add(headG);
   const faceSlide=new THREE.Group(); headG.add(faceSlide);
   // head + hat/helmet
@@ -878,7 +904,7 @@ function makeChar(who, opts={}){
   let liveDraw=null;
   let headMesh;
   if(opts.liveFace){
-    const _w=SK.RX*2.8, _h=SK.RY*3.0, _ax=SK.RX*1.4, _ay=SK.RY*1.6, _ppm=1500;
+    const _w=SK.RX*2.8, _h=SK.RY*3.0, _ax=SK.RX*1.4, _ay=SK.RY*1.6, _ppm=opts.facePpm??1500;
     const _c=document.createElement('canvas'); _c.width=Math.ceil(_w*_ppm); _c.height=Math.ceil(_h*_ppm);
     const _g=_c.getContext('2d'); _g.lineJoin='round'; _g.lineCap='round';
     const _tex=new THREE.CanvasTexture(_c); _tex.colorSpace=THREE.SRGBColorSpace; _tex.anisotropy=8;
@@ -942,20 +968,22 @@ function makeChar(who, opts={}){
     const elG=new THREE.Group(); elG.position.set(0, -SK.UA, 0); shG.add(elG);
     const fa=limb(armKinds[1], SK.FA, elG, 0.032);
     const hands={};
+    const handCol = big ? L.skin : (L.skinHands ? L.skin : LIMBC);   // demo6: tone reaches the hands
     for(const hk of ['fist','open','point','thumb']){
-      const hm=partMesh(0.14, 0.16, 0.07, 0.075, 700, handDraw(hk, big?L.skin:LIMBC), `hand:${hk}:${big?'big':'std'}`);
+      const hm=partMesh(0.14, 0.16, 0.07, 0.075, 700, handDraw(hk, handCol), `hand:${hk}:${handCol}`);
       hm.position.z=0.036; hm.visible=false; g.add(hm); hands[hk]=hm;
     }
     arms[side]={shG, elG, ua, fa, hands, kind:'fist', sgn};
     const hipG=new THREE.Group(); g.add(hipG);
-    const th=limb('leg', 0.182, hipG, 0.004);
-    const knG=new THREE.Group(); knG.position.set(0, -0.182, 0); hipG.add(knG);
-    const sh2=limb('shin', 0.183, knG, 0.006);
+    const th=limb('leg', leg1, hipG, 0.004);
+    const knG=new THREE.Group(); knG.position.set(0, -leg1, 0); hipG.add(knG);
+    const sh2=limb('shin', leg2, knG, 0.006);
     const footM=partMesh(0.19, 0.11, 0.075, 0.028, 700, footDraw(L.shoe), 'foot:'+L.shoe);
     footM.position.z=0.008; g.add(footM);
     legs[side]={hipG, knG, th, sh2, footM, sgn};
   }
   const C={who, g, up, headG, faceSlide, bodyMesh, hatMesh, headMesh, arms, legs,
+    leg1, leg2, upBaseY,
     expr:'neutral', vis:'M', gaze:[0,0],
     _fade:null, _live: !!opts.liveFace,
     // ---- face control ----
@@ -1064,7 +1092,7 @@ function makeChar(who, opts={}){
     },
     setLeg(side, ax, ay){ // ankle target, canvas coords; ay measured DOWN from ground origin (ground = -0.0 line: ankle rest ay = -SK.FH is WRONG — see stand())
       const Lg=this.legs[side], hip=this._hip(side);
-      const r=solveLeg2(hip.x, hip.y, ax, ay, Lg.sgn);
+      const r=solveLeg2(hip.x, hip.y, ax, ay, Lg.sgn, this.leg1, this.leg2);
       Lg.hipG.position.set(hip.x, -hip.y, hip.z-0.004);
       Lg.hipG.rotation.z=segAng(r.kx-hip.x, -(r.ky-hip.y));
       Lg.knG.rotation.z=segAng(r.ax-r.kx, -(r.ay-r.ky)) - Lg.hipG.rotation.z;
@@ -1339,6 +1367,27 @@ const THETA3=[0], OMEGA3=[0.26];
     THETA3.push(th); OMEGA3.push(w);
   }
 }
+// demo6: the STOPPED crank. Same torque integrator, but at f48-61 his
+// effort torque dies away (he hears the army / sees the hill) and after
+// f66 the wheel is HELD — theta constant for the rest of the demo,
+// including the point beat (f104-149) where the peg must be exactly
+// where his hand returns to it. Used ONLY by shot1/shot1b via
+// poseCrank's thetaArr; the film's later shots keep THETA3.
+const THETA6=[0], OMEGA6=[0.26];
+{
+  let th=0, w=0.26;
+  const I=12, C=0.88, TAU_L=0.095, TAU_B=0.21, TAU_P=0.50;
+  for(let f=1; f<=CRANK_END; f++){
+    const peak=Math.pow(Math.max(0, Math.cos((PSI0+th)-PSI_POWER)), 2);
+    let ease=(1-0.30*ss01(50,64,f)) * (1-0.985*ss01(48,61,f));
+    if(f>65) ease=0;
+    const tauE=(TAU_B+TAU_P*peak)*ease;
+    w += (tauE-TAU_L-C*w)/I;
+    if(f>66) w=0;
+    th += w;
+    THETA6.push(th); OMEGA6.push(w);
+  }
+}
 const HEM3=[], HAT3=[], CARTY3=[], CARTZ3=[], VIBZ3=[], VIBY3=[];
 {
   const sig=(th)=>{
@@ -1419,8 +1468,8 @@ const CHIP3=[];
   }
 }
 const _cm=new THREE.Matrix4(), _cq=new THREE.Quaternion(), _ce=new THREE.Euler(), _cv=new THREE.Vector3(), _cs=new THREE.Vector3();
-function applyChips(f){
-  const a=CHIP3[Math.min(f, CRANK_END)] || [];
+function applyChips(f, arr){
+  const a=(arr??CHIP3)[Math.min(f, CRANK_END)] || [];
   const n=Math.min(CHIP_MAX, (a.length/7)|0);
   for(let i=0;i<n;i++){
     _ce.set(a[i*7+3], a[i*7+4], a[i*7+5]); _cq.setFromEuler(_ce);
@@ -1429,6 +1478,55 @@ function applyChips(f){
     _cm.compose(_cv,_cq,_cs); chipMesh.setMatrixAt(i,_cm);
   }
   chipMesh.count=n; chipMesh.instanceMatrix.needsUpdate=true;
+}
+// demo6 chips for the STOPPED crank: the same particle sim re-run on
+// OMEGA6 with the same seed — identical to CHIP3 while the effort
+// profiles match (f<48), then the spawn dies with the wheel (~f60)
+// and the bed keeps only settled chips.
+const CHIP6=[];
+{
+  const dt=1/30;
+  const rng6 = mulberry32(20261205);
+  let chips=[];
+  const snap=()=>{ const a=[]; for(const p of chips) a.push(p.x,p.y,p.z,p.rx,p.ry,p.rz,p.s); CHIP6.push(a); };
+  snap();
+  for(let f=1; f<=CRANK_END; f++){
+    if(OMEGA6[f]>0.05 && f<312){
+      const n=2+(rng6()<0.45?1:0);
+      for(let i=0;i<n && chips.length<CHIP_MAX;i++){
+        const a=rng6()*Math.PI*2, r0=0.02+rng6()*0.03;
+        chips.push({
+          x:AX+Math.cos(a)*r0, y:SHAFT_Y+Math.sin(a)*r0, z:2.33-rng6()*0.03,
+          vx:Math.cos(a)*(0.25+rng6()*0.5), vy:0.5+rng6()*1.1, vz:-(0.35+rng6()*0.75),
+          rx:rng6()*6.28, ry:rng6()*6.28, rz:rng6()*6.28,
+          wx:(rng6()-0.5)*22, wy:(rng6()-0.5)*22, wz:(rng6()-0.5)*22,
+          s:0.010+rng6()*0.013, rest:false, restAge:0, life:0 });
+      }
+    }
+    const alive=[];
+    for(const p of chips){
+      p.life++;
+      if(!p.rest){
+        p.vy-=9.8*dt;
+        p.x+=p.vx*dt; p.y+=p.vy*dt; p.z+=p.vz*dt;
+        p.rx+=p.wx*dt; p.ry+=p.wy*dt; p.rz+=p.wz*dt;
+        const onBed = Math.abs(p.x)<0.66 && p.z>0.0 && p.z<2.42;
+        const floorY = (onBed? 0.705 : 0.015) + p.s*0.3;
+        if(p.y<floorY && p.vy<0){
+          p.y=floorY;
+          if(Math.abs(p.vy)>0.45){ p.vy=-p.vy*0.35; p.vx*=0.65; p.vz*=0.65; p.wx*=0.5; p.wy*=0.5; p.wz*=0.5; }
+          else { p.rest=true; p.vy=0; p.vx=0; p.vz=0; }
+        }
+        if(p.z<-1.5 || p.y<-0.5) continue;
+      } else {
+        p.restAge++;
+        if(p.restAge>42) p.s*=0.90;
+      }
+      if(p.life<400 && p.s>0.0025) alive.push(p);
+    }
+    chips=alive;
+    snap();
+  }
 }
 
 // ---------- SCENE B: the hill, his fort, the valley (demo3 world) ----------
@@ -1707,7 +1805,7 @@ function gaitPose(C, bodyPos, tan, right, s, stepL, lift, groundFn, bobAmp=0.016
   C.g.position.set(bodyPos.x, groundFn(bodyPos.x, bodyPos.z), bodyPos.z);
   if(camPos) C.faceCam(camPos);
   C.g.updateMatrixWorld(true);
-  C.up.position.y = 0.395 - bobAmp*(0.5-0.5*Math.cos(4*Math.PI*s/stepL));
+  C.up.position.y = C.upBaseY - bobAmp*(0.5-0.5*Math.cos(4*Math.PI*s/stepL));
   for(const [side, k] of [['R',0],['L',1]]){
     const sideOff = k===0 ? -0.11 : 0.11;
     const rel=(s-0.5*k*stepL)/stepL;
@@ -1785,27 +1883,65 @@ for(const [who, x, z, seed] of [['youngman',-2.05,1.55,1],['rancher',2.15,1.05,2
   const shield=shieldMesh(); C.g.add(shield); shield.visible=false;
   sharpCast.push({C, sword, stone, seed, x, z, spear, shield});
 }
-// scene B cast
+const STEP_L=0.62;   // (moved up: the demo6 cast below derives gaits from it)
+// scene B cast — demo6: ONE kit style, HUMAN variety. Every supporting
+// character is a variant of a kit look (his own face — head shape, hair,
+// mustache, glasses — inherited untouched) with his own body: height
+// (overall scale + leg length), build (sack width + belly), tone.
+variantLook('cop', 'copS', {wide:1.30});                                   // commander: stockier
+variantLook('youngman', 'ymS', {headK:1.07});                               // short soldier
+variantLook('rancher', 'ranF', {wide:1.52, belly:1.0});                     // fat soldier
+variantLook('magee', 'magD', {faceTone:'#7c4a26', skin:'#7c4a26',          // dark-skinned soldier
+  skinHands:true, hair:'#241a14'});
 const goldmanB = makeChar('goldman', {liveFace:true});
 goldmanB.g.position.set(0.75, terrainH(0.75,2.55), 2.55); scene2.add(goldmanB.g);
-const captainB = makeChar('man');
-captainB.g.position.set(-1.1, terrainH(-1.1,2.3), 2.3); scene2.add(captainB.g);
-const escortB=[];
-for(const [who, x, z] of [['youngman',-1.75,2.75],['rancher',-0.45,2.85]]){
-  const C=makeChar(who, {helmet:true});
-  C.g.position.set(x, terrainH(x,z), z); scene2.add(C.g);
-  escortB.push(C);
-}
-// the army: 42 kit soldiers, one pool for march / charge / packed / finale
-const ARMY_LOOKS=['youngman','rancher','magee','preacher'];
+const commanderB = makeChar('copS', {liveFace:true, facePpm:900, legK:0.96});
+commanderB.g.position.set(-1.55, terrainH(-1.55,2.35), 2.35); scene2.add(commanderB.g);
+const captainB = makeChar('man', {liveFace:true, facePpm:900, scale:CHAR_S*1.05, legK:1.10});
+captainB.g.position.set(-0.95, terrainH(-0.95,2.95), 2.95); scene2.add(captainB.g);
+const shortB = makeChar('ymS', {liveFace:true, facePpm:800, helmet:true, scale:CHAR_S*0.90, legK:0.88});
+shortB.g.position.set(-0.30, terrainH(-0.30,2.55), 2.55); scene2.add(shortB.g);
+const fatB = makeChar('ranF', {liveFace:true, facePpm:800, helmet:true, legK:0.93});
+fatB.g.position.set(0.30, terrainH(0.30,3.05), 3.05); scene2.add(fatB.g);
+const darkB = makeChar('magD', {liveFace:true, facePpm:800, helmet:true});
+darkB.g.position.set(1.45, terrainH(1.45,2.95), 2.95); scene2.add(darkB.g);
+const gateB=[commanderB, captainB, shortB, fatB, darkB];
+// the army: 42 kit soldiers, one pool for march / charge / packed /
+// finale — demo6: an 8-variant palette (mixed heights, builds, tones)
+// shared across the pool, so the ranks read as men, not clones, while
+// the texture cache stays small. Gait parameters ride along per
+// soldier (see armyMarchPose): stride from leg length, bob/sway/lift
+// from build.
+const ARMY_VARIANTS=[
+  {base:'youngman', s:1.00, legK:1.00, over:{}},                                        // normal
+  {base:'rancher',  s:1.07, legK:1.10, over:{wide:1.16}},                               // tall
+  {base:'magee',    s:0.93, legK:0.90, over:{wide:0.95, headK:1.05}},                   // short
+  {base:'preacher', s:1.01, legK:0.95, over:{wide:1.38, belly:0.9}},                    // fat
+  {base:'youngman', s:1.04, legK:1.06, over:{wide:0.88}},                               // tall, thin
+  {base:'rancher',  s:0.95, legK:0.93, over:{wide:1.30, belly:0.7}},                    // short, fat
+  {base:'magee',    s:1.02, legK:1.02, over:{faceTone:'#7c4a26', skin:'#7c4a26', skinHands:true, hair:'#241a14'}}, // dark tone
+  {base:'preacher', s:0.97, legK:0.97, over:{wide:0.98}},                               // normal
+];
+ARMY_VARIANTS.forEach((v,i)=>{ v.key=variantLook(v.base, 'armV'+i, v.over); });
 const army=[];
 for(let i=0;i<42;i++){
-  const C=makeChar(ARMY_LOOKS[i%4], {helmet:true});
+  const v=ARMY_VARIANTS[(i*5+((i/8)|0))%8];
+  const C=makeChar(v.key, {helmet:true, liveFace:true, facePpm:520,
+    scale:CHAR_S*v.s, legK:v.legK});
   scene2.add(C.g);
   const spear=spearMesh(); C.g.add(spear);
   const shield=shieldMesh(); C.g.add(shield);
+  const belly=LOOKS[v.key].belly??0;
   army.push({C, spear, shield, rank:(i/3)|0, file:i%3, seed:rngF()*10,
-    fallAt:-1, slot:null});
+    fallAt:-1, slot:null, v,
+    // per-body gait (parameterized from the body, see report): stride
+    // follows leg length, cadence = speed / stride, the fat carry
+    // more bob + sway and lift their feet less, the tall stride long
+    // and flat.
+    stepL6:STEP_L*v.legK*v.s,
+    bob6:0.016*(1+0.55*belly)*(1.10-0.35*(v.s-0.93)/0.14*0.5),
+    sway6:belly>0 ? 0.055 : 0.020,
+    lift6:0.085*v.legK*(belly>0 ? 0.72 : 1.0)});
 }
 function gearPose(sol, swing=0){
   // spear upright in the right hand, shield on the left arm
@@ -1825,7 +1961,25 @@ function soldierArmsMarch(C, s, stepL){
   C.setArmAng('R', 0.30+0.05*Math.sin(ph), -0.55, 'fist');
   C.setArmAng('L', -0.38+0.05*Math.sin(ph+Math.PI), -0.85, 'fist');
 }
-const STEP_L=0.62, MARCH_V=0.85, HEAD_D0=10.0;
+const MARCH_V=0.85, HEAD_D0=10.0;
+/** demo6: every marching soldier runs the procedural face too —
+    determined, effort breathing with HIS OWN stride phase, pupils
+    forward on the fort, blinks on his own seeded cycle. Pure function
+    of (sol, f, s): chunk-safe. */
+function faceTrackSoldier(sol, f, s){
+  const ph=2*Math.PI*s/sol.stepL6;
+  const cyc=(f + (sol.seed*37)%53) % 89;
+  const blink=blinkPulse(cyc, 3);
+  const effort=0.5+0.5*Math.sin(ph);
+  sol.C.setLiveFace(FP({
+    browIn:0.017, browMid:0.001, browOut:-0.012,
+    lidCut:0.46+0.10*effort, blink,
+    pupX:0.0005, pupY:0.0032,
+    mMode:'grit', mW:0.042, mOpen:0.04+0.05*effort, mPart:0.004,
+    cheek:0.24+0.12*effort, cheekLift:0.30, cheekSquash:0.20,
+    fx:0, fy:0.0012*Math.sin(ph*0.5+sol.seed),
+  }));
+}
 function armyMarchPose(f, speed=MARCH_V, s0=0){
   const adv=speed*Math.max(0,(f-65))/30 + s0;
   for(let i=0;i<30;i++){
@@ -1836,9 +1990,13 @@ function armyMarchPose(f, speed=MARCH_V, s0=0){
     let px=-tan.z, pz=tan.x; const il=1/Math.hypot(px,pz); px*=il; pz*=il;
     const fo=[-0.55,0,0.55][sol.file];
     const bp={x:pos.x+px*fo, z:pos.z+pz*fo};
-    gaitPose(C, bp, tan, {x:px, z:pz}, s, STEP_L, 0.085, terrainH, 0.016, camera2.position);
-    soldierArmsMarch(C, s+sol.seed*0.0, STEP_L);
+    // demo6 per-body gait: HIS stride/bob/lift, plus a mass sway the
+    // analytic pose doesn't carry (fat sway widest, phase = his cycle)
+    gaitPose(C, bp, tan, {x:px, z:pz}, s, sol.stepL6, sol.lift6, terrainH, sol.bob6, camera2.position);
+    C.up.rotation.z=sol.sway6*Math.sin(2*Math.PI*s/sol.stepL6 + sol.seed);
+    soldierArmsMarch(C, s, sol.stepL6);
     gearPose(sol);
+    faceTrackSoldier(sol, f, s);
   }
 }
 // packed crowd slots (the field below the fort terrace)
@@ -1853,7 +2011,7 @@ function armyPackedPose(f, opts={}){
     C.g.visible=true;
     C.g.position.set(sl.x, terrainH(sl.x, sl.z), sl.z);
     C.faceCam(camera2.position);
-    C.up.position.y=0.395;
+    C.up.position.y=C.upBaseY;
     C.up.position.x=0.004*Math.sin(f*0.05+sol.seed*3);
     C.headG.rotation.y=0.10*Math.sin(f*0.03+sol.seed*5);
     standOn(C, 0.13, terrainH);
@@ -1869,7 +2027,7 @@ function armyPackedPose(f, opts={}){
       const u=ss01(sol.fallAt, sol.fallAt+11, f);
       const over=u<0.85 ? u*1.02 : 1.02-0.06*Math.sin((u-0.85)/0.15*Math.PI);
       C.g.rotation.x=-1.25*over;
-      C.up.position.y=0.395-0.05*u;
+      C.up.position.y=C.upBaseY-0.05*u;
     } else {
       C.g.rotation.x=0;
     }
@@ -2031,12 +2189,13 @@ function setCamB(f, p, t, p2, t2, f0, f1){
   camera2.updateMatrixWorld(true);
 }
 const _gw=new THREE.Vector3();
+const _v6=new THREE.Vector3();
 let lastDPx=0;
 /** The approved crank performance (demo3 shot 1), now on the factory
     goldman: torque theta, springs, chips, fist solved onto the live grip
     point every frame; steady fist on the cart rail. */
 function poseCrank(f, C, opts={}){
-  const th=THETA3[Math.min(f,CRANK_END)];
+  const th=(opts.thetaArr??THETA3)[Math.min(f,CRANK_END)];
   const psi=PSI0+th;
   crankGroup.rotation.z=th;
   smallGear.rotation.z=0.24+th;
@@ -2052,7 +2211,7 @@ function poseCrank(f, C, opts={}){
   C.up.rotation.x=0.045+0.095*effP;
   C.up.rotation.z=0.034*rock;
   C.up.position.x=0.009*rock;
-  C.up.position.y=0.395-0.010*effP;
+  C.up.position.y=C.upBaseY-0.010*effP;
   C.bodyMesh.rotation.z=0.012*HEM3[f]; C.bodyMesh.rotation.x=0.010*HEM3[f];
   if(C.hatMesh) C.hatMesh.rotation.x=HAT3[f];
   const lift=opts.lift??0;
@@ -2098,7 +2257,7 @@ function poseCrank(f, C, opts={}){
   const rl=C.toLocal(-0.45, 0.70+CARTY3[f], 0.08);
   C.setArm(steadySide, rl.x, rl.y+0.030, 'fist', null, steadySide==='R'?1:-1);
   C.stand(0.11);
-  applyChips(f);
+  applyChips(f, opts.chipArr);
   const gp=_gw.clone().project(camera);
   const he=C.armEnd(crankSide);
   const fw=C.toWorld(he.x, he.y+0.008, he.z);
@@ -2138,7 +2297,7 @@ function blinkPulse(f, s){ const t=(f-s)/3; return (t>=0&&t<=1) ? Math.sin(t*Mat
     crossfade (mMix) into the worried set. Blinks at f12/f46/f60.
     No canvas swaps, no frozen holds. */
 function faceTrackA(f, effP){
-  const C=goldmanA, th=THETA3[Math.min(f,CRANK_END)], psi=PSI0+th;
+  const C=goldmanA, th=THETA6[Math.min(f,CRANK_END)], psi=PSI0+th;
   const eff=0.5+0.5*Math.cos(psi-PSI_POWER), eP=eff*eff;
   const lift=ss01(54,64,f), mix=ss01(56,63,f);
   const blink=Math.max(blinkPulse(f,12), blinkPulse(f,46), blinkPulse(f,60)*0.9);
@@ -2167,15 +2326,20 @@ function faceTrackA(f, effP){
 function shot1(f){
   const u=ss01(0,64,f);
   camera.position.lerpVectors(CAM1_P0, CAM1_P1, u);
-  camera.lookAt(_cam1T.lerpVectors(CAM1_T0, CAM1_T1, u));
+  // demo6: as he stops and looks up (f52-64) the camera arcs a touch
+  // wider/higher with him — the move is motivated by the look, and the
+  // camera is still travelling on the cut.
+  const la=ss01(52,64,f);
+  camera.position.x+=-0.10*la; camera.position.y+=0.05*la;
+  camera.lookAt(_cam1T.lerpVectors(CAM1_T0, CAM1_T1, u).add(_v6.set(0, 0.045*la, 0)));
   camera.updateMatrixWorld(true);
   goldmanA.faceCam(camera.position);
-  const th=THETA3[Math.min(f,CRANK_END)], psi=PSI0+th;
+  const th=THETA6[Math.min(f,CRANK_END)], psi=PSI0+th;
   const eff=0.5+0.5*Math.cos(psi-PSI_POWER), effP=eff*eff;
   // torso bias: quarter-turned into the work, breathing with the stroke
   goldmanA.g.rotation.y+=-0.06+0.05*Math.sin(th-0.7);
   faceTrackA(f, effP);
-  poseCrank(f, goldmanA, {lift: ss01(54,64,f), v5:true,
+  poseCrank(f, goldmanA, {lift: ss01(54,64,f), v5:true, thetaArr:THETA6, chipArr:CHIP6,
     lookYaw:-0.22*ss01(54,64,f), lookPitch:-0.10*ss01(54,64,f)});
   goldmanA.updateFace(f);
 }
@@ -2210,6 +2374,32 @@ function faceTrackB(f){
     fx: lerp(0.006, 0.001, r), fy: 0.002,
   }));
 }
+/** demo6: the gate group's faces — every man runs the procedural
+    system with his own worry: the commander stern (grit under the
+    worry), the captain plain worried, the short soldier anxious, the
+    fat soldier breathing hard, the dark soldier grim-set. Pure
+    functions of f (chunk-safe). */
+function faceTrackGate(C, f, o){
+  const blink=Math.max(blinkPulse(f,o.b1), o.b2?blinkPulse(f,o.b2):0);
+  const br=0.0009*Math.sin(f*0.19+o.ph);
+  C.setLiveFace(FP({
+    browIn:o.browIn+br, browMid:o.browMid, browOut:o.browOut,
+    lidCut:o.lid, blink,
+    pupX:o.pupX+0.0008*Math.sin(f*0.11+o.ph), pupY:o.pupY,
+    mMode:'grit', mMix:o.mix, wavy:o.wavy??0,
+    mW:o.mW??0.034, mOpen:o.mOpen??0, mPart:o.mPart??0.003,
+    cheek:o.cheek, cheekLift:o.cheekLift??0.3, cheekSquash:o.cheekSquash??0.1,
+    fx:o.fx??0.004, fy:(o.fy??0.002)+(o.breath??0.0008)*Math.sin(f*0.16+o.ph),
+  }));
+}
+const GATE_FACES=[
+  // C, params, headYaw, headPitch, lean
+  [commanderB, {browIn:-0.006,browMid:-0.002,browOut:0.002,lid:0.34,pupX:-0.005,pupY:-0.001,mix:0.35,wavy:0.5,mW:0.040,mPart:0.005,cheek:0.24,b1:92,ph:0.7}, -0.15, -0.04, 0.010],
+  [captainB,   {browIn:-0.022,browMid:-0.008,browOut:0.011,lid:0.15,pupX:-0.006,pupY:-0.002,mix:1,wavy:0.85,mW:0.032,cheek:0.21,b1:78,ph:2.1}, -0.28, 0.03, -0.012],
+  [shortB,     {browIn:-0.027,browMid:-0.010,browOut:0.014,lid:0.08,pupX:-0.006,pupY:-0.003,mix:1,wavy:0.95,mW:0.030,cheek:0.19,b1:83,b2:99,ph:3.9}, -0.20, 0.06, -0.020],
+  [fatB,       {browIn:-0.020,browMid:-0.007,browOut:0.010,lid:0.20,pupX:-0.005,pupY:-0.001,mix:1,wavy:0.8,mW:0.034,mOpen:0.10,cheek:0.27,cheekLift:0.4,b1:90,ph:5.3,breath:0.0022}, -0.17, 0.02, 0.026],
+  [darkB,      {browIn:-0.014,browMid:-0.004,browOut:0.006,lid:0.30,pupX:-0.005,pupY:-0.002,mix:0.55,wavy:0.6,mW:0.036,mPart:0.004,cheek:0.23,b1:80,ph:1.4}, -0.24, 0.0, 0.006],
+];
 function shot2(f){
   const u=(f-65)/(164-65), ue=u*u*(3-2*u);
   camera2.position.lerpVectors(CAM2_A, CAM2_B, ue);
@@ -2218,11 +2408,21 @@ function shot2(f){
   flagMesh.rotation.y=0.25*Math.sin(f*0.11)+0.1;
   for(let i=30;i<42;i++) army[i].C.g.visible=false;
   armyMarchPose(f);
-  // terrace cast stands and watches
-  for(const C of [goldmanB, captainB, ...escortB]){
+  // terrace cast stands and watches — demo6: five different men, each
+  // with his own posture (head turned toward the column at his own
+  // angle — nobody flat-on to camera) and his own worried face.
+  goldmanB.g.visible=true; goldmanB.faceCam(camera2.position); standOn(goldmanB, 0.12, terrainH);
+  hangArms(goldmanB, 0.02*Math.sin(f*0.05));
+  goldmanB.headG.rotation.y=-0.20+0.03*Math.sin(f*0.05);   // turned to the column: volume, not a card
+  goldmanB.headG.rotation.x=0.04;
+  faceTrackB(f); goldmanB.updateFace(f);
+  for(const [C, fp, hy, hp, lean] of GATE_FACES){
     C.g.visible=true; C.faceCam(camera2.position); standOn(C, 0.12, terrainH);
     hangArms(C, 0.02*Math.sin(f*0.05+C.g.position.x));
-    if(C===goldmanB) faceTrackB(f); else F(C,'neutral');
+    C.up.rotation.z=lean + (C===fatB ? 0.012*Math.sin(f*0.16) : 0);
+    C.headG.rotation.y=hy+0.02*Math.sin(f*0.045+fp.ph);
+    C.headG.rotation.x=hp;
+    faceTrackGate(C, f, fp);
     C.updateFace(f);
   }
   applyDustB(f);
@@ -2242,11 +2442,12 @@ const DUST3={};
     const adv=MARCH_V*Math.max(0,(f-65))/30;
     for(let si=0; si<30; si++){
       const rank=(si/3)|0, s=HEAD_D0 - rank*STEP_L + adv;
+      const slD=army[si].stepL6;   // demo6: dust plants follow HIS stride
       for(const k of [0,1]){
         const key=si*2+k;
-        const idx=Math.floor((s+0.30*STEP_L-0.5*k*STEP_L)/STEP_L);
+        const idx=Math.floor((s+0.30*slD-0.5*k*slD)/slD);
         if(prevIdx.has(key) && idx>prevIdx.get(key)){
-          const plant=(idx+0.5*k)*STEP_L;
+          const plant=(idx+0.5*k)*slD;
           const fp=pathAt(plant);
           const {tan}=pathAt(s);
           let px=-tan.z, pz=tan.x; const il=1/Math.hypot(px,pz); px*=il; pz*=il;
@@ -2285,6 +2486,120 @@ function applyDustB(f){
     _cm.compose(_cv,_cq,_cs); dustMesh.setMatrixAt(i,_cm);
   }
   dustMesh.count=n; dustMesh.instanceMatrix.needsUpdate=true;
+}
+// ---- S1b: THE POINT (f104-149) — scene A again, demo6 order 6.
+// The crank is STOPPED (THETA6 held since ~f62). On "an army is
+// marching straight for" the crank hand LEAVES the peg — a chosen
+// action: anticipation dip (f104-108), the turn + point swing
+// (f108-116), the hold with emphasis jabs on "marching" (f124) and
+// "straight" (f137), a follow-through settle, then he turns back and
+// RE-GRIPS the peg (f141-148, verified by the projection measure).
+const CAM1B_P0=new THREE.Vector3(-2.62,1.52,-1.74), CAM1B_P1=new THREE.Vector3(-2.18,1.38,-1.38);
+const CAM1B_T0=new THREE.Vector3(-0.05,1.02,0.30), CAM1B_T1=new THREE.Vector3(-0.20,1.12,0.12);
+function jabPulse(f, s){ const t=(f-s)/5; return (t>=0&&t<=1) ? Math.sin(t*Math.PI) : 0; }
+function faceTrack1b(f){
+  const C=goldmanA;
+  const out=ss01(108,116,f), back=ss01(140,148,f);
+  const jab=Math.max(jabPulse(f,124), jabPulse(f,137));
+  const L3=(a,b,c)=>lerp(lerp(a,b,out),c,back);
+  const blink=Math.max(blinkPulse(f,107), blinkPulse(f,133)*0.85);
+  const br=0.0011*Math.sin(f*0.21);
+  C.setLiveFace(FP({
+    browIn:  L3(-0.022, -0.028, 0.018)+br,
+    browMid: L3(-0.008, -0.034, 0.002),
+    browOut: L3(0.011, -0.016, -0.012),
+    lidCut:  L3(0.14, 0.07, 0.52),
+    blink,
+    pupX: L3(-0.0068, -0.0078, 0.0035),
+    pupY: L3(-0.0038, -0.0042, 0.0028),
+    mMode:'grit',
+    mMix: L3(1, 0.15, 0),
+    wavy: 0.9,
+    mW: L3(0.032, 0.046, 0.048),
+    mOpen: L3(0, 0.45+0.35*jab, 0.08),
+    mPart: L3(0.003, 0.016, 0.005),
+    cheek: L3(0.22, 0.30, 0.34),
+    cheekLift: L3(0.35, 0.50, 0.55),
+    cheekSquash: L3(0.10, 0.20, 0.35),
+    fx: L3(0.013, 0.016, 0.002),
+    fy: 0.004,
+  }));
+}
+function shot1b(f){
+  const u=ss01(104,149,f), ue=u*u*(3-2*u);
+  camera.position.lerpVectors(CAM1B_P0, CAM1B_P1, ue);
+  camera.lookAt(_cam1T.lerpVectors(CAM1B_T0, CAM1B_T1, ue));
+  camera.updateMatrixWorld(true);
+  const C=goldmanA;
+  C.g.visible=true;
+  C.faceCam(camera.position);
+  const out=ss01(108,116,f), back=ss01(140,148,f), turn=out*(1-back);
+  const jab=Math.max(jabPulse(f,124), jabPulse(f,137));
+  const ant=ss01(103,108,f)*(1-out);                       // anticipation dip
+  const ft=(f>116&&f<132) ? Math.sin((f-116)*0.55)*Math.exp(-(f-116)*0.18) : 0;  // follow-through settle
+  C.g.rotation.y+=0.34*turn;
+  // crank rig HELD at the stopped angle; springs + chips at their settled state
+  const th=THETA6[THETA6.length-1], psi=PSI0+th;
+  crankGroup.rotation.z=th; smallGear.rotation.z=0.24+th; bigGear.rotation.z=-th;
+  const adv=PITCH*th/(Math.PI*2);
+  shaftGroup.rotation.z=-th; shaftGroup.position.z=GEAR_Z+adv;
+  cartGroup.position.y=CARTY3[64]; cartGroup.rotation.z=CARTZ3[64];
+  boardGroup.position.set(BOARD_HOME.x, BOARD_HOME.y+VIBY3[64], BOARD_HOME.z+VIBZ3[64]);
+  boardGroup.rotation.x=0;
+  // body: torso carries the turn (v5 rule), head completes it
+  C.up.rotation.y=-0.40*turn;
+  C.up.rotation.x=0.05+0.04*turn+0.035*jab+0.010*ft;
+  C.up.rotation.z=0.03*turn;
+  C.up.position.x=-0.013*turn;
+  C.up.position.y=C.upBaseY-0.004*turn-0.003*jab-0.006*ant;
+  C.bodyMesh.rotation.z=0.012*HEM3[64]; C.bodyMesh.rotation.x=0.010*HEM3[64];
+  if(C.hatMesh) C.hatMesh.rotation.x=HAT3[64];
+  C.headG.rotation.y=-0.20*turn+0.02*Math.sin(f*0.3)*turn;
+  C.headG.rotation.x=-0.05*turn-0.02*jab+0.05*ant+0.03*ft;
+  C.headG.rotation.z=0.03*turn;
+  C.g.updateMatrixWorld(true);
+  // ARM STAGING (fixed after the first proof stills): the point is
+  // done by the RAIL-side arm — it already lives on the hill side, so
+  // the point reads in open space with NO cross-body reach (the crank
+  // arm pointing across the torso read as an X in the f118 proof).
+  // The crank hand's job is the RELEASE: it opens and lifts clear of
+  // the peg (a chosen let-go, hovering by the wheel), then closes
+  // back ONTO the peg for the re-grip.
+  _gw.set(AX+CRANK_R*Math.cos(psi), CRANK_Y+CRANK_R*Math.sin(psi), GZ);
+  const gl=C.toLocal(_gw.x,_gw.y,_gw.z);
+  const crankSide=gl.x>=0?'R':'L', steadySide=gl.x>=0?'L':'R';
+  const rel=ss01(110,117,f)*(1-ss01(139,146,f));       // release amount
+  const rg2=ss01(141,148,f);                            // rail hand's return
+  // crank hand: grip -> open hover beside the wheel -> grip again
+  // (local target is 2D: up = smaller y; the lift toward the viewer
+  // rides the hand-plane offset)
+  const cg=C.toLocal(_gw.x,_gw.y,_gw.z);
+  C.setArm(crankSide, cg.x, cg.y-0.11*rel,
+    (rel>0.3&&rel<0.97)?'open':'fist', cg.z+0.09*rel, crankSide==='R'?1:-1);
+  // rail hand: rail -> POINT (frame-left, up, slightly toward camera
+  // so the hand clears the silhouette into open sky) -> rail. The
+  // offset is anchored at SHOULDER height — anchoring at the ground
+  // put the "up" point at hip level in the first proof.
+  _v6.set(-0.85, 0.62, 0.30).applyQuaternion(camera.quaternion).add(C.g.position);
+  _v6.y += 1.32;
+  const railW={x:-0.45, y:0.70+CARTY3[64], z:0.08};
+  let tx=lerp(railW.x,_v6.x,out), ty=lerp(railW.y,_v6.y,out), tz=lerp(railW.z,_v6.z,out);
+  tx=lerp(tx,railW.x,rg2); ty=lerp(ty,railW.y+0.030,rg2); tz=lerp(tz,railW.z,rg2);
+  const tl=C.toLocal(tx,ty,tz);
+  const handKind=(rg2>0.6 || out<0.45) ? 'fist' : 'point';
+  C.setArm(steadySide, tl.x, tl.y, handKind, tl.z+0.02, steadySide==='R'?1:-1);
+  C.stand(0.12);
+  applyChips(84, CHIP6);
+  faceTrack1b(f);
+  C.updateFace(f);
+  // verification: crank fist vs peg (px) whenever it is meant to be ON it
+  if(rel<=0.02){
+    const gp=_gw.clone().project(camera);
+    const he=C.armEnd(crankSide);
+    const fw=C.toWorld(he.x, he.y+0.008, he.z);
+    const fp=fw.project(camera);
+    lastDPx=Math.hypot((gp.x-fp.x)*540,(gp.y-fp.y)*960);
+  } else lastDPx=-1;
 }
 // ---- S3: sharpen (f165-283) — everyone sharpens, he drills on ----
 function shot3(f){
@@ -2727,7 +3042,7 @@ function shot13(f){
   dev2Coat.visible=true;
   captainB.g.visible=true;
   captainB.faceCam(camera2.position);
-  captainB.up.position.y=0.395+0.014*Math.abs(Math.sin(f*0.45));
+  captainB.up.position.y=captainB.upBaseY+0.014*Math.abs(Math.sin(f*0.45));
   standOn(captainB, 0.13, terrainH);
   const hw=goldmanB.g.position.clone(); hw.y+=1.05;
   const t=captainB.toLocal(hw.x, hw.y, hw.z);
@@ -2735,7 +3050,7 @@ function shot13(f){
   captainB.setArmAng('L', -0.5, -1.8, 'fist');
   F(captainB, ((f/28)|0)%2? 'surprised':'angry', 'O');
   captainB.updateFace(f);
-  escortB.forEach((C,i)=>{
+  gateB.forEach((C,i)=>{
     C.g.visible=true; C.faceCam(camera2.position);
     standOn(C, 0.12, terrainH);
     C.setArmAng('R', 2.35+0.30*Math.sin(f*0.5+i*2), -0.3, 'open');
@@ -2955,15 +3270,15 @@ function shot19(f){
 // ============================================================
 // FRAME DRIVER + ENGINE ADAPTER
 // ============================================================
-const ALLCHARS=[goldmanA, goldmanB, commanderA, captainB, ...escortB, ...sharpCast.map(s=>s.C), ...army.map(a=>a.C)];
+const ALLCHARS=[goldmanA, goldmanB, commanderA, captainB, ...gateB, ...sharpCast.map(s=>s.C), ...army.map(a=>a.C)];
 function setFrame(f){
   window.__meta={frame:f};
   updateCaption(f/30);
-  const B = (f>=65&&f<=164) || (f>=1096&&f<=1443) || (f>=1794);
+  const B = (f>=65&&f<=103) || (f>=150&&f<=164) || (f>=1096&&f<=1443) || (f>=1794);
   // ---- cross-shot resets (every frame starts from a known state) ----
   for(const C of ALLCHARS){
     C.g.visible=false;
-    C.up.position.y=0.395; C.up.position.x=0; C.up.rotation.set(0,0,0);
+    C.up.position.y=C.upBaseY; C.up.position.x=0; C.up.rotation.set(0,0,0);
     C.headG.rotation.set(0,0,0);
     C.faceSlide.position.set(0,0,0);
     C.bodyMesh.rotation.set(0,0,0);
@@ -2987,6 +3302,8 @@ function setFrame(f){
   applyNight(f>=855 && f<=1095);
   // ---- the shot ----
   if(f<65) shot1(f);
+  else if(f<104) shot2(f);
+  else if(f<150) shot1b(f);
   else if(f<165) shot2(f);
   else if(f<284) shot3(f);
   else if(f<383) shot4(f);
@@ -3009,7 +3326,7 @@ function setFrame(f){
   window.__meta.scene = B? 'B':'A';
   window.__meta.dPx = lastDPx;
 }
-window.__chars = {goldmanA, goldmanB, commanderA, captainB, army, sharpCast, dev2, hookBoard, scene2, camera2};
+window.__chars = {goldmanA, goldmanB, commanderA, commanderB, captainB, gateB, army, sharpCast, dev2, hookBoard, scene2, camera2};
 window.renderFrame = f => setFrame(f);
 window.__setFrame = setFrame;
 try { setFrame(0); window.ready = true; }
