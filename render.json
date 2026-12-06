@@ -1,8 +1,1 @@
-{
-  "project": "goat-demo",
-  "title": "The Goat That Ate The Winning Ticket",
-  "total_frames": 159,
-  "fps": 30,
-  "chunks": 2,
-  "run": "1"
-}
+{"chunks": 3, "fps": 30, "project": "fort-cart-film", "run": "demo-v6", "title": "Fort Cart Demo v6", "total_frames": 150}
