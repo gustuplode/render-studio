@@ -1,7 +1,7 @@
 {
-  "project": "fish-nine",
-  "title": "The Fish That Was Caught Nine Times",
-  "total_frames": 159,
+  "project": "bell-demo",
+  "title": "The Bell That Rang By Itself",
+  "total_frames": 150,
   "fps": 30,
   "chunks": 2,
   "run": "1"
