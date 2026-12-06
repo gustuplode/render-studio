@@ -1,1 +1,8 @@
-{"chunks": 3, "fps": 30, "project": "fort-cart-film", "run": "demo-v6", "title": "Fort Cart Demo v6", "total_frames": 150}
+{
+  "project": "tree-demo",
+  "title": "Target Fixation — Tree Hook (5s demo)",
+  "total_frames": 150,
+  "fps": 30,
+  "chunks": 2,
+  "run": "1"
+}
