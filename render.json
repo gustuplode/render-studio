@@ -1,8 +1,8 @@
 {
-  "project": "tree-demo",
-  "title": "Target Fixation — Full Film",
-  "total_frames": 1785,
+  "project": "goat-demo",
+  "title": "The Goat That Ate The Winning Ticket",
+  "total_frames": 1857,
   "fps": 30,
-  "chunks": 12,
+  "chunks": 6,
   "run": "full1"
 }
