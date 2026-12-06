@@ -84,7 +84,7 @@ const skyVert = `
   varying vec3 vDir;
   void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
 const skyFrag = `
-  varying vec3 vDir; uniform vec3 sunDir;
+  varying vec3 vDir; uniform vec3 sunDir; uniform float uNight;
   void main(){
     float h = clamp(vDir.y, -0.08, 1.0);
     vec3 zen = vec3(0.14, 0.30, 0.53);
@@ -96,10 +96,17 @@ const skyFrag = `
     col += vec3(1.0, 0.85, 0.60) * pow(s, 3000.0) * 0.9;
     col += vec3(1.0, 0.80, 0.52) * pow(s, 120.0) * 0.13;
     col += vec3(0.95, 0.72, 0.45) * pow(s, 10.0) * 0.10;
+    vec3 nZen = vec3(0.010, 0.028, 0.075);
+    vec3 nMid = vec3(0.030, 0.068, 0.135);
+    vec3 nHor = vec3(0.070, 0.115, 0.195);
+    vec3 ncol = mix(nHor, nMid, smoothstep(0.0, 0.22, h));
+    ncol = mix(ncol, nZen, smoothstep(0.18, 0.75, h));
+    ncol += vec3(0.45, 0.55, 0.72) * pow(s, 350.0) * 0.30;
+    col = mix(col, ncol, uNight);
     gl_FragColor = vec4(col, 1.0);
   }`;
 const skyMat = new THREE.ShaderMaterial({side: THREE.BackSide, depthWrite: false, fog: false,
-  uniforms: {sunDir: {value: SUN_DIR}}, vertexShader: skyVert, fragmentShader: skyFrag});
+  uniforms: {sunDir: {value: SUN_DIR}, uNight: {value: 0}}, vertexShader: skyVert, fragmentShader: skyFrag});
 scene.add(new THREE.Mesh(new THREE.SphereGeometry(3200, 40, 20), skyMat));
 {
   const pmrem = new THREE.PMREMGenerator(renderer);
@@ -665,33 +672,59 @@ function poseCharacters() {
 
 
 /* ================================================================
-   TARGET FIXATION — BEAT 1 HOOK, 5s demo (ONE continuous shot).
-   Voice = the reference channel's own narration, hook segment only
-   (segments.json is the single source of truth for beats/captions).
-   0.00-0.83 planter bends over the seed hole, tosses the seed in
-   ("plant a tree") -> tree BURSTS up, camera rides up the trunk ->
-   red pickup veers off the road ("steer") -> SLAMS into the tree on
-   "into it" (f116): impact kick+shake, debris, a TYRE flies at the
-   camera; the planter is knocked back and lands SITTING in the
-   grass, face cheerful -> startled -> shocked. Motion everywhere:
-   no static hold anywhere. Frame contract: canvas #c,
-   window.renderFrame(f), window.ready; poseFrame(f) is a pure
-   function of f (chunk-safe for the render engine).
+   TARGET FIXATION — FULL FILM (59.5s, 1785 frames, 18 beats).
+   Voice = the reference channel's OWN narration, full length
+   (segments.json is the single source of truth for cuts + captions).
+   Style: flat L1 kit characters inside the lit 3D toon world.
+
+   CHARACTER-FLATNESS FIX (Abid: "character chapta ho ja raha hai"):
+   the demo's opening bend yawed the planter -1.02 rad side-on while
+   his torso pitched — the whole body collapsed into one thin
+   diagonal slab. The fix, applied to EVERY character in EVERY shot:
+   (1) every character root billboards to the camera each frame and
+       the staging yaw offset is capped at |0.55| rad — a character
+       NEVER goes edge-on;
+   (2) bends/leans are staged 3/4 toward camera: torso pitch does
+       the bend (it reads as a real bend when the card faces the
+       lens), yaw offset only ~-0.38 during the bend, never profile;
+   (3) faces keep the kit's cel-band volume shading and pupils in
+       every expression (no empty white eyes — 'wide' has a pupil +
+       highlight, 'lid' is a solid pupil oval, 'happy' closed arcs
+       are used only for the money-grin beat);
+   (4) every character carries its blob contact shadow (standing
+       chars from the kit; seated/grass chars get an added blob);
+   (5) limbs are the kit's ink-grown planes and only ever rotate
+       in-plane (rotation.z) or pitch with the torso — never twist
+       edge-on to the lens.
+   Proof: window.__flatnessCheck() measures, per check frame, the
+   head's screen width vs its front-view width at the same camera
+   distance (target >= 0.70) plus a whole-body slab ratio.
    ================================================================ */
-const FILM = {"dur": 5.0, "totalFrames": 150, "captions": [
-  {"w": "If", "s": 0.0, "e": 0.32, "c": 0}, {"w": "you", "s": 0.32, "e": 0.44, "c": 0},
-  {"w": "plant", "s": 0.44, "e": 0.7, "c": 0}, {"w": "a", "s": 0.7, "e": 0.86, "c": 0},
-  {"w": "tree", "s": 0.86, "e": 1.2, "c": 0}, {"w": "beside", "s": 1.2, "e": 1.54, "c": 0},
-  {"w": "an", "s": 1.54, "e": 1.78, "c": 0}, {"w": "empty", "s": 1.78, "e": 1.98, "c": 0},
-  {"w": "road,", "s": 1.98, "e": 2.36, "c": 0}, {"w": "cars", "s": 2.64, "e": 2.8, "c": 0},
-  {"w": "will", "s": 2.8, "e": 2.98, "c": 0}, {"w": "steer", "s": 2.98, "e": 3.26, "c": 0},
-  {"w": "right", "s": 3.26, "e": 3.66, "c": 0}, {"w": "into", "s": 3.66, "e": 3.98, "c": 0},
-  {"w": "it.", "s": 3.98, "e": 4.2, "c": 0}]};
-const TOTALF = FILM.totalFrames;
-const F_TOSS = 17;        /* seed leaves the hand (inside "plant") */
-const F_GROW = 22;        /* seed lands, tree bursts ("tree" is 0.86s) */
-const F_IMP = 116;        /* car meets tree: 3.867s, inside "into" (3.66-3.98) */
-const F_LAND = 127;       /* planter lands sitting in the grass */
+const FILM = {"dur": 59.5, "totalFrames": 1785, "captions": [{"w": "If", "s": 0.0, "e": 0.32, "c": 0}, {"w": "you", "s": 0.32, "e": 0.44, "c": 0}, {"w": "plant", "s": 0.44, "e": 0.7, "c": 0}, {"w": "a", "s": 0.7, "e": 0.86, "c": 0}, {"w": "tree", "s": 0.86, "e": 1.2, "c": 0}, {"w": "beside", "s": 1.2, "e": 1.54, "c": 0}, {"w": "an", "s": 1.54, "e": 1.78, "c": 0}, {"w": "empty", "s": 1.78, "e": 1.98, "c": 0}, {"w": "road,", "s": 1.98, "e": 2.36, "c": 0}, {"w": "cars", "s": 2.64, "e": 2.8, "c": 0}, {"w": "will", "s": 2.8, "e": 2.98, "c": 0}, {"w": "steer", "s": 2.98, "e": 3.26, "c": 0}, {"w": "right", "s": 3.26, "e": 3.66, "c": 0}, {"w": "into", "s": 3.66, "e": 3.98, "c": 0}, {"w": "it.", "s": 3.98, "e": 4.2, "c": 0}, {"w": "You", "s": 4.26, "e": 4.38, "c": 1}, {"w": "see,", "s": 4.38, "e": 4.52, "c": 1}, {"w": "the", "s": 4.7, "e": 4.86, "c": 1}, {"w": "road", "s": 4.86, "e": 5.04, "c": 1}, {"w": "runs", "s": 5.04, "e": 5.34, "c": 1}, {"w": "dead", "s": 5.34, "e": 5.68, "c": 1}, {"w": "straight", "s": 5.68, "e": 6.02, "c": 1}, {"w": "for", "s": 6.02, "e": 6.28, "c": 1}, {"w": "miles,", "s": 6.28, "e": 6.66, "c": 1}, {"w": "and", "s": 6.98, "e": 7.06, "c": 1}, {"w": "the", "s": 7.06, "e": 7.16, "c": 1}, {"w": "only", "s": 7.16, "e": 7.32, "c": 1}, {"w": "thing", "s": 7.32, "e": 7.5, "c": 1}, {"w": "beside", "s": 7.5, "e": 7.88, "c": 1}, {"w": "it", "s": 7.88, "e": 8.08, "c": 1}, {"w": "is", "s": 8.08, "e": 8.24, "c": 1}, {"w": "this", "s": 8.24, "e": 8.44, "c": 1}, {"w": "one", "s": 8.44, "e": 8.74, "c": 1}, {"w": "tree,", "s": 8.74, "e": 9.14, "c": 1}, {"w": "but", "s": 9.38, "e": 9.5, "c": 2}, {"w": "somehow", "s": 9.5, "e": 10.02, "c": 2}, {"w": "somebody", "s": 10.02, "e": 10.56, "c": 2}, {"w": "hits", "s": 10.56, "e": 10.84, "c": 2}, {"w": "it", "s": 10.84, "e": 11.08, "c": 2}, {"w": "every", "s": 11.08, "e": 11.42, "c": 2}, {"w": "week.", "s": 11.42, "e": 11.8, "c": 2}, {"w": "So", "s": 11.98, "e": 12.14, "c": 3}, {"w": "the", "s": 12.14, "e": 12.38, "c": 3}, {"w": "town", "s": 12.38, "e": 12.62, "c": 3}, {"w": "nails", "s": 12.62, "e": 12.86, "c": 3}, {"w": "a", "s": 12.86, "e": 13.04, "c": 3}, {"w": "giant", "s": 13.04, "e": 13.48, "c": 3}, {"w": "flashing", "s": 13.48, "e": 13.88, "c": 3}, {"w": "arrow", "s": 13.88, "e": 14.18, "c": 3}, {"w": "to", "s": 14.18, "e": 14.42, "c": 3}, {"w": "it", "s": 14.42, "e": 14.58, "c": 3}, {"w": "so", "s": 14.58, "e": 14.74, "c": 3}, {"w": "nobody", "s": 14.74, "e": 15.16, "c": 3}, {"w": "can", "s": 15.16, "e": 15.4, "c": 3}, {"w": "miss", "s": 15.4, "e": 15.62, "c": 3}, {"w": "it.", "s": 15.62, "e": 15.8, "c": 3}, {"w": "Yet", "s": 15.94, "e": 16.02, "c": 4}, {"w": "the", "s": 16.02, "e": 16.18, "c": 4}, {"w": "crash", "s": 16.18, "e": 16.44, "c": 4}, {"w": "is", "s": 16.44, "e": 16.7, "c": 4}, {"w": "double.", "s": 16.7, "e": 17.06, "c": 4}, {"w": "The", "s": 17.26, "e": 17.36, "c": 5}, {"w": "tow", "s": 17.36, "e": 17.5, "c": 5}, {"w": "truck", "s": 17.5, "e": 17.72, "c": 5}, {"w": "guy", "s": 17.72, "e": 17.96, "c": 5}, {"w": "starts", "s": 17.96, "e": 18.22, "c": 5}, {"w": "parking", "s": 18.22, "e": 18.56, "c": 5}, {"w": "out", "s": 18.56, "e": 18.76, "c": 5}, {"w": "there", "s": 18.76, "e": 18.9, "c": 5}, {"w": "with", "s": 18.9, "e": 19.08, "c": 5}, {"w": "a", "s": 19.08, "e": 19.16, "c": 5}, {"w": "lawn", "s": 19.16, "e": 19.4, "c": 5}, {"w": "chair,", "s": 19.4, "e": 19.66, "c": 5}, {"w": "and", "s": 19.84, "e": 19.94, "c": 6}, {"w": "he's", "s": 19.94, "e": 20.12, "c": 6}, {"w": "never", "s": 20.12, "e": 20.44, "c": 6}, {"w": "made", "s": 20.44, "e": 20.66, "c": 6}, {"w": "more", "s": 20.66, "e": 20.86, "c": 6}, {"w": "money", "s": 20.86, "e": 21.12, "c": 6}, {"w": "in", "s": 21.12, "e": 21.24, "c": 6}, {"w": "his", "s": 21.24, "e": 21.4, "c": 6}, {"w": "life.", "s": 21.4, "e": 21.68, "c": 6}, {"w": "Eventually,", "s": 21.94, "e": 22.38, "c": 7}, {"w": "the", "s": 22.6, "e": 22.68, "c": 7}, {"w": "sheriff", "s": 22.68, "e": 22.92, "c": 7}, {"w": "drives", "s": 22.92, "e": 23.2, "c": 7}, {"w": "out", "s": 23.2, "e": 23.44, "c": 7}, {"w": "to", "s": 23.44, "e": 23.56, "c": 7}, {"w": "see", "s": 23.56, "e": 23.7, "c": 7}, {"w": "what's", "s": 23.7, "e": 23.92, "c": 7}, {"w": "going", "s": 23.92, "e": 24.1, "c": 7}, {"w": "on.", "s": 24.1, "e": 24.36, "c": 7}, {"w": "He", "s": 24.52, "e": 24.6, "c": 8}, {"w": "goes", "s": 24.6, "e": 24.72, "c": 8}, {"w": "15", "s": 24.72, "e": 25.16, "c": 8}, {"w": "miles", "s": 25.16, "e": 25.48, "c": 8}, {"w": "an", "s": 25.48, "e": 25.66, "c": 8}, {"w": "hour", "s": 25.66, "e": 25.88, "c": 8}, {"w": "with", "s": 25.88, "e": 26.08, "c": 8}, {"w": "both", "s": 26.08, "e": 26.34, "c": 8}, {"w": "hands", "s": 26.34, "e": 26.6, "c": 8}, {"w": "on", "s": 26.6, "e": 26.78, "c": 8}, {"w": "the", "s": 26.78, "e": 26.88, "c": 8}, {"w": "wheel", "s": 26.88, "e": 27.1, "c": 8}, {"w": "and", "s": 27.1, "e": 27.4, "c": 8}, {"w": "slams", "s": 27.4, "e": 27.82, "c": 8}, {"w": "right", "s": 27.82, "e": 28.14, "c": 8}, {"w": "into", "s": 28.14, "e": 28.48, "c": 8}, {"w": "it.", "s": 28.48, "e": 28.68, "c": 8}, {"w": "He", "s": 28.68, "e": 28.86, "c": 9}, {"w": "climbs", "s": 28.86, "e": 29.22, "c": 9}, {"w": "out", "s": 29.22, "e": 29.42, "c": 9}, {"w": "furious,", "s": 29.42, "e": 29.94, "c": 9}, {"w": "grabs", "s": 30.28, "e": 30.5, "c": 9}, {"w": "an", "s": 30.5, "e": 30.68, "c": 9}, {"w": "axe", "s": 30.68, "e": 30.82, "c": 9}, {"w": "off", "s": 30.82, "e": 31.02, "c": 9}, {"w": "the", "s": 31.02, "e": 31.18, "c": 9}, {"w": "tow", "s": 31.18, "e": 31.32, "c": 9}, {"w": "truck,", "s": 31.32, "e": 31.54, "c": 9}, {"w": "and", "s": 31.72, "e": 31.78, "c": 9}, {"w": "chops", "s": 31.78, "e": 32.06, "c": 9}, {"w": "the", "s": 32.06, "e": 32.3, "c": 9}, {"w": "thing", "s": 32.3, "e": 32.48, "c": 9}, {"w": "down.", "s": 32.48, "e": 32.74, "c": 9}, {"w": "While", "s": 32.98, "e": 33.04, "c": 10}, {"w": "the", "s": 33.04, "e": 33.16, "c": 10}, {"w": "tow", "s": 33.16, "e": 33.34, "c": 10}, {"w": "truck", "s": 33.34, "e": 33.56, "c": 10}, {"w": "guy", "s": 33.56, "e": 33.78, "c": 10}, {"w": "watches", "s": 33.78, "e": 34.08, "c": 10}, {"w": "his", "s": 34.08, "e": 34.32, "c": 10}, {"w": "whole", "s": 34.32, "e": 34.52, "c": 10}, {"w": "business", "s": 34.52, "e": 34.96, "c": 10}, {"w": "fall", "s": 34.96, "e": 35.26, "c": 10}, {"w": "over.", "s": 35.26, "e": 35.6, "c": 10}, {"w": "The", "s": 35.78, "e": 35.84, "c": 11}, {"w": "second", "s": 35.84, "e": 36.2, "c": 11}, {"w": "his", "s": 36.2, "e": 36.4, "c": 11}, {"w": "cruiser's", "s": 36.4, "e": 36.86, "c": 11}, {"w": "fixed,", "s": 36.86, "e": 37.04, "c": 11}, {"w": "the", "s": 37.3, "e": 37.38, "c": 11}, {"w": "sheriff", "s": 37.38, "e": 37.58, "c": 11}, {"w": "drives", "s": 37.58, "e": 37.88, "c": 11}, {"w": "back", "s": 37.88, "e": 38.16, "c": 11}, {"w": "out", "s": 38.16, "e": 38.4, "c": 11}, {"w": "to", "s": 38.4, "e": 38.56, "c": 11}, {"w": "enjoy", "s": 38.56, "e": 38.84, "c": 11}, {"w": "his", "s": 38.84, "e": 39.08, "c": 11}, {"w": "nice,", "s": 39.08, "e": 39.36, "c": 11}, {"w": "empty", "s": 39.58, "e": 39.8, "c": 12}, {"w": "road,", "s": 39.8, "e": 40.06, "c": 12}, {"w": "and", "s": 40.3, "e": 40.42, "c": 12}, {"w": "plows", "s": 40.42, "e": 40.76, "c": 12}, {"w": "straight", "s": 40.76, "e": 41.2, "c": 12}, {"w": "into", "s": 41.2, "e": 41.46, "c": 12}, {"w": "the", "s": 41.46, "e": 41.62, "c": 12}, {"w": "stump.", "s": 41.62, "e": 41.9, "c": 12}, {"w": "So", "s": 42.18, "e": 42.26, "c": 13}, {"w": "how", "s": 42.26, "e": 42.64, "c": 13}, {"w": "does", "s": 42.64, "e": 42.78, "c": 13}, {"w": "this", "s": 42.78, "e": 42.92, "c": 13}, {"w": "keep", "s": 42.92, "e": 43.1, "c": 13}, {"w": "happening?", "s": 43.1, "e": 43.5, "c": 13}, {"w": "Well,", "s": 43.8, "e": 43.9, "c": 14}, {"w": "it's", "s": 44.1, "e": 44.26, "c": 14}, {"w": "called", "s": 44.26, "e": 44.44, "c": 14}, {"w": "target", "s": 44.44, "e": 44.88, "c": 14}, {"w": "fixation.", "s": 44.88, "e": 45.54, "c": 14}, {"w": "After", "s": 45.7, "e": 45.9, "c": 15}, {"w": "miles", "s": 45.9, "e": 46.34, "c": 15}, {"w": "of", "s": 46.34, "e": 46.58, "c": 15}, {"w": "nothing,", "s": 46.58, "e": 46.98, "c": 15}, {"w": "that", "s": 47.24, "e": 47.36, "c": 15}, {"w": "tree", "s": 47.36, "e": 47.62, "c": 15}, {"w": "sticks", "s": 47.62, "e": 47.96, "c": 15}, {"w": "out", "s": 47.96, "e": 48.2, "c": 15}, {"w": "like", "s": 48.2, "e": 48.34, "c": 15}, {"w": "a", "s": 48.34, "e": 48.48, "c": 15}, {"w": "lighthouse,", "s": 48.48, "e": 48.88, "c": 15}, {"w": "especially", "s": 49.2, "e": 49.68, "c": 16}, {"w": "with", "s": 49.68, "e": 49.88, "c": 16}, {"w": "a", "s": 49.88, "e": 49.96, "c": 16}, {"w": "giant", "s": 49.96, "e": 50.32, "c": 16}, {"w": "flashing", "s": 50.32, "e": 50.7, "c": 16}, {"w": "arrow", "s": 50.7, "e": 51.04, "c": 16}, {"w": "pointing", "s": 51.04, "e": 51.32, "c": 16}, {"w": "at", "s": 51.32, "e": 51.56, "c": 16}, {"w": "it,", "s": 51.56, "e": 51.72, "c": 16}, {"w": "so", "s": 51.84, "e": 51.92, "c": 17}, {"w": "every", "s": 51.92, "e": 52.32, "c": 17}, {"w": "driver's", "s": 52.32, "e": 52.78, "c": 17}, {"w": "eyes", "s": 52.78, "e": 52.9, "c": 17}, {"w": "lock", "s": 52.9, "e": 53.22, "c": 17}, {"w": "onto", "s": 53.22, "e": 53.56, "c": 17}, {"w": "it", "s": 53.56, "e": 53.76, "c": 17}, {"w": "and", "s": 53.76, "e": 53.9, "c": 17}, {"w": "won't", "s": 53.9, "e": 54.22, "c": 17}, {"w": "let", "s": 54.22, "e": 54.36, "c": 17}, {"w": "go.", "s": 54.36, "e": 54.6, "c": 17}, {"w": "And", "s": 54.76, "e": 54.86, "c": 18}, {"w": "while", "s": 54.86, "e": 55.02, "c": 18}, {"w": "they", "s": 55.02, "e": 55.18, "c": 18}, {"w": "stare,", "s": 55.18, "e": 55.5, "c": 18}, {"w": "their", "s": 55.72, "e": 55.8, "c": 18}, {"w": "hands", "s": 55.8, "e": 56.04, "c": 18}, {"w": "slowly", "s": 56.04, "e": 56.66, "c": 18}, {"w": "turn", "s": 56.66, "e": 56.96, "c": 18}, {"w": "the", "s": 56.96, "e": 57.14, "c": 18}, {"w": "wheel", "s": 57.14, "e": 57.3, "c": 18}, {"w": "toward", "s": 57.3, "e": 57.66, "c": 18}, {"w": "it,", "s": 57.66, "e": 57.86, "c": 18}, {"w": "even", "s": 57.86, "e": 58.16, "c": 19}, {"w": "when", "s": 58.16, "e": 58.34, "c": 19}, {"w": "it's", "s": 58.34, "e": 58.52, "c": 19}, {"w": "just", "s": 58.52, "e": 58.66, "c": 19}, {"w": "a", "s": 58.66, "e": 58.86, "c": 19}, {"w": "stump.", "s": 58.86, "e": 59.2, "c": 19}]};const TOTALF = FILM.totalFrames;
+/* ---- beat frame ranges (segments.json @30fps) ---- */
+const B = {
+  hook:   [0, 127],    aerial: [128, 280],  sign:   [281, 358],
+  arrow:  [359, 477],  dbl:    [478, 517],  tow:    [518, 657],
+  town:   [658, 735],  mph:    [736, 859],  chop:   [860, 988],
+  biz:    [989, 1072], flip:   [1073, 1264], quest: [1265, 1313],
+  title:  [1314, 1370], light: [1371, 1475], pov:   [1476, 1554],
+  eyes:   [1555, 1642], hands: [1643, 1735], fin:   [1736, 1784],
+};
+const F_IMP1 = 116;    /* B1 car meets tree — inside "into" (f110-119) */
+const F_LAND1 = 127;   /* B1 planter lands sitting */
+const F_IMP3 = 317;    /* B3 blue car hits — ON "hits" (f317) */
+const F_SIGNFLIP = 321;/* B3 sign 7 -> 0 */
+const F_IMP5A = 488;   /* B5 first night crash ("crash" f485) */
+const F_IMP5B = 503;   /* B5 second night crash ("double" f501) */
+const F_SIT6 = 582;    /* B6 tow guy sits in the chair */
+const F_GRIP0 = 782, F_GRIP1 = 821;  /* B8 interior grip window */
+const F_IMP8 = 822;    /* B8 sheriff slams — ON "slams" (f822) */
+const F_CHOP1 = 953, F_CHOP2 = 960, F_CHOP3 = 967;  /* B9 chops ("chops" f953) */
+const F_FALL0 = 972, F_FALL1 = 988;                 /* B9 tree fall ("down" f974) */
+const F_COLLAPSE = 1012;                            /* B10 chair collapses */
+const F_FLIP0 = 1236;  /* B11 cruiser meets stump — ON "into" (f1236) */
+const F_FLIP1 = 1256;  /* B11 flip settles ("stump" f1249) */
+const F_RETICLE = 1587;/* B16 reticles land — ON "lock" (f1587) */
 const _smooth01 = (x) => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); };
 const _clamp01 = (x) => Math.min(1, Math.max(0, x));
 /* keyframe track: smoothstep between keys; keys = [[f, v...], ...] */
@@ -771,17 +804,47 @@ if (_sc !== 1) renderer.setSize(Math.round(W * _sc), Math.round(H * _sc));
 
 const vehSys = createVehicleSystem(THREE, RoundedBoxGeometry, {rnd, canvasTex, steelTexture: TEX['rusty_metal_04_diff']});
 
-/* planter look (same entry as the v7 proofs) */
+/* ---------------- looks (planter/sheriff = v7 proof entries) ---------------- */
 L1_LOOKS.planter = {skin: '#f0d2b6', hair: '#2a1f1a', hairStyle: 'slick', hat: 'cap', hatCol: '#c23b2e', outfit: 'vest', main: '#2f7d7a', second: '#f4ead6', accent: '#c23b2e', pants: '#4a4238', shoe: '#3a2620'};
 L1_SHAPES.planter = {w: 1.0, h: 1.0, jaw: -0.03, sq: 2.2, sk: 0.04, lean: -0.022, tilt: -0.2};
+L1_LOOKS.sheriff = {skin: '#f2d6bd', hair: '#2a1f1a', hairStyle: 'part', hat: 'cap', hatCol: '#6b4423', outfit: 'vest', main: '#5a6b46', second: '#e8dfc8', accent: '#c9a227', bigArms: true, mustache: true, wide: 1.18, pants: '#3d4a33', shoe: '#3a2620'};
+L1_SHAPES.sheriff = {w: 1.05, h: 0.97, jaw: 0.12, sq: 2.45, sk: 0.02, lean: 0.0, tilt: -0.13};
+L1_LOOKS.workerA = {skin: '#e8c39a', hair: '#1d1512', hairStyle: 'part', hat: 'cap', hatCol: '#2f5d8a', outfit: 'overalls', main: '#e8e0cc', second: '#7a4a2a', accent: '#f2b234', bigArms: true, wide: 1.1, shoe: '#3a2620'};
+L1_SHAPES.workerA = {...L1_SHAPES.man};
+L1_LOOKS.workerB = {skin: '#c98d5f', hair: '#120d0b', hairStyle: 'slick', hat: 'cap', hatCol: '#b8860b', outfit: 'vest', main: '#8a4a3a', second: '#efe6d0', accent: '#2f6f73', pants: '#3d4457', shoe: '#2a1d1a'};
+L1_SHAPES.workerB = {...L1_SHAPES.youngman};
 
-function yawToCam(char, wx, wz) {
-  char.group.rotation.y = Math.atan2(camera.position.x - wx, camera.position.z - wz);
+const _smooth01 = (x) => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); };
+const _clamp01 = (x) => Math.min(1, Math.max(0, x));
+const lerp = (a, b, u) => a + (b - a) * u;
+const inB = (f, r) => f >= r[0] && f <= r[1];
+
+/* ================= ENVIRONMENT — day/dusk/night + rain ================= */
+const DAY_FOG = new THREE.Color(0xa7bccb), NIGHT_FOG = new THREE.Color(0x0d1622);
+const DAY_SUN = new THREE.Color(0xffdfae), NIGHT_SUN = new THREE.Color(0x8fb4e8);
+function envNight(f) {
+  if (f < 440) return 0;
+  if (f < 478) return 0.55 * _smooth01((f - 440) / 38);          /* B4 dusk */
+  if (f < 518) return 1.0;                                        /* B5 night */
+  if (f < 560) return 1.0 - 0.92 * _smooth01((f - 518) / 42);      /* dawn into B6 */
+  if (f < 1265) return 0.08;
+  if (f < 1314) return 0.08 + 0.92 * _smooth01((f - 1265) / 49);   /* night falls B13 */
+  return 1.0;
 }
-const charLegMinY = (c) => Math.min(partMinY(THREE, c.hips.children[0]), partMinY(THREE, c.hips.children[1]));
-const charPelvisMinY = (c) => partMinY(THREE, c.hips.children[2].children[0]);
+const envRain = (f) => (f >= 1314 ? 1 : 0);
+function applyEnv(f) {
+  const n = envNight(f);
+  skyMat.uniforms.uNight.value = n;
+  sun.intensity = lerp(3.0, 0.35, n);
+  sun.color.copy(DAY_SUN).lerp(NIGHT_SUN, n);
+  scene.fog.color.copy(DAY_FOG).lerp(NIGHT_FOG, n);
+  scene.fog.near = lerp(650, 130, n); scene.fog.far = lerp(3300, 780, n);
+  scene.environmentIntensity = lerp(0.55, 0.13, n);
+  renderer.toneMappingExposure = lerp(1.05, 0.96, n);
+  return n;
+}
 
-/* ---------------- GROUND / FIELDS (v7 world) ---------------- */
+/* ---------------- GROUND / FIELDS (v7 world, from the demo) ---------------- */
 const fieldMat = pbr('aerial_grass_rock', {rx: 90, ry: 90, env: 0.3, tint: 0xb9bd7f});
 const ground = new THREE.Mesh(new THREE.PlaneGeometry(900, 900), fieldMat);
 ground.rotation.x = -Math.PI / 2; ground.position.z = -260; ground.receiveShadow = true; scene.add(ground);
@@ -812,7 +875,7 @@ for (const sx of [-1, 1]) {
 const postMat = pbr('bark_brown_02', {rx: 1, ry: 1, env: 0.25, tint: 0x9a8468});
 const wireMat = new THREE.MeshStandardMaterial({color: 0x555a5e, roughness: 0.5, metalness: 0.7});
 for (const sx of [-1, 1]) {
-  for (let z = -6; z > -300; z -= 7) {   /* fence starts behind the action — wires/posts near the lens slashed across the foreground */
+  for (let z = -6; z > -300; z -= 7) {
     const p = box(0.14, 1.15, 0.14, postMat, sx * 7.6, 0.57, z + (rnd() - 0.5) * 0.4, scene);
     p.rotation.z = (rnd() - 0.5) * 0.05;
   }
@@ -841,7 +904,7 @@ for (const sx of [-1, 1]) {
   while (placed < NT && guard++ < NT * 30) {
     const sx = rnd() < 0.62 ? 1 : -1;
     const x = sx * (4.05 + rnd() * 3.6), z = 7 - rnd() * 46;
-    if (sx > 0 && Math.hypot(x - 7.9, z - 2.6) < 1.7) continue;   /* keep tufts out of the lens */
+    if (sx > 0 && Math.hypot(x - 7.9, z - 2.6) < 1.7) continue;
     const dens = 0.5 + 0.5 * vnoise(x * 0.35, z * 0.35, 1.0);
     if (rnd() > dens) continue;
     const sc = 0.25 + rnd() * 0.27;
@@ -858,7 +921,7 @@ for (const sx of [-1, 1]) {
   tufts.receiveShadow = true;
   scene.add(tufts);
 }
-/* distant field trees + bushes (v7 block — the ONE tree stays alone near the road) */
+/* distant field trees + bushes (the ONE tree stays alone near the road) */
 const barkMat = pbr('bark_brown_02', {rx: 1, ry: 2, env: 0.3});
 for (let i = 0; i < 26; i++) {
   const sx = i % 2 ? 1 : -1;
@@ -873,7 +936,91 @@ for (let i = 0; i < 10; i++) {
   b.position.set(sx * (11 + rnd() * 45), 0, -25 - rnd() * 140); scene.add(b);
 }
 
-/* ================= THE TREE — bursts out of the seed hole ================= */
+/* ================= TOWN (B7/B11) — buildings along the road at z≈-100 ================= */
+const townG = new THREE.Group(); scene.add(townG);
+{
+  const concMat = pbr('forest_floor', {rx: 2, ry: 2, env: 0.2, tint: 0xb0a58e});
+  const brickMat = pbr('rusty_metal_04', {rx: 3, ry: 2, env: 0.2, tint: 0xa88a76});
+  const winMat = new THREE.MeshStandardMaterial({color: 0x2c3844, roughness: 0.25, metalness: 0.4, envMapIntensity: 0.8});
+  const roofMat = new THREE.MeshStandardMaterial({color: 0x5d4a38, roughness: 0.9});
+  const mkBuilding = (x, z, w, h, d, mat) => {
+    const b = box(w, h, d, mat, x, h / 2, z, townG);
+    const roof = box(w + 0.5, 0.28, d + 0.5, roofMat, x, h + 0.14, z, townG);
+    for (let wy = 1.3; wy < h - 0.6; wy += 1.5) for (let wx = -w / 2 + 0.9; wx < w / 2 - 0.5; wx += 1.3) {
+      const win = box(0.72, 0.95, 0.05, winMat, x + wx, wy, z + (z < -100 ? d / 2 + 0.03 : -d / 2 - 0.03), townG, false);
+      win.castShadow = false;
+    }
+    return b;
+  };
+  mkBuilding(-13.5, -108, 9, 6.5, 7, concMat);
+  mkBuilding(-14.5, -92, 8, 5, 7, brickMat);
+  mkBuilding(13.0, -100, 10, 7.5, 8, concMat);
+  mkBuilding(14.0, -84, 7, 4.5, 6, brickMat);
+  mkBuilding(-13.0, -124, 8, 5.5, 7, brickMat);
+  mkBuilding(13.5, -118, 9, 6, 7, concMat);
+  /* forecourt slab in front of the office */
+  const slab = new THREE.Mesh(new THREE.PlaneGeometry(11, 9), pbr('asphalt_06', {rx: 4, ry: 4, env: 0.25, tint: 0x9aa0a4}));
+  slab.rotation.x = -Math.PI / 2; slab.position.set(-7.6, 0.035, -101); slab.receiveShadow = true; townG.add(slab);
+}
+const officeSign = buildBoard(THREE, {width: 3.4, height: 1.1, centreY: 2.5, draw: (g, w, h) => {
+  g.fillStyle = '#33506e'; g.fillRect(0, 0, w, h);
+  g.fillStyle = '#f2efe4'; g.textAlign = 'center'; g.font = '900 118px Arial';
+  g.fillText('SHERIFF', w / 2, h / 2 - 28); g.font = '900 118px Arial'; g.fillText('OFFICE', w / 2, h / 2 + 108);
+}});
+officeSign.position.set(-8.4, 0, -96.5); officeSign.rotation.y = 0.5; townG.add(officeSign);
+/* garage (B11): open-front shed west of the road at the town edge */
+const garageG = new THREE.Group(); garageG.position.set(-12.5, 0, -112); garageG.rotation.y = Math.PI / 2 - 0.25; scene.add(garageG);
+let garageDoor;
+{
+  const wallM = pbr('forest_floor', {rx: 2, ry: 2, env: 0.2, tint: 0x9c9280});
+  const roofM = new THREE.MeshStandardMaterial({color: 0x6e5136, roughness: 0.85});
+  box(0.25, 3.4, 7.6, wallM, -3.4, 1.7, 0, garageG);
+  box(7.0, 3.4, 0.25, wallM, 0, 1.7, -3.8, garageG);
+  box(0.25, 3.4, 7.6, wallM, 3.4, 1.7, 0, garageG);
+  box(7.4, 0.22, 8.2, roofM, 0, 3.55, 0, garageG);
+  garageDoor = box(6.4, 3.1, 0.12, new THREE.MeshStandardMaterial({color: 0x7e8894, roughness: 0.5, metalness: 0.7}), 0, 1.55, 3.85, garageG);
+  const slab = new THREE.Mesh(new THREE.PlaneGeometry(7.2, 8.4), pbr('asphalt_06', {rx: 3, ry: 3, env: 0.25, tint: 0x9aa0a4}));
+  slab.rotation.x = -Math.PI / 2; slab.position.y = 0.035; slab.receiveShadow = true; garageG.add(slab);
+}
+
+/* ================= SIGNS ================= */
+/* B3 crash-count board + flip digit */
+const crashSign = buildBoard(THREE, {width: 3.1, height: 1.55, centreY: 2.1, draw: (g, w, h) => {
+  g.fillStyle = '#20303e'; g.fillRect(0, 0, w, h);
+  g.fillStyle = '#f2efe4'; g.textAlign = 'center';
+  g.font = '900 92px Arial'; g.fillText('DAYS SINCE', w / 2, 118);
+  g.font = '900 92px Arial'; g.fillText('LAST CRASH', w / 2, 224);
+}});
+crashSign.position.set(7.35, 0, -9.3); crashSign.rotation.y = -0.14; scene.add(crashSign);
+function digitTex(d) {
+  return canvasTex(256, 256, (g) => {
+    g.clearRect(0, 0, 256, 256);
+    g.fillStyle = '#f5c542'; g.textAlign = 'center'; g.font = '900 210px Arial';
+    g.fillText(d, 128, 205);
+  }, {srgb: true});
+}
+const digitPlane = new THREE.Mesh(new THREE.PlaneGeometry(0.85, 0.85),
+  new THREE.MeshBasicMaterial({map: digitTex('7'), transparent: true, toneMapped: false}));
+digitPlane.position.set(7.35 - Math.sin(-0.14) * 0.06, 1.06, -9.3 + Math.cos(-0.14) * 0.06);
+digitPlane.rotation.y = -0.14; scene.add(digitPlane);
+const DIGIT7 = digitPlane.material.map, DIGIT0 = digitTex('0');
+/* B8 speed sign */
+const speedSign = buildSignPost(THREE, {lines: ['YOUR SPEED', '15'], bg: '#274b73'});
+speedSign.position.set(-5.3, 0.03, -34); speedSign.rotation.y = 0.25; scene.add(speedSign);
+/* B13 highway sign — lights up */
+const tfSign = buildBoard(THREE, {width: 4.6, height: 1.5, centreY: 3.1, draw: (g, w, h) => {
+  g.fillStyle = '#1d5c38'; g.fillRect(0, 0, w, h);
+  g.strokeStyle = '#e8e6da'; g.lineWidth = 12; g.strokeRect(16, 16, w - 32, h - 32);
+  g.fillStyle = '#f2efe4'; g.textAlign = 'center'; g.font = '900 100px Arial';
+  g.fillText('TARGET FIXATION', w / 2, h / 2 + 36);
+}});
+tfSign.position.set(2.6, 0, -28); scene.add(tfSign);
+let tfPanelMat = null;
+tfSign.traverse(o => { if (!tfPanelMat && o.isMesh && o.material && o.material.map) tfPanelMat = o.material; });
+if (tfPanelMat) { tfPanelMat.emissive = new THREE.Color(0xffffff); tfPanelMat.emissiveMap = tfPanelMat.map; tfPanelMat.emissiveIntensity = 0; }
+tfSign.rotation.y = Math.PI;   /* face the approaching drivers (-Z side; B13's POV reads the panel, not the frame back) */
+
+/* ================= THE TREE + STUMP + FALLEN TRUNK ================= */
 const TREE_POS = new THREE.Vector3(5.05, 0, -2.55);
 const growG = new THREE.Group(); growG.position.copy(TREE_POS); scene.add(growG);
 const youngTree = makeTree(THREE, {type: 'broadleaf', scale: 1.0, seed: 42, barkMaterial: barkMat});
@@ -883,85 +1030,162 @@ growG.add(youngTree);
   root.position.y = 0.15; root.castShadow = true; growG.add(root);
 }
 growG.scale.setScalar(0.02);
-/* trunk proxy (invisible) — the honest solid for contact audits:
-   the visible trunk + root flare at bumper/body height */
 const TRUNK_PROXY = new THREE.Mesh(new THREE.CylinderGeometry(0.40, 0.52, 2.4, 10), new THREE.MeshBasicMaterial({visible: false}));
 TRUNK_PROXY.position.set(TREE_POS.x, 1.2, TREE_POS.z); scene.add(TRUNK_PROXY);
-
-/* seed hole (dark disc) + soil mound beside it */
 const hole = new THREE.Mesh(new THREE.CircleGeometry(0.30, 20), new THREE.MeshStandardMaterial({color: 0x2e2118, roughness: 1}));
 hole.rotation.x = -Math.PI / 2; hole.position.set(TREE_POS.x, 0.028, TREE_POS.z); hole.receiveShadow = true; scene.add(hole);
 const mound = new THREE.Mesh(new THREE.SphereGeometry(0.42, 12, 8), pbr('forest_floor', {rx: 2, ry: 2, env: 0.2, tint: 0x8a7350}));
 mound.scale.y = 0.4; mound.position.set(5.62, 0.02, -1.95); mound.receiveShadow = true; mound.castShadow = true; scene.add(mound);
-
-/* ================= THE PLANTER (standing + seated instances) ================= */
-const P_STAND = new THREE.Vector3(6.15, 0, -3.10);
-const P_LAND = new THREE.Vector3(6.55, 0, -2.05);
-const planter = buildL1Char('planter', {seated: false, expr: 'happy', S: 1.42, turn: -0.35, look: -0.5, headTilt: 0.06});
-planter.group.updateMatrixWorld(true);
-const planterBaseY = 0.02 - charLegMinY(planter);
-planter.group.position.set(P_STAND.x, planterBaseY, P_STAND.z);
-scene.add(planter.group);
-
-const seated = buildL1Char('planter', {seated: true, expr: 'neutral', S: 1.42, turn: -0.3, look: -0.4, headTilt: 0.02});
-/* the kit's seated flag does NOT fold the CharVol legs (probe: thigh
-   rotX stayed 0, figure read standing) — fold them by hand: thighs
-   forward, shins down, slight torso recline, then ground by measure */
-for (const legG of [seated.hips.children[0], seated.hips.children[1]]) {
-  legG.rotation.x = -1.15;   /* this rig's long segment is the shin (knee pivot sits at the hip):
-                                fold the WHOLE leg forward — sitting with legs extended in the grass */
-  const shin = legG.children.find(c => c.type === 'Group');
-  if (shin) shin.rotation.x = 0.25;   /* slight knee drop so the shoes rest near the ground */
+/* stump (appears at the chop) */
+const stumpG = new THREE.Group(); stumpG.position.copy(TREE_POS); scene.add(stumpG);
+{
+  const st = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.46, 0.55, 12), barkMat);
+  st.position.y = 0.27; st.castShadow = true; st.receiveShadow = true; stumpG.add(st);
+  const top = new THREE.Mesh(new THREE.CylinderGeometry(0.335, 0.335, 0.03, 12), new THREE.MeshStandardMaterial({color: 0xc9a877, roughness: 0.9}));
+  top.position.y = 0.555; top.receiveShadow = true; stumpG.add(top);
+  for (let i = 0; i < 5; i++) {   /* root flares */
+    const a = (i / 5) * Math.PI * 2 + 0.4;
+    const r = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.5, 7), barkMat);
+    r.position.set(Math.cos(a) * 0.42, 0.10, Math.sin(a) * 0.42);
+    r.rotation.set(Math.sin(a) * 0.9, 0, -Math.cos(a) * 0.9); r.castShadow = true; stumpG.add(r);
+  }
 }
-seated.hips.children[2].rotation.x = -0.10;
-seated.group.updateMatrixWorld(true);
-const seatSol = {hipY: 0.02 - Math.min(charLegMinY(seated), charPelvisMinY(seated))};
-seated.group.position.set(P_LAND.x, seatSol.hipY, P_LAND.z);
-seated.group.visible = false;
-scene.add(seated.group);
-/* face-part handles for expression swaps */
-function facePartsOf(c) {
-  const fg = c.headG.children.find(x => x.isGroup);
-  return {g: fg, eyes: fg.children[1], brows: fg.children[2], mouth: fg.children[3], baseY: fg.position.y};
+stumpG.visible = false;
+/* fallen trunk (swap-in at fall end, under the dust) */
+const fallenG = new THREE.Group(); fallenG.position.set(TREE_POS.x + 2.3, 0, TREE_POS.z + 1.1); fallenG.rotation.y = -0.5; scene.add(fallenG);
+{
+  const ft = makeTree(THREE, {type: 'broadleaf', scale: 1.0, seed: 42, barkMaterial: barkMat});
+  ft.rotation.z = Math.PI / 2 - 0.06; ft.position.y = 0.45; fallenG.add(ft);
 }
-const pFace = facePartsOf(planter), sFace = facePartsOf(seated);
-function setExpr(fp, e, b, m) {
-  fp.eyes.material.map = l1EyesTex(e).tex;
-  fp.brows.material.map = l1BrowsTex(b).tex;
-  fp.mouth.material.map = l1MouthTex(m).tex;
+fallenG.visible = false;
+
+/* ================= GIANT FLASHING ARROW (B4+) ================= */
+const arrowG = buildArrowSign(THREE, {radius: 1.9});
+scene.add(arrowG);
+const ARROW_BULBS = [];
+arrowG.traverse(o => {
+  if (o.isMesh && o.geometry && o.geometry.type === 'SphereGeometry') {
+    o.material = o.material.clone(); ARROW_BULBS.push(o);
+  }
+});
+const arrowPost = box(0.16, 2.2, 0.16, postMat, 6.35, 1.1, -3.55, scene);
+arrowPost.visible = false;
+/* tree state: 'sapling' (pre-grow) | 'standing' | 'falling' | 'down' (stump) | 'night' (explanation beats restore the tree) */
+function treeStateAt(f) {
+  if (f < 1314) {
+    if (f >= F_FALL1) return 'down';
+    if (f >= F_FALL0) return 'falling';
+    return 'standing';
+  }
+  if (f >= 1736) return 'down';
+  return 'standing';
 }
-setExpr(sFace, 'wide', 'up', 'gasp');           /* seated planter is shocked throughout */
-l1SolveArm(seated.armL, -1, -0.30, 0.74, 1);    /* arms thrown up */
-l1SolveArm(seated.armR, 1, 0.30, 0.74, 1);
+function poseTree(f, t) {
+  const st = treeStateAt(f);
+  const expl = f >= 1314 && f < 1736;   /* explanation act: tree restored */
+  stumpG.visible = st === 'down';
+  fallenG.visible = st === 'down';
+  if (st === 'down') { growG.visible = false; return; }
+  growG.visible = true;
+  let gs;
+  if (expl) gs = 1.03;
+  else if (f < 22) gs = 0.02;
+  else { const u = _clamp01((f - 22) / 22); const ease = 1 - Math.pow(1 - u, 3); gs = 0.02 + 1.01 * Math.min(1, ease + 0.07 * Math.sin(u * Math.PI) * (1 - u)); }
+  growG.scale.setScalar(gs);
+  TRUNK_PROXY.scale.set(gs, gs, gs); TRUNK_PROXY.position.y = 1.2 * gs;
+  TRUNK_PROXY.visible = st === 'standing';
+  let sway = 0.006 * Math.sin(t * 1.4);
+  if (f > 44 && f < 78) sway += 0.020 * Math.sin((f - 44) * 0.55) * Math.exp(-(f - 44) / 16);
+  if (f >= F_IMP1 && f < F_IMP1 + 26 && !expl) sway += 0.030 * Math.sin((f - F_IMP1) * 0.9) * Math.exp(-(f - F_IMP1) / 7);
+  growG.rotation.z = sway; growG.rotation.x = 0.4 * sway * Math.sin(t * 0.9);
+  if (st === 'falling') {
+    const u = _clamp01((f - F_FALL0) / (F_FALL1 - F_FALL0));
+    const a = (Math.PI / 2 - 0.05) * (u * u * (3 - 2 * u)) ;
+    growG.rotation.z = sway - a;   /* tips toward +X field */
+    growG.rotation.x = 0.12 * u;
+    if (f >= F_FALL1 - 1) { growG.visible = false; }
+  }
+}
+function poseArrow(f, t) {
+  /* mounted on the tree from B4's bolt-on until the chop; then on the
+     post beside the stump; explanation beats put it back on the tree */
+  const onPost = (f >= F_FALL1 && f < 1314) || f >= 1736;
+  arrowPost.visible = onPost;
+  if (onPost) {
+    arrowG.position.set(6.35, 2.55, -3.55); arrowG.rotation.set(0, 0.55, 0);
+    arrowG.scale.setScalar(0.8);
+  } else if (f >= 359) {
+    /* B4: carried in low, bolted up to the trunk between f391-440 */
+    const u = _smooth01((f - 391) / 49);
+    arrowG.position.set(lerp(7.6, TREE_POS.x, u), lerp(1.6, 3.35, u), lerp(-4.6, TREE_POS.z + 0.15, u));
+    arrowG.rotation.set(0, lerp(0.2, 0.55, u), lerp(-0.25, 0, u));
+    arrowG.scale.setScalar(1);
+  } else {
+    arrowG.visible = false; return;
+  }
+  arrowG.visible = true;
+  /* bulb chase: lit from "flashing" (f404) onward */
+  const lit = f >= 404;
+  for (let i = 0; i < ARROW_BULBS.length; i++) {
+    const m = ARROW_BULBS[i].material;
+    const on = lit && ((i + Math.floor(t * 9)) % 3 !== 0);
+    m.emissiveIntensity = on ? 3.4 : 0.12;
+    m.color.setHex(on ? 0xffd98a : 0x8a6a3a);
+  }
+}
+/* scaffold for B4 (two planks + frame beside the trunk) */
+const scaffoldG = new THREE.Group(); scaffoldG.position.set(6.55, 0, -3.6); scaffoldG.rotation.y = 0.15; scene.add(scaffoldG);
+{
+  const tubeM = new THREE.MeshStandardMaterial({color: 0x8a8f96, roughness: 0.4, metalness: 0.8});
+  for (const [px, pz] of [[-0.8, -0.5], [0.8, -0.5], [-0.8, 0.5], [0.8, 0.5]]) {
+    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 2.3, 8), tubeM);
+    leg.position.set(px, 1.15, pz); leg.castShadow = true; scaffoldG.add(leg);
+  }
+  const plank = box(1.9, 0.09, 1.15, postMat, 0, 2.32, 0, scaffoldG);
+  plank.receiveShadow = true;
+  const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 1.7, 8), tubeM);
+  rail.rotation.z = Math.PI / 2; rail.position.set(0, 3.1, -0.52); scaffoldG.add(rail);
+}
+scaffoldG.visible = false;
 
-/* ================= THE SEED ================= */
-const seedBall = new THREE.Mesh(new THREE.SphereGeometry(0.038, 8, 8), new THREE.MeshStandardMaterial({color: 0x4a3220, roughness: 0.9}));
-seedBall.castShadow = true; scene.add(seedBall);
-const SEED_FROM = new THREE.Vector3(5.78, 0.78, -2.86), SEED_TO = new THREE.Vector3(TREE_POS.x, 0.05, TREE_POS.z);
-
-/* ================= THE CAR (clean + crumpled swap at impact) ================= */
-const carClean = vehSys.buildVehicle({type: 'car', color: 0x9e2b23}); scene.add(carClean);
-const carWreck = vehSys.buildVehicle({type: 'car', color: 0x9e2b23, crumple: true}); scene.add(carWreck);
-carWreck.visible = false;
-groundVehicle(THREE, carClean, 0.03, 'carClean');
-const CAR_Y = carClean.position.y;
-/* the crumple build slumps: its wheels sit 0.067 lower than the clean
-   car's at the same Y (probed) — the wreck gets its own lift or its
-   wheels sink under the road after the swap */
-const WRECK_DY = (() => {
-  carWreck.position.set(0, CAR_Y, 0); carWreck.updateMatrixWorld(true);
-  let m = 1e9;
-  for (const w of carWreck.userData.wheels) { if (!w.mesh.visible) continue; m = Math.min(m, new THREE.Box3().setFromObject(w.mesh).min.y); }
-  carWreck.position.set(0, 0, 0);
-  return 0.03 - m + 0.03;   /* +0.03: the wreck's crash roll drops its low-side wheels ~0.03 more */
-})();
-/* The flying tyre = the front wheel on the tree side. Wheel
-   mesh.position lives in the builder's INNER frame (front = +X,
-   sides = Z ±0.8); the wrap maps inner (x,y,z) -> outer (z,y,-x),
-   so the tree side at the impact heading (car's right, outer -X)
-   is inner z = -0.8. Pick: front pair (max x), min z among them.
-   The wreck hides its matching wheel; the clean car donates the
-   world start point. */
+/* ================= VEHICLES ================= */
+function groundedY(veh, label) { groundVehicle(THREE, veh, 0.03, label); return veh.position.y; }
+const carRed = vehSys.buildVehicle({type: 'car', color: 0x9e2b23}); scene.add(carRed);
+const carRedW = vehSys.buildVehicle({type: 'car', color: 0x9e2b23, crumple: true}); scene.add(carRedW);
+const carBlue = vehSys.buildVehicle({type: 'car', color: 0x33506e}); scene.add(carBlue);
+const carBlueW = vehSys.buildVehicle({type: 'car', color: 0x33506e, crumple: true}); scene.add(carBlueW);
+const carGreen = vehSys.buildVehicle({type: 'car', color: 0x3f6b4f}); scene.add(carGreen);
+const carGreenW = vehSys.buildVehicle({type: 'car', color: 0x3f6b4f, crumple: true}); scene.add(carGreenW);
+const carGold = vehSys.buildVehicle({type: 'car', color: 0xc9a227}); scene.add(carGold);
+const carGoldW = vehSys.buildVehicle({type: 'car', color: 0xc9a227, crumple: true}); scene.add(carGoldW);
+const towTruck = vehSys.buildVehicle({type: 'tow', color: 0x8a2a1e}); scene.add(towTruck);
+const cruiser1 = vehSys.buildVehicle({type: 'cruiser', color: 0x4a5d3a, color2: 0xe3ddcb, openRoof: true}); scene.add(cruiser1);
+const cruiser1W = vehSys.buildVehicle({type: 'cruiser', color: 0x4a5d3a, color2: 0xe3ddcb, openRoof: true, crumple: true}); scene.add(cruiser1W);
+const cruiser2 = vehSys.buildVehicle({type: 'cruiser', color: 0x4a5d3a, color2: 0xe3ddcb, openRoof: true}); scene.add(cruiser2);
+const VEH_Y = {};
+for (const [k, v] of Object.entries({carRed, carRedW, carBlue, carBlueW, carGreen, carGreenW, carGold, carGoldW, towTruck, cruiser1, cruiser1W, cruiser2})) {
+  VEH_Y[k] = groundedY(v, k); v.visible = false;
+}
+/* headlight cones for night driving */
+function makeHeadlights(veh) {
+  const g = new THREE.Group();
+  const coneMat = new THREE.MeshBasicMaterial({color: 0xffe9b0, transparent: true, opacity: 0.13, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false});
+  for (const sx of [-0.6, 0.6]) {
+    const cone = new THREE.Mesh(new THREE.ConeGeometry(0.55, 3.6, 12, 1, true), coneMat);
+    cone.rotation.x = Math.PI / 2;   /* apex at the lamp, base opening forward (-Z) */
+    cone.position.set(sx, 0.72, -4.15);
+    g.add(cone);
+    const pool = new THREE.Mesh(new THREE.CircleGeometry(0.85, 14), new THREE.MeshBasicMaterial({color: 0xffdf9a, transparent: true, opacity: 0.16, blending: THREE.AdditiveBlending, depthWrite: false}));
+    pool.rotation.x = -Math.PI / 2; pool.position.set(sx, 0.06, -5.4); g.add(pool);
+  }
+  g.visible = false; veh.add(g); return g;
+}
+const HL = {carGreen: makeHeadlights(carGreen), carGold: makeHeadlights(carGold), cruiser1: makeHeadlights(cruiser1), cruiser2: makeHeadlights(cruiser2), carRed: makeHeadlights(carRed), carBlue: makeHeadlights(carBlue)};
+/* B1 car path / impact (from the delivered demo) */
+const CAR_KEYS = [[0, -0.9, -58], [85, -0.85, -19.2], [95, 0.3, -14.6], [104, 1.7, -10.4], [110, 2.9, -7.7], [114, 3.9, -5.9], [116, 4.46, -5.20]];
+const IMP_POS = new THREE.Vector3(4.46, 0, -5.20);
+const IMP_HEAD = Math.atan2(-(4.46 - 3.9), -(-5.20 + 5.9));
+IMP_POS.y = VEH_Y.carRed;
 function pickFlyWheel(veh) {
   let maxX = -1e9;
   for (const w of veh.userData.wheels) maxX = Math.max(maxX, w.mesh.position.x);
@@ -972,89 +1196,328 @@ function pickFlyWheel(veh) {
   }
   return pick;
 }
-const wreckFlyWheel = pickFlyWheel(carWreck);
+const wreckFlyWheel = pickFlyWheel(carRedW);
 if (wreckFlyWheel) wreckFlyWheel.mesh.visible = false;
-/* car path keys [f, x, z] — lane -0.9, veer from f85, stop at the trunk f116 */
-const CAR_KEYS = [[0, -0.9, -58], [85, -0.85, -19.2], [95, 0.3, -14.6], [104, 1.7, -10.4], [110, 2.9, -7.7], [114, 3.9, -5.9], [116, 4.46, -5.20]];
-const IMP_POS = new THREE.Vector3(4.46, CAR_Y, -5.20);
-/* impact heading from the last path segment */
-const IMP_HEAD = Math.atan2(-(4.46 - 3.9), -(-5.20 + 5.9)); /* atan2(-vx, -vz) for rotation.y */
-/* flying-tyre start: the clean car's matching wheel world pos at the impact transform */
-let TYRE_P0 = new THREE.Vector3(4.9, 0.36, -3.4);
-let TYRE_SCALE = 1;
+let TYRE_P0 = new THREE.Vector3(4.9, 0.36, -3.4), TYRE_SCALE = 1;
 {
-  carClean.position.copy(IMP_POS); carClean.rotation.set(0, IMP_HEAD, 0);
-  carClean.updateMatrixWorld(true);
-  const w = pickFlyWheel(carClean);
-  if (w) {
-    const wb = new THREE.Box3().setFromObject(w.mesh);
-    wb.getCenter(TYRE_P0);   /* hub centre, not the mesh origin (offset ~0.28 low) */
-    TYRE_SCALE = wb.getSize(new THREE.Vector3()).y / 1.244;   /* the car scales its wheels down (~0.57); the flyer must match */
-  }
-  carClean.position.set(-0.9, CAR_Y, -58); carClean.rotation.set(0, Math.PI, 0);
+  carRed.position.copy(IMP_POS); carRed.rotation.set(0, IMP_HEAD, 0); carRed.visible = true;
+  carRed.updateMatrixWorld(true);
+  const w = pickFlyWheel(carRed);
+  if (w) { const wb = new THREE.Box3().setFromObject(w.mesh); wb.getCenter(TYRE_P0); TYRE_SCALE = wb.getSize(new THREE.Vector3()).y / 1.244; }
+  carRed.visible = false; carRed.position.set(-0.9, VEH_Y.carRed, -58); carRed.rotation.set(0, Math.PI, 0);
 }
-/* ================= THE FLYING TYRE ================= */
+const WRECK_DY_RED = (() => {
+  carRedW.position.set(0, VEH_Y.carRedW, 0); carRedW.updateMatrixWorld(true);
+  let m = 1e9;
+  for (const w of carRedW.userData.wheels) { if (!w.mesh.visible) continue; m = Math.min(m, new THREE.Box3().setFromObject(w.mesh).min.y); }
+  carRedW.position.set(0, 0, 0);
+  return 0.03 - m + 0.03;
+})();
+/* flying tyre (demo ballistics) */
 const tyreG = new THREE.Group(); scene.add(tyreG);
 const tyre = vehSys.buildWheel('car'); tyre.scale.setScalar(TYRE_SCALE); tyreG.add(tyre); tyreG.visible = false;
-const TYRE_R = 0.64 * TYRE_SCALE;   /* true outer radius of the scaled wheel (native 0.62) */
-/* ballistic aim: from the torn-off wheel toward the camera's f116 spot,
-   passing just right of the lens, one bounce on the grass, then settle */
-const TYRE_V0 = new THREE.Vector3(8.6, 4.3, 15.8);   /* clears the planter's knockback arc by ~0.1m, passes ~2.6m right of the lens, exits right */
+const TYRE_R = 0.64 * TYRE_SCALE;
+const TYRE_V0 = new THREE.Vector3(8.6, 4.3, 15.8);
 const TYRE_GRAV = 9.8;
-const _tyreTb = (() => { /* first ground-contact time (centre reaches TYRE_R) */
-  const a = -0.5 * TYRE_GRAV, b = TYRE_V0.y, c = TYRE_P0.y - TYRE_R;
-  const disc = b * b - 4 * a * c; const sq = Math.sqrt(Math.max(0, disc));
-  const t1 = (-b + sq) / (2 * a), t2 = (-b - sq) / (2 * a);
-  return Math.max(t1, t2);
-})();
+const _tyreTb = (() => { const a = -0.5 * TYRE_GRAV, b = TYRE_V0.y, c = TYRE_P0.y - TYRE_R; const disc = b * b - 4 * a * c; const sq = Math.sqrt(Math.max(0, disc)); const t1 = (-b + sq) / (2 * a), t2 = (-b - sq) / (2 * a); return Math.max(t1, t2); })();
 const TYRE_P1 = TYRE_P0.clone().addScaledVector(TYRE_V0, _tyreTb); TYRE_P1.y = TYRE_R;
 const TYRE_V1 = new THREE.Vector3(TYRE_V0.x * 0.42, Math.abs(TYRE_V0.y - TYRE_GRAV * _tyreTb) * 0.38, TYRE_V0.z * 0.42);
 const _tyreTb2 = (2 * TYRE_V1.y) / TYRE_GRAV;
 const TYRE_REST = TYRE_P1.clone().addScaledVector(TYRE_V1, _tyreTb2); TYRE_REST.y = TYRE_R;
-function tyrePosAt(dt) { /* dt seconds since impact */
+function tyrePosAt(dt) {
   if (dt < 0) return TYRE_P0;
-  if (dt <= _tyreTb) {
-    return new THREE.Vector3(
-      TYRE_P0.x + TYRE_V0.x * dt,
-      TYRE_P0.y + TYRE_V0.y * dt - 0.5 * TYRE_GRAV * dt * dt,
-      TYRE_P0.z + TYRE_V0.z * dt);
-  }
+  if (dt <= _tyreTb) return new THREE.Vector3(TYRE_P0.x + TYRE_V0.x * dt, TYRE_P0.y + TYRE_V0.y * dt - 0.5 * TYRE_GRAV * dt * dt, TYRE_P0.z + TYRE_V0.z * dt);
   const d2 = dt - _tyreTb;
-  if (d2 <= _tyreTb2) {
-    return new THREE.Vector3(
-      TYRE_P1.x + TYRE_V1.x * d2,
-      TYRE_R + TYRE_V1.y * d2 - 0.5 * TYRE_GRAV * d2 * d2,
-      TYRE_P1.z + TYRE_V1.z * d2);
-  }
-  /* rolling settle: ease from rest point a touch further along travel */
+  if (d2 <= _tyreTb2) return new THREE.Vector3(TYRE_P1.x + TYRE_V1.x * d2, TYRE_R + TYRE_V1.y * d2 - 0.5 * TYRE_GRAV * d2 * d2, TYRE_P1.z + TYRE_V1.z * d2);
   const u = _smooth01((d2 - _tyreTb2) / 0.35);
-  return new THREE.Vector3(
-    TYRE_REST.x + TYRE_V1.x * 0.35 * u * 0.6,
-    TYRE_R,
-    TYRE_REST.z + TYRE_V1.z * 0.35 * u * 0.6);
+  return new THREE.Vector3(TYRE_REST.x + TYRE_V1.x * 0.35 * u * 0.6, TYRE_R, TYRE_REST.z + TYRE_V1.z * 0.35 * u * 0.6);
 }
 
-/* ================= PARTICLES — dust puffs, rings, debris (all analytic) ================= */
+/* ================= CHARACTERS ================= */
+const FLAT = [];   /* flatness-check registry */
+function ownFace(c) {
+  c.userData = c.userData || {};
+  const fg = c.headG.children.find(x => x.isGroup);
+  for (const m of fg.children) if (m.isMesh) m.material = m.material.clone();
+  c.userData.face = {g: fg, cheek: fg.children[0], eyes: fg.children[1], brows: fg.children[2], mouth: fg.children[3]};
+  return c.userData.face;
+}
+function setExpr(c, e, b, m, cheekAmp) {
+  const fp = c.userData.face; if (!fp) return;
+  fp.eyes.material.map = l1EyesTex(e).tex;
+  fp.brows.material.map = l1BrowsTex(b).tex;
+  fp.mouth.material.map = l1MouthTex(m).tex;
+  if (cheekAmp != null) fp.cheek.material.map = l1CheekTex(cheekAmp).tex;
+}
+function registerFlat(c, name) {
+  c.group.updateMatrixWorld(true);
+  const hb = new THREE.Box3().setFromObject(c.headG);
+  const gb = new THREE.Box3().setFromObject(c.group);
+  FLAT.push({c, name, headHalfW: (hb.max.x - hb.min.x) / 2, bodyHalfW: (gb.max.x - gb.min.x) / 2});
+  c.userData.legBase = [c.hips.children[0].rotation.z, c.hips.children[1].rotation.z];
+}
+function faceCam(c, wx, wz, off = 0) {
+  c.group.rotation.y = Math.atan2(camera.position.x - wx, camera.position.z - wz) + off;
+}
+function legsRest(c) {
+  const [a, b] = c.userData.legBase || [0, 0];
+  c.hips.children[0].rotation.z = a; c.hips.children[1].rotation.z = b;
+  c.hips.children[0].rotation.x = 0; c.hips.children[1].rotation.x = 0;
+}
+function walkPose(c, phase, amp = 0.30) {
+  c.hips.children[0].rotation.z = Math.sin(phase) * amp;
+  c.hips.children[1].rotation.z = -Math.sin(phase) * amp;
+  c.hips.children[0].rotation.x = 0; c.hips.children[1].rotation.x = 0;
+}
+function armsRest(c, lift = 0.02) { l1SolveArm(c.armR, 1, 0.31, lift, 1); l1SolveArm(c.armL, -1, -0.31, lift, 1); }
+const charLegMinY = (c) => Math.min(partMinY(THREE, c.hips.children[0]), partMinY(THREE, c.hips.children[1]));
+const charPelvisMinY = (c) => partMinY(THREE, c.hips.children[2].children[0]);
+
+/* planter — standing */
+const P_STAND = new THREE.Vector3(6.15, 0, -3.10);
+const P_LAND = new THREE.Vector3(6.55, 0, -2.05);
+const planter = buildL1Char('planter', {seated: false, expr: 'happy', S: 1.42, turn: -0.35, look: -0.5, headTilt: 0.06});
+ownFace(planter); registerFlat(planter, 'planter');
+planter.group.updateMatrixWorld(true);
+const planterBaseY = 0.02 - charLegMinY(planter);
+planter.group.position.set(P_STAND.x, planterBaseY, P_STAND.z);
+scene.add(planter.group);
+/* planter — seated in grass (demo fold) */
+const planterGrass = buildL1Char('planter', {seated: true, expr: 'neutral', S: 1.42, turn: -0.3, look: -0.4, headTilt: 0.02});
+ownFace(planterGrass); registerFlat(planterGrass, 'planterGrass');
+for (const legG of [planterGrass.hips.children[0], planterGrass.hips.children[1]]) {
+  legG.rotation.x = -1.15;
+  const shin = legG.children.find(c => c.type === 'Group');
+  if (shin) shin.rotation.x = 0.25;
+}
+planterGrass.hips.children[2].rotation.x = -0.10;
+planterGrass.group.updateMatrixWorld(true);
+const grassHipY = 0.02 - Math.min(charLegMinY(planterGrass), charPelvisMinY(planterGrass));
+planterGrass.group.position.set(P_LAND.x, grassHipY, P_LAND.z);
+setExpr(planterGrass, 'wide', 'up', 'gasp');
+l1SolveArm(planterGrass.armL, -1, -0.30, 0.74, 1);
+l1SolveArm(planterGrass.armR, 1, 0.30, 0.74, 1);
+planterGrass.group.visible = false;
+scene.add(planterGrass.group);
+/* the seed */
+const seedBall = new THREE.Mesh(new THREE.SphereGeometry(0.038, 8, 8), new THREE.MeshStandardMaterial({color: 0x4a3220, roughness: 0.9}));
+seedBall.castShadow = true; scene.add(seedBall);
+const SEED_FROM = new THREE.Vector3(5.78, 0.78, -2.86), SEED_TO = new THREE.Vector3(TREE_POS.x, 0.05, TREE_POS.z);
+
+/* tow guy — seated in the deck chair (v7 hip solve; the CHAIR is scaled to the body) */
+const chair = buildLawnChair(THREE, {backTopY: 2.02});
+chair.position.set(7.7, 0, -7.3); chair.rotation.y = -2.72; scene.add(chair);
+const planterChair = buildL1Char('planter', {seated: true, expr: 'happy', S: 1.6, turn: 0.6, look: 0.75, headTilt: -0.04});
+ownFace(planterChair); registerFlat(planterChair, 'planterChair');
+const chairSeatSolve = (() => {
+  planterChair.group.updateMatrixWorld(true);
+  const legMin = charLegMinY(planterChair), pelvisMin = charPelvisMinY(planterChair);
+  const solve = seatSolve(0.0, legMin, pelvisMin);
+  chair.updateMatrixWorld(true);
+  const seatMesh = chair.getObjectByName('seatSurface');
+  const hipLocal = new THREE.Vector3(0, 0, 0.12);
+  const hipW1 = chair.localToWorld(hipLocal.clone());
+  const seatTopLocal = surfaceTopAt(THREE, seatMesh, hipW1.x, hipW1.z);
+  const scaleY = solve.seatTopY / seatTopLocal;
+  chair.scale.set(0.95, scaleY, 0.95);
+  chair.updateMatrixWorld(true);
+  const hipW = chair.localToWorld(hipLocal.clone());
+  planterChair.group.position.set(hipW.x, solve.hipY, hipW.z);
+  console.log(`CHAIR_SOLVE legMin=${legMin.toFixed(3)} pelvisMin=${pelvisMin.toFixed(3)} hipY=${solve.hipY.toFixed(3)} seatTopNeeded=${solve.seatTopY.toFixed(3)} seatTopLocal=${seatTopLocal.toFixed(3)} chairScaleY=${scaleY.toFixed(3)}`);
+  return {hipY: solve.hipY, seatTopY: solve.seatTopY, pelvisMin};
+})();
+l1SolveArm(planterChair.armL, -1, -0.17, -0.02, 1);   /* hands rest on thighs (v7) */
+l1SolveArm(planterChair.armR, 1, 0.17, -0.02, 1);
+planterChair.group.visible = false;
+scene.add(planterChair.group);
+/* sunglasses for the chair beats (appended to his face group, above acc) */
+const shades = (() => {
+  const tex = l1mk('shades', 0.44, 0.32, 0.22, 0.16, 1200, (g) => {
+    g.fillStyle = '#14161c';
+    for (const s of [-1, 1]) { g.beginPath(); l1ell(g, s * 0.075, 0.004, 0.052, 0.042); g.fill(); l1InkStroke(g, 0.007); }
+    g.fillRect(-0.03, -0.006, 0.06, 0.012);
+    g.strokeStyle = 'rgba(255,255,255,0.5)'; g.lineWidth = 0.006;
+    for (const s of [-1, 1]) { g.beginPath(); g.moveTo(s * 0.075 - 0.03, -0.014); g.lineTo(s * 0.075 + 0.012, 0.02); g.stroke(); }
+  });
+  const p = l1Part(tex, {z: 0.004, face: true});
+  planterChair.userData.face.g.add(p);
+  p.visible = false;
+  return p;
+})();
+/* tow-truck sign board */
+const towSign = buildBoard(THREE, {width: 2.6, height: 1.0, centreY: 1.5, draw: (g, w, h) => {
+  g.fillStyle = '#7e1d22'; g.fillRect(0, 0, w, h);
+  g.fillStyle = '#f5eeda'; g.textAlign = 'center'; g.font = '900 104px Arial';
+  g.fillText('TREE TOWING', w / 2, 128); g.font = '900 88px Arial'; g.fillText('CASH ONLY', w / 2, 240);
+}});
+towSign.position.set(9.3, 0, -4.6); towSign.rotation.y = 0.45; scene.add(towSign);
+
+/* sheriff — standing */
+const sheriff = buildL1Char('sheriff', {seated: false, expr: 'neutral', S: 1.42, turn: 0.1, look: 0.15, headTilt: 0.02});
+ownFace(sheriff); registerFlat(sheriff, 'sheriff');
+sheriff.group.updateMatrixWorld(true);
+const sheriffBaseY = 0.02 - charLegMinY(sheriff);
+sheriff.group.visible = false;
+scene.add(sheriff.group);
+/* sheriff — driving (child of the active cruiser) */
+const sheriffCar = buildL1Char('sheriff', {seated: true, expr: 'neutral', S: 1.42, turn: 0.06, look: 0.12, headTilt: 0.02});
+ownFace(sheriffCar); registerFlat(sheriffCar, 'sheriffCar');
+sheriffCar.group.position.copy(cruiser1.userData.driverSeat);
+cruiser1.add(sheriffCar.group);
+/* workers (B4) */
+const workerA = buildL1Char('workerA', {seated: false, expr: 'neutral', S: 1.35, turn: 0.2, look: 0.3, headTilt: 0});
+ownFace(workerA); registerFlat(workerA, 'workerA');
+workerA.group.updateMatrixWorld(true);
+const workerABaseY = 2.37 - charLegMinY(workerA);   /* stands on the scaffold plank */
+workerA.group.position.set(6.55, workerABaseY, -3.6);
+workerA.group.visible = false; scene.add(workerA.group);
+const workerB = buildL1Char('workerB', {seated: false, expr: 'happy', S: 1.35, turn: -0.2, look: -0.3, headTilt: -0.05});
+ownFace(workerB); registerFlat(workerB, 'workerB');
+workerB.group.updateMatrixWorld(true);
+const workerBBaseY = 0.02 - charLegMinY(workerB);
+workerB.group.position.set(7.6, workerBBaseY, -4.9);
+workerB.group.visible = false; scene.add(workerB.group);
+/* "DON'T HIT THIS TREE" board (B4, held then mounted) */
+const dontBoard = buildBoard(THREE, {width: 2.2, height: 0.95, centreY: 0.85, draw: (g, w, h) => {
+  g.fillStyle = '#e8e2d2'; g.fillRect(0, 0, w, h);
+  g.fillStyle = '#a8232a'; g.textAlign = 'center'; g.font = '900 96px Arial';
+  g.fillText("DON'T HIT", w / 2, 130); g.fillText('THIS TREE', w / 2, 245);
+}});
+dontBoard.visible = false; scene.add(dontBoard);
+/* face rig for B16 — giant sheriff head in a dark void off-world */
+const FACE_POS = new THREE.Vector3(60, 0, 60);
+const faceRig = buildL1Char('sheriff', {seated: false, expr: 'neutral', S: 3.4, turn: 0.05, look: 0.08, headTilt: 0});
+ownFace(faceRig); registerFlat(faceRig, 'faceRig');
+faceRig.group.position.copy(FACE_POS);
+faceRig.group.rotation.y = 0;   /* faces +Z, camera comes to him */
+scene.add(faceRig.group);
+{
+  const bd = new THREE.Mesh(new THREE.PlaneGeometry(30, 20), new THREE.MeshBasicMaterial({color: 0x0a1018, fog: false}));
+  bd.position.set(FACE_POS.x, 5, FACE_POS.z - 4); scene.add(bd);
+}
+/* reticles for B16 */
+const reticles = [];
+for (const s of [-1, 1]) {
+  const g = new THREE.Group();
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.30, 0.36, 32), new THREE.MeshBasicMaterial({color: 0xff2a22, transparent: true, opacity: 0, side: THREE.DoubleSide, depthTest: false, fog: false}));
+  g.add(ring);
+  for (let i = 0; i < 4; i++) {
+    const tick = new THREE.Mesh(new THREE.PlaneGeometry(0.05, 0.22), ring.material);
+    const a = i * Math.PI / 2;
+    tick.position.set(Math.cos(a) * 0.44, Math.sin(a) * 0.44, 0); tick.rotation.z = a + Math.PI / 2; g.add(tick);
+  }
+  g.visible = false; scene.add(g); reticles.push(g);
+}
+
+/* ================= DRIVER GRIP SOLVER (kit applyGrip, from poseCharacters) ================= */
+function solveDriverGrip(c, veh) {
+  camera.updateMatrixWorld();
+  const camPos = camera.position.clone();
+  const wp = new THREE.Vector3(); c.group.getWorldPosition(wp);
+  const tq = new THREE.Quaternion(); veh.getWorldQuaternion(tq);
+  const vehYaw = Math.atan2(2 * (tq.w * tq.y + tq.x * tq.z), 1 - 2 * (tq.y * tq.y + tq.x * tq.z));
+  c.group.rotation.y = Math.atan2(camPos.x - wp.x, camPos.z - wp.z) - vehYaw;
+  c.group.updateWorldMatrix(true, true);
+  const wheel = veh.userData.wheel; wheel.updateWorldMatrix(true, false);
+  const rimW = [68, 112].map(deg => { const a = deg * Math.PI / 180; return new THREE.Vector3(Math.cos(a) * 0.40, Math.sin(a) * 0.40, 0).applyMatrix4(wheel.matrixWorld); });
+  const nrm = new THREE.Vector3(0, 0, 1).applyQuaternion(c.group.getWorldQuaternion(new THREE.Quaternion())).normalize();
+  const tg = rimW.map(G => {
+    const dir = G.clone().sub(camPos), den = dir.dot(nrm);
+    let P = G.clone();
+    if (Math.abs(den) > 1e-6) { const tt = wp.clone().sub(camPos).dot(nrm) / den; P = camPos.clone().add(dir.multiplyScalar(tt)); }
+    return c.inner.worldToLocal(P.clone());
+  });
+  tg.sort((a, b) => a.x - b.x);
+  l1SolveArm(c.armL, -1, tg[0].x, tg[0].y, 1);
+  l1SolveArm(c.armR, 1, tg[1].x, tg[1].y, 1);
+  c.group.updateWorldMatrix(true, true);
+  const hL = new THREE.Vector3(), hR = new THREE.Vector3();
+  c.armL.hand.getWorldPosition(hL); c.armR.hand.getWorldPosition(hR);
+  const gap = Math.max(
+    Math.min(hL.distanceTo(rimW[0]), hL.distanceTo(rimW[1])),
+    Math.min(hR.distanceTo(rimW[0]), hR.distanceTo(rimW[1])));
+  return {gap3d: gap, rimW, hL, hR};
+}
+
+/* ================= AXE (B9) — parented to the sheriff's torso ================= */
+const axeG = new THREE.Group();
+{
+  const woodM = new THREE.MeshStandardMaterial({color: 0x8a6a42, roughness: 0.85});
+  const steelM = new THREE.MeshStandardMaterial({color: 0x8d9299, roughness: 0.35, metalness: 0.9});
+  const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.021, 0.024, 1.02, 8), woodM);
+  handle.position.y = -0.51; handle.castShadow = true; axeG.add(handle);
+  const headM = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.16, 0.30), steelM);
+  headM.position.set(0, -0.02, 0.10); headM.castShadow = true; axeG.add(headM);
+  const blade = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.045, 3, 1), steelM);
+  blade.rotation.x = Math.PI / 2; blade.rotation.z = Math.PI / 2; blade.position.set(0, -0.02, 0.26); axeG.add(blade);
+}
+axeG.visible = false;
+/* axe phases: hidden | bed (on the tow truck) | carry | raise | chop */
+/* the axe is posed in the sheriff's torso frame; grips derive from the
+   same angle so the fists stay on the handle by construction */
+const AXE_POS = new THREE.Vector3(0.20, 0.34, 0.10);
+function axeAngleAt(f) {
+  if (f < F_CHOP1 - 6) return -0.55;                       /* carry: head up by the shoulder */
+  if (f < F_CHOP1) return lerp(-0.55, -2.15, _smooth01((f - (F_CHOP1 - 6)) / 6));
+  const ph = [F_CHOP1, F_CHOP2, F_CHOP3];
+  for (let i = 0; i < 3; i++) {
+    const c0 = ph[i];
+    if (f >= c0 && f < c0 + 3) return lerp(-2.15, 0.95, (f - c0) / 3);          /* swing down */
+    if (f >= c0 + 3 && f < (ph[i + 1] || 978) - 4) return lerp(0.95, -2.15, _smooth01((f - c0 - 3) / Math.max(1, ((ph[i + 1] || 978) - 4) - (c0 + 3)))); /* raise again */
+  }
+  return 0.95;
+}
+function poseAxe(f) {
+  const onTruck = f >= 860 && f < 940;
+  const inHand = f >= 940 && f < 990;
+  axeG.visible = onTruck || inHand;
+  if (onTruck) {
+    if (axeG.parent !== scene) scene.add(axeG);
+    axeG.position.set(7.9, 1.28, -6.1); axeG.rotation.set(0.3, 0.4, 1.25);
+    return;
+  }
+  if (!inHand) return;
+  const torso = sheriff.hips.children[2];
+  if (axeG.parent !== torso) torso.add(axeG);
+  const th = axeAngleAt(f);
+  axeG.position.copy(AXE_POS);
+  axeG.rotation.set(0, 0, th);
+  /* grips: two points along the handle from the head end.
+     Handle direction in torso frame = axe local -Y rotated by th about
+     Z = (sin th, -cos th); grip at distance d = AXE_POS + d * dir. */
+  for (const [arm, s, d] of [[sheriff.armR, 1, 0.30], [sheriff.armL, -1, 0.62]]) {
+    const hx = AXE_POS.x + Math.sin(th) * d, hy = AXE_POS.y - Math.cos(th) * d;
+    l1SolveArm(arm, s, hx, hy, 1);
+  }
+}
+
+/* ================= PARTICLES (demo system) ================= */
 const puffTex = canvasTex(128, 128, (g, w, h) => {
   const gr = g.createRadialGradient(64, 64, 4, 64, 64, 62);
   gr.addColorStop(0, 'rgba(216,198,164,0.85)'); gr.addColorStop(0.55, 'rgba(198,178,142,0.42)'); gr.addColorStop(1, 'rgba(190,170,135,0)');
   g.fillStyle = gr; g.fillRect(0, 0, w, h);
 }, {srgb: true});
-function makePuffs(n, colSeed) {
+const smokeTex = canvasTex(128, 128, (g, w, h) => {
+  const gr = g.createRadialGradient(64, 64, 4, 64, 64, 62);
+  gr.addColorStop(0, 'rgba(90,88,92,0.75)'); gr.addColorStop(0.55, 'rgba(105,102,108,0.38)'); gr.addColorStop(1, 'rgba(110,108,112,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, w, h);
+}, {srgb: true});
+function makePuffs(n, colSeed, tex) {
   const grp = new THREE.Group(); scene.add(grp);
   const arr = [];
   let s = colSeed;
   const lrnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
   for (let i = 0; i < n; i++) {
-    const m = new THREE.Sprite(new THREE.SpriteMaterial({map: puffTex, transparent: true, opacity: 0, depthWrite: false}));
+    const m = new THREE.Sprite(new THREE.SpriteMaterial({map: tex || puffTex, transparent: true, opacity: 0, depthWrite: false}));
     m.userData.seed = [lrnd(), lrnd(), lrnd()];
     grp.add(m); arr.push(m);
   }
   return arr;
 }
-const growPuffs = makePuffs(6, 1237);
-const impPuffs = makePuffs(7, 7331);
-const landPuffs = makePuffs(4, 3911);
+const growPuffs = makePuffs(6, 1237), impPuffs = makePuffs(7, 7331), landPuffs = makePuffs(4, 3911);
+const imp3Puffs = makePuffs(7, 5111), imp5aPuffs = makePuffs(6, 6121), imp5bPuffs = makePuffs(6, 7121);
+const imp8Puffs = makePuffs(7, 8111), fallPuffs = makePuffs(9, 9111), flipPuffs = makePuffs(7, 10111);
+const smokePuffs = makePuffs(5, 4211, smokeTex), chopPuffs = makePuffs(4, 4311);
 function drivePuffs(arr, f, f0, dur, origin, spread, rise, maxScale) {
   for (let i = 0; i < arr.length; i++) {
     const m = arr[i], u = (f - f0) / dur, sd = m.userData.seed;
@@ -1066,15 +1529,22 @@ function drivePuffs(arr, f, f0, dur, origin, spread, rise, maxScale) {
     m.material.opacity = 0.62 * Math.sin(Math.PI * Math.min(1, u * 1.08));
   }
 }
-/* expanding dust rings (flat on the ground) */
+function driveSmoke(arr, f, origin) {
+  for (let i = 0; i < arr.length; i++) {
+    const m = arr[i], sd = m.userData.seed;
+    const u = ((f * 0.008) + sd[0]) % 1;
+    m.position.set(origin.x + Math.sin(u * 5 + sd[1] * 9) * 0.3, origin.y + u * 2.6, origin.z + Math.cos(u * 4 + sd[2] * 7) * 0.25);
+    const sc = 0.7 + u * 1.9;
+    m.scale.set(sc, sc * 0.85, 1);
+    m.material.opacity = 0.5 * Math.sin(Math.PI * u);
+  }
+}
 function makeRing(col) {
   const m = new THREE.Mesh(new THREE.RingGeometry(0.82, 1.0, 40),
     new THREE.MeshBasicMaterial({color: col, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false}));
   m.rotation.x = -Math.PI / 2; scene.add(m); return m;
 }
-const growRing = makeRing(0xcbb98a);
-const impRing = makeRing(0xbfb091);
-
+const growRing = makeRing(0xcbb98a), impRing = makeRing(0xbfb091), imp3Ring = makeRing(0xbfb091), imp8Ring = makeRing(0xbfb091), shockRing = makeRing(0xd8cba8), flipRing = makeRing(0xbfb091);
 function driveRing(m, f, f0, dur, x, z, maxR, y = 0.035) {
   const u = (f - f0) / dur;
   if (u < 0 || u > 1) { m.material.opacity = 0; return; }
@@ -1083,27 +1553,30 @@ function driveRing(m, f, f0, dur, x, z, maxR, y = 0.035) {
   m.position.set(x, y, z);
   m.material.opacity = 0.5 * (1 - u);
 }
-/* debris bits — seeded ballistics from the impact point, one bounce, rest */
-const DEBRIS = [];
-{
-  let s = 90210;
+/* debris (demo ballistics, origin set per impact) */
+function makeDebris(seedN, origin) {
+  const arr = [];
+  let s = seedN;
   const lrnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
   const rockM = new THREE.MeshStandardMaterial({color: 0x77644a, roughness: 0.95, flatShading: true});
-  const impP = new THREE.Vector3(4.72, 0.62, -3.05);
-  for (let i = 0; i < 12; i++) {
+  for (let i = 0; i < 10; i++) {
     const geo = i % 3 ? new THREE.IcosahedronGeometry(0.05 + lrnd() * 0.09, 0) : new THREE.BoxGeometry(0.10 + lrnd() * 0.12, 0.05, 0.07);
     const m = new THREE.Mesh(geo, i % 3 ? rockM : vehSys.mats.darkMetal);
     m.castShadow = true; m.visible = false; scene.add(m);
     const v = new THREE.Vector3((lrnd() - 0.25) * 3.4, 2.2 + lrnd() * 3.0, (lrnd() - 0.35) * 4.6);
     const r = 0.06;
-    const disc = v.y * v.y + 2 * 9.8 * (impP.y - r);
+    const disc = v.y * v.y + 2 * 9.8 * (origin.y - r);
     const tB = (v.y + Math.sqrt(Math.max(0, disc))) / 9.8;
-    DEBRIS.push({m, p0: impP.clone(), v, r, tB, spin: [lrnd() * 9 - 4.5, lrnd() * 9 - 4.5, lrnd() * 7 - 3.5], ph: lrnd() * 6.28});
+    arr.push({m, p0: origin.clone(), v, r, tB, spin: [lrnd() * 9 - 4.5, lrnd() * 9 - 4.5, lrnd() * 7 - 3.5], ph: lrnd() * 6.28});
   }
+  return arr;
 }
-function driveDebris(f) {
-  const dt = (f - F_IMP) / 30;
-  for (const d of DEBRIS) {
+const debris1 = makeDebris(90210, new THREE.Vector3(4.72, 0.62, -3.05));
+const debris8 = makeDebris(90211, new THREE.Vector3(4.72, 0.62, -3.05));
+const debrisF = makeDebris(90212, new THREE.Vector3(5.05, 0.5, -2.55));
+function driveDebris(arr, f, fImp) {
+  const dt = (f - fImp) / 30;
+  for (const d of arr) {
     if (dt < 0) { d.m.visible = false; continue; }
     d.m.visible = true;
     let p;
@@ -1114,96 +1587,675 @@ function driveDebris(f) {
       const d2 = dt - d.tB, vy = Math.abs(d.v.y - 9.8 * d.tB) * 0.32;
       const y = d.r + vy * d2 - 4.9 * d2 * d2;
       p = new THREE.Vector3(px + d.v.x * 0.45 * d2, Math.max(d.r, y), pz + d.v.z * 0.45 * d2);
-      if (y <= d.r) { p.y = d.r; p.x = px + d.v.x * 0.45 * (d2 > 0.5 ? 0.5 : d2); p.z = pz + d.v.z * 0.45 * (d2 > 0.5 ? 0.5 : d2); }
+      if (y <= d.r) { p.y = d.r; p.x = px + d.v.x * 0.45 * Math.min(d2, 0.5); p.z = pz + d.v.z * 0.45 * Math.min(d2, 0.5); }
     }
     d.m.position.copy(p);
     const sp = dt <= d.tB + 0.4 ? 1 : Math.max(0, 1 - (dt - d.tB - 0.4) * 3);
     d.m.rotation.set(d.ph + d.spin[0] * dt * sp, d.ph + d.spin[1] * dt * sp, d.spin[2] * dt * sp);
   }
 }
-
-/* ================= CAMERA — one continuous glide, voice-led ================= */
-const CAM_KEYS = [ /* [f, px, py, pz, lx, ly, lz] */
-  [0,   7.55, 0.78, 1.75,  5.35, 0.72, -2.90],
-  [22,  7.55, 0.84, 1.90,  5.30, 0.85, -2.85],
-  [52,  7.35, 1.55, 2.60,  5.00, 2.30, -2.70],
-  [80,  8.30, 1.95, 4.30,  3.60, 1.35, -5.20],
-  [104, 8.15, 1.80, 4.05,  3.90, 1.15, -4.40],
-  [116, 8.05, 1.72, 3.85,  4.30, 1.05, -3.60],
-  [150, 7.45, 1.30, 3.05,  5.60, 0.95, -2.30]];
-const CAM0 = {pos: new THREE.Vector3(), look: new THREE.Vector3()};
-
-/* ================= REFS for poseFrame / audits ================= */
-const TD = {
-  growG, youngTree, planter, seated, pFace, sFace, planterBaseY,
-  carClean, carWreck, tyreG, tyre, seedBall,
-  growPuffs, impPuffs, landPuffs, growRing, impRing,
-  treePos: TREE_POS, standPos: P_STAND, landPos: P_LAND,
-  exprState: 'happy',
-};
-window.__tdRefs = TD;
-window.__THREE = THREE;
-
-/* expression state machine (cheerful -> startled -> shocked) */
-function planterExpr(f) {
-  const want = f >= F_IMP ? 'shock' : f >= 89 ? 'startled' : 'happy';
-  if (want === TD.exprState) return;
-  TD.exprState = want;
-  if (want === 'happy') setExpr(pFace, 'happy', 'up', 'smile');
-  else if (want === 'startled') setExpr(pFace, 'wide', 'up', 'line');
-  else setExpr(pFace, 'wide', 'up', 'gasp');
+/* money rain (B6) */
+const moneyG = new THREE.Group(); scene.add(moneyG);
+const BILLS = [];
+{
+  const billTex = canvasTex(128, 64, (g, w, h) => {
+    g.fillStyle = '#3f7d4e'; g.fillRect(0, 0, w, h);
+    g.strokeStyle = '#d8e8c8'; g.lineWidth = 4; g.strokeRect(6, 6, w - 12, h - 12);
+    g.fillStyle = '#d8e8c8'; g.textAlign = 'center'; g.font = '900 34px Arial'; g.fillText('$', w / 2, h / 2 + 12);
+  }, {srgb: true});
+  const billMat = new THREE.MeshBasicMaterial({map: billTex, side: THREE.DoubleSide});
+  let s = 5150;
+  const lrnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 42; i++) {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.17), billMat);
+    m.visible = false; moneyG.add(m);
+    BILLS.push({m, ph: lrnd() * 6.28, rad: 0.5 + lrnd() * 2.3, speed: 0.55 + lrnd() * 0.5, spin: 2 + lrnd() * 4, off: lrnd()});
+  }
+}
+function driveMoney(f, cx, cz) {
+  const active = f >= 604 && f <= 657;
+  for (const b of BILLS) {
+    if (!active) { b.m.visible = false; continue; }
+    b.m.visible = true;
+    const u = ((f - 604) / 30 * b.speed * 0.28 + b.off) % 1;
+    const y = 4.6 - u * 4.4;
+    b.m.position.set(cx + Math.cos(b.ph) * b.rad + Math.sin(f * 0.11 + b.ph) * 0.22, Math.max(0.06, y), cz + Math.sin(b.ph) * b.rad * 0.8);
+    b.m.rotation.set(f * 0.05 * b.spin % 6.28, b.ph + f * 0.03, Math.sin(f * 0.07 + b.ph) * 0.7);
+  }
+}
+/* ground cracks (B9) — canvas jagged lines on a ground plane */
+const crackG = (() => {
+  const tex = canvasTex(512, 512, (g, w, h) => {
+    g.clearRect(0, 0, w, h);
+    g.strokeStyle = 'rgba(20,12,8,0.85)'; g.lineCap = 'round';
+    let s = 777;
+    const lrnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+    for (let i = 0; i < 9; i++) {
+      const a = (i / 9) * Math.PI * 2 + lrnd() * 0.4;
+      let x = 256, y = 256;
+      g.lineWidth = 7; g.beginPath(); g.moveTo(x, y);
+      const steps = 4 + (lrnd() * 3 | 0);
+      for (let k = 0; k < steps; k++) {
+        const d = 34 + lrnd() * 40, aa = a + (lrnd() - 0.5) * 0.7;
+        x += Math.cos(aa) * d; y += Math.sin(aa) * d;
+        g.lineTo(x, y); g.lineWidth = Math.max(2, 7 - k * 1.6);
+      }
+      g.stroke();
+    }
+  }, {srgb: true});
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 3.4), new THREE.MeshBasicMaterial({map: tex, transparent: true, opacity: 0, depthWrite: false}));
+  m.rotation.x = -Math.PI / 2; m.position.set(5.6, 0.045, -4.2); scene.add(m);
+  return m;
+})();
+/* lightning bolt (B9) */
+const bolt = (() => {
+  const tex = canvasTex(256, 512, (g, w, h) => {
+    g.clearRect(0, 0, w, h);
+    g.strokeStyle = 'rgba(255,244,190,1)'; g.lineWidth = 9; g.lineCap = 'round';
+    g.shadowColor = 'rgba(255,220,120,0.9)'; g.shadowBlur = 18;
+    let x = 150, y = 10; g.beginPath(); g.moveTo(x, y);
+    let s = 4242; const lrnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+    while (y < 470) { y += 42 + lrnd() * 40; x += (lrnd() - 0.5) * 74; g.lineTo(x, y); }
+    g.stroke();
+  }, {srgb: true});
+  const m = new THREE.Sprite(new THREE.SpriteMaterial({map: tex, transparent: true, opacity: 0, depthWrite: false, fog: false}));
+  m.scale.set(3.4, 6.8, 1); m.position.set(1.5, 6.5, -14); scene.add(m);
+  return m;
+})();
+/* tree glow + lighthouse beam (B14) */
+const treeGlow = (() => {
+  const m = new THREE.Sprite(new THREE.SpriteMaterial({map: puffTex, color: 0xffc06a, transparent: true, opacity: 0, depthWrite: false}));
+  m.scale.set(9, 9, 1); m.position.set(TREE_POS.x, 3.6, TREE_POS.z); scene.add(m);
+  return m;
+})();
+const beam = (() => {
+  const geo = new THREE.ConeGeometry(1.5, 9, 16, 1, true);
+  const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({color: 0xffd9a0, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false}));
+  m.position.set(TREE_POS.x, 3.8, TREE_POS.z); scene.add(m);
+  return m;
+})();
+/* rain (B13+) */
+const rain = (() => {
+  const N = 900;
+  const pos = new Float32Array(N * 3);
+  let s = 31415;
+  const lrnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < N; i++) { pos[i * 3] = (lrnd() - 0.5) * 70; pos[i * 3 + 1] = lrnd() * 26; pos[i * 3 + 2] = (lrnd() - 0.5) * 70; }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const dropTex = canvasTex(16, 64, (g) => {
+    const gr = g.createLinearGradient(0, 0, 0, 64);
+    gr.addColorStop(0, 'rgba(180,200,230,0)'); gr.addColorStop(0.5, 'rgba(180,200,230,0.75)'); gr.addColorStop(1, 'rgba(180,200,230,0)');
+    g.fillStyle = gr; g.fillRect(6, 0, 4, 64);
+  }, {srgb: true});
+  const mat = new THREE.PointsMaterial({size: 0.55, map: dropTex, transparent: true, opacity: 0, depthWrite: false, sizeAttenuation: true});
+  const pts = new THREE.Points(geo, mat);
+  pts.visible = false; scene.add(pts);
+  return {pts, mat, geo};
+})();
+function driveRain(f, cx, cz) {
+  const on = envRain(f) > 0;
+  rain.pts.visible = on;
+  if (!on) return;
+  rain.mat.opacity = 0.55;
+  rain.pts.position.set(cx, -(f * 0.55) % 26, cz);
+}
+/* wipers — posed from the camera each POV frame */
+const wiperG = new THREE.Group(); scene.add(wiperG);
+{
+  const wm = new THREE.MeshBasicMaterial({color: 0x14161c, fog: false});
+  for (const s of [-1, 1]) {
+    const pivot = new THREE.Group();
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.50, 0.012), wm);
+    blade.position.y = 0.25; pivot.add(blade);
+    pivot.position.set(s * 0.34, -0.55, 0);
+    pivot.userData.side = s;
+    wiperG.add(pivot);
+  }
+  wiperG.visible = false;
+}
+function poseWipers(f, dist) {
+  wiperG.visible = true;
+  wiperG.scale.setScalar(0.75);
+  const fwd = new THREE.Vector3(); camera.getWorldDirection(fwd);
+  wiperG.position.copy(camera.position).addScaledVector(fwd, dist);
+  wiperG.quaternion.copy(camera.quaternion);
+  const sw = Math.sin(f * 0.14) * 0.62;
+  for (const p of wiperG.children) p.rotation.z = p.userData.side * 0.25 + sw * (p.userData.side > 0 ? 1 : 0.92);
+}
+/* POV dash rig (B15/B17): dash + wheel + the sheriff's arms, camera-posed */
+const povG = new THREE.Group(); scene.add(povG);
+let povWheel, povArmL, povArmR;
+{
+  const dashM = new THREE.MeshStandardMaterial({color: 0x22242a, roughness: 0.9});
+  const dash = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.30, 0.42), dashM);
+  dash.position.set(0, -0.42, -0.55); povG.add(dash);
+  for (const gz of [-0.19, 0.0, 0.19]) {
+    const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.03, 14), new THREE.MeshStandardMaterial({color: 0x3a3f47, roughness: 0.4, metalness: 0.6}));
+    rim.rotation.x = Math.PI / 2 - 0.42; rim.position.set(-0.28 + gz * 0.0 + (gz === 0 ? 0.0 : 0), -0.30, -0.36 + Math.abs(gz) * 0.1);
+    rim.position.x = -0.28 + gz; povG.add(rim);
+    const face = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.042, 0.032, 14), new THREE.MeshStandardMaterial({color: 0xd8d2b8, roughness: 0.3, emissive: 0x554a28, emissiveIntensity: 0.7}));
+    face.rotation.x = Math.PI / 2 - 0.42; face.position.copy(rim.position); face.position.z -= 0.002; povG.add(face);
+  }
+  povWheel = new THREE.Group(); povWheel.position.set(0.32, -0.26, -0.42); povG.add(povWheel);
+  const rimT = new THREE.Mesh(new THREE.TorusGeometry(0.40, 0.045, 8, 24), new THREE.MeshStandardMaterial({color: 0x1c1e24, roughness: 0.5}));
+  rimT.rotation.x = 0.42; povWheel.add(rimT);
+  const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.74, 0.07, 0.04), rimT.material);
+  spoke.rotation.x = 0.42; povWheel.add(spoke);
+  const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.07, 12), rimT.material);
+  hub.rotation.x = Math.PI / 2 - 0.42 + Math.PI / 2; povWheel.add(hub);
+  povArmL = l1Arm(true, '#f2d6bd', 0.02); povArmL.group.position.set(0.02, -0.16, -0.30); povArmL.group.scale.setScalar(1.12); povG.add(povArmL.group);
+  povArmR = l1Arm(true, '#f2d6bd', 0.026); povArmR.group.position.set(0.54, -0.16, -0.30); povArmR.group.scale.setScalar(1.12); povG.add(povArmR.group);
+  povG.visible = false;
+}
+function posePOV(f, wheelTurn, showArms) {
+  povG.visible = true;
+  const fwd = new THREE.Vector3(); camera.getWorldDirection(fwd);
+  povG.position.copy(camera.position).addScaledVector(fwd, 1.05);
+  povG.quaternion.copy(camera.quaternion);
+  povWheel.rotation.z = wheelTurn;
+  if (showArms) {
+    /* hands ride the rim: grip points at 115deg/65deg, rotated by the wheel */
+    const grips = [115, 65].map(deg => {
+      const a = (deg * Math.PI / 180) + wheelTurn;
+      return [0.32 + Math.cos(a) * 0.40, -0.26 + Math.sin(a) * 0.40];
+    });
+    grips.sort((a, b) => a[0] - b[0]);
+    /* l1SolveArm(arm, s, tx, ty) solves in a torso frame whose shoulder
+       sits at (s*SX, SY). Our arm groups ARE the shoulders (at SL/SR in
+       povG space), so the torso-frame target = (s*SX, SY) + (grip -
+       shoulder): the solved direction is then exactly grip - shoulder. */
+    const SL = [0.02, -0.16], SR = [0.54, -0.16];
+    l1SolveArm(povArmL, -1, -SK.SX + (grips[0][0] - SL[0]), SK.SY + (grips[0][1] - SL[1]), 1);
+    l1SolveArm(povArmR, 1, SK.SX + (grips[1][0] - SR[0]), SK.SY + (grips[1][1] - SR[1]), 1);
+  }
 }
 
-/* planter arm tracks [f, tx, ty] in torso frame */
-const ARM_R_KEYS = [[0, 0.26, 0.02], [13, 0.26, 0.02], [16, 0.31, 0.33], [20, 0.06, 0.06], [30, 0.16, 0.02], [48, 0.24, 0.05], [60, 0.30, 0.16], [88, 0.30, 0.16], [104, 0.34, 0.30], [115, 0.34, 0.32], [120, 0.30, 0.78], [150, 0.30, 0.78]];
-const ARM_L_KEYS = [[0, -0.12, 0.10], [20, -0.12, 0.10], [48, -0.24, 0.05], [60, -0.30, 0.16], [88, -0.30, 0.16], [104, -0.34, 0.30], [115, -0.34, 0.32], [120, -0.30, 0.78], [150, -0.30, 0.78]];
-const BEND_KEYS = [[0, 0.52], [13, 0.52], [20, 0.34], [42, 0.02], [88, 0.02], [104, -0.04], [115, -0.07], [150, -0.07]];
-/* work-phase yaw offset: during the bend/toss he stands ~60 deg
-   side-on to the lens so the bend reads in silhouette (bent straight
-   at the camera it foreshortens to nothing); proud phase faces us. */
-const YAW_OFF_KEYS = [[0, -1.02], [26, -1.02], [48, 0], [150, 0]];
+/* ================= POSE HELPERS ================= */
+const WB = (o) => new THREE.Box3().setFromObject(o);
+function boxPairSigned(a, b) {
+  const dx = Math.max(b.min.x - a.max.x, a.min.x - b.max.x);
+  const dy = Math.max(b.min.y - a.max.y, a.min.y - b.max.y);
+  const dz = Math.max(b.min.z - a.max.z, a.min.z - b.max.z);
+  if (dx < 0 && dy < 0 && dz < 0) return Math.max(dx, dy, dz);
+  return Math.hypot(Math.max(dx, 0), Math.max(dy, 0), Math.max(dz, 0));
+}
+function exprAt(c, key, e, b, m, cheek) {
+  if (c.userData.exprKey === key) return;
+  c.userData.exprKey = key;
+  setExpr(c, e, b, m, cheek);
+}
+/* wreck ground-lift per wreck (demo measurement) */
+const WRECK_DY = {};
+for (const [wk, ck] of [['carRedW', 'carRed'], ['carBlueW', 'carBlue'], ['carGreenW', 'carGreen'], ['carGoldW', 'carGold'], ['cruiser1W', 'cruiser1']]) {
+  const w = {carRedW, carBlueW, carGreenW, carGoldW, cruiser1W}[wk];
+  w.position.set(0, VEH_Y[wk], 0); w.updateMatrixWorld(true);
+  let mn = 1e9;
+  for (const wh of w.userData.wheels) { if (!wh.mesh.visible) continue; mn = Math.min(mn, WB(wh.mesh).min.y); }
+  w.position.set(0, 0, 0);
+  WRECK_DY[wk] = 0.03 - mn + 0.03;
+}
+/* cruiser glass/lightbar toggles for the interior shot */
+const CRZ1_GLASS = [];
+cruiser1.traverse(o => { if (o.name === 'glassHouse' || o.name === 'lightbar') CRZ1_GLASS.push(o); });
 
-/* ================= poseFrame — pure function of f ================= */
-function poseFrame(f) {
-  const t = f / 30;
-  /* ---- camera ---- */
-  const ck = track(CAM_KEYS, f);
-  camera.position.set(ck[0], ck[1], ck[2]);
-  const look = new THREE.Vector3(ck[3], ck[4], ck[5]);
-  if (f >= F_IMP && f <= F_IMP + 9) { /* impact kick + shake */
-    const d = f - F_IMP, env = Math.exp(-d / 3.2);
-    const fwd = look.clone().sub(camera.position).normalize();
-    camera.position.addScaledVector(fwd, -0.16 * Math.exp(-d / 1.4) * (d === 0 ? 1 : 0.4));
-    camera.position.x += 0.055 * env * Math.sin(f * 2.3);
-    camera.position.y += 0.045 * env * Math.sin(f * 2.9 + 1.3);
-    look.x += 0.05 * env * Math.sin(f * 2.6 + 0.5);
-    look.y += 0.04 * env * Math.sin(f * 3.1);
+/* ================= VEHICLE PATHS ================= */
+const BLUE_KEYS = [[281, -0.9, -50], [298, -0.85, -27], [306, 0.1, -17], [312, 2.0, -10.2], [315, 3.8, -6.3], [317, 4.46, -5.20]];
+const GREEN_KEYS = [[478, -0.9, -44], [483, -0.6, -24], [486, 0.9, -13], [488, 3.1, -7.6]];
+const GOLD_KEYS = [[478, -0.9, -58], [492, -0.7, -30], [498, 0.6, -16], [501, 2.2, -10.5], [503, 3.6, -8.3]];
+const CRZ1_KEYS = [[658, -6.6, -97.5, 3.1416], [672, -5.2, -93.5, 2.78], [685, -2.2, -89.0, 3.08], [700, -1.5, -78, 3.1416], [735, -1.3, -58, 3.1416], [758, -1.2, -36, 3.1416], [781, -1.1, -14, 3.1416]];
+const CRZ1_VEER = [[781, -1.1, -14], [800, -0.9, -11.5], [813, -0.2, -9.8], [818, 1.6, -7.6], [821, 3.6, -5.9], [822, 4.46, -5.20]];
+const CRZ2_KEYS = [[1112, -5.7, -110.3], [1135, -2.6, -88], [1160, -1.5, -62], [1186, -1.2, -38], [1200, -1.05, -22], [1212, -1.0, -14]];
+const CRZ2_VEER = [[1212, -1.0, -14], [1222, -0.2, -10.5], [1230, 1.9, -7.4], [1234, 3.5, -5.3], [1236, 4.05, -4.35]];
+const FLIP_END = {x: 4.35, z: -3.75, pitch: 0.95, yaw: Math.atan2(-(4.05 - 3.5), -(-4.35 + 5.3))};
+function drivePose(veh, keys, f, y) {
+  const [cx, cz] = linTrack(keys, f);
+  const lastF = keys[keys.length - 1][0];
+  const [nx, nz] = linTrack(keys, Math.min(f + 2, lastF));
+  veh.position.set(cx, y + 0.006 * Math.sin(f * 0.9), cz);
+  veh.rotation.set(0, Math.atan2(-(nx - cx), -(nz - cz)), 0);
+  return {x: cx, z: cz};
+}
+function wreckPose(wreck, dyKey, endPos, endHead, f, fImp, baseY) {
+  const d = f - fImp;
+  const back = 0.055 * Math.exp(-d / 5) * (d > 0 ? 1 : 0);
+  const hv = new THREE.Vector3(-Math.sin(endHead), 0, -Math.cos(endHead));
+  wreck.position.copy(endPos).addScaledVector(hv, -back);
+  wreck.position.y = baseY + WRECK_DY[dyKey] - 0.012 + 0.006 * Math.exp(-d / 4) * Math.sin(d * 1.4);
+  wreck.rotation.set(-0.016 + 0.008 * Math.exp(-d / 4) * Math.sin(d * 1.2), endHead, 0.04);
+}
+function poseVehicles(f) {
+  /* --- B1 red car + wreck --- */
+  const redActive = f < 478;
+  carRed.visible = redActive && f < F_IMP1;
+  carRedW.visible = redActive && f >= F_IMP1;
+  if (carRed.visible) drivePose(carRed, CAR_KEYS, f, VEH_Y.carRed);
+  if (carRedW.visible) wreckPose(carRedW, 'carRedW', IMP_POS, IMP_HEAD, f, F_IMP1, VEH_Y.carRed);
+  /* --- B3 blue car + wreck (stays as roadside wreck through B12) --- */
+  carBlue.visible = f >= 281 && f < F_IMP3;
+  carBlueW.visible = f >= F_IMP3 && f < 1314;
+  if (carBlue.visible) drivePose(carBlue, BLUE_KEYS, f, VEH_Y.carBlue);
+  if (carBlueW.visible) wreckPose(carBlueW, 'carBlueW', IMP_POS, IMP_HEAD, f, F_IMP3, VEH_Y.carBlue);
+  /* --- B5 night pile-up + B14 lighthouse car (green) --- */
+  const greenDrive = (f >= 478 && f < F_IMP5A) || (f >= 1371 && f < 1466);
+  carGreen.visible = greenDrive;
+  carGreenW.visible = f >= F_IMP5A && f < 518;
+  if (carGreen.visible && f < 518) drivePose(carGreen, GREEN_KEYS, f, VEH_Y.carGreen);
+  if (carGreen.visible && f >= 1371) { const z = -60 + ((f - 1371) / 95) * 78; carGreen.position.set(-0.9, VEH_Y.carGreen, z); carGreen.rotation.set(0, Math.PI, 0); }
+  if (carGreenW.visible) wreckPose(carGreenW, 'carGreenW', new THREE.Vector3(3.35, VEH_Y.carGreen, -6.9), IMP_HEAD - 0.15, f, F_IMP5A, VEH_Y.carGreen);
+  carGold.visible = f >= 478 && f < F_IMP5B;
+  carGoldW.visible = f >= F_IMP5B && f < 518;
+  if (carGold.visible) drivePose(carGold, GOLD_KEYS, f, VEH_Y.carGold);
+  if (carGoldW.visible) wreckPose(carGoldW, 'carGoldW', new THREE.Vector3(3.75, VEH_Y.carGold, -7.9), IMP_HEAD - 0.3, f, F_IMP5B, VEH_Y.carGold);
+  for (const [k, g] of Object.entries(HL)) g.visible = envNight(f) > 0.4 && ({carGreen, carGold, cruiser1, cruiser2, carRed, carBlue}[k]).visible && !(k === 'cruiser2' && f >= F_FLIP0);
+  /* --- tow truck (B6 on) --- */
+  towTruck.visible = f >= 518 && f < 1314;
+  if (towTruck.visible) { towTruck.position.set(8.3, VEH_Y.towTruck, -6.4); towTruck.rotation.set(0, 0.5, 0); }
+  towSign.visible = towTruck.visible;
+  /* --- cruiser 1 journey --- */
+  const cz1 = cruiser1PoseAt(f);
+  const cz1Active = f >= 658 && f < 860;
+  cruiser1.visible = cz1Active && f < F_IMP8;
+  cruiser1W.visible = f >= F_IMP8 && f < 1073;
+  if (cruiser1.visible && cz1) {
+    cruiser1.position.set(cz1.x, VEH_Y.cruiser1 + 0.006 * Math.sin(f * 0.9), cz1.z);
+    cruiser1.rotation.set(0, cz1.rotY, 0);
   }
-  camera.fov = 58 + (f >= F_IMP ? 6 * Math.exp(-(f - F_IMP) / 4.5) : 0) + 1.2 * _smooth01((f - 100) / 16) * (f < F_IMP ? 1 : 0);
+  if (cruiser1W.visible) wreckPose(cruiser1W, 'cruiser1W', IMP_POS, IMP_HEAD, f, F_IMP8, VEH_Y.cruiser1);
+  const interior = inB(f, [F_GRIP0, F_GRIP1]);
+  for (const o of CRZ1_GLASS) o.visible = !interior;
+  /* --- cruiser 2 journey + flip --- */
+  const cz2Active = f >= 1073 && f < 1314 || f >= 1736;
+  cruiser2.visible = cz2Active;
+  if (cruiser2.visible) {
+    if (f < 1112) {
+      const u = _smooth01((f - 1090) / 22), pull = u * 7.5;
+      const lz = -0.5 + pull, gy = Math.PI / 2 - 0.25;
+      cruiser2.position.set(-12.5 + lz * Math.sin(gy), VEH_Y.cruiser2, -112 + lz * Math.cos(gy));
+      cruiser2.rotation.set(0, gy + Math.PI, 0);
+    } else if (f < F_FLIP0) {
+      const keys = f < 1212 ? CRZ2_KEYS : CRZ2_VEER;
+      drivePose(cruiser2, keys, f, VEH_Y.cruiser2);
+    } else {
+      const u = _smooth01((f - F_FLIP0) / (F_FLIP1 - F_FLIP0));
+      const pitch = FLIP_END.pitch * u;
+      cruiser2.position.set(lerp(4.05, FLIP_END.x, u), VEH_Y.cruiser2 + Math.sin(pitch) * 1.80 + 0.006 * Math.exp(-(f - F_FLIP0) / 4) * Math.sin((f - F_FLIP0) * 1.3), lerp(-4.35, FLIP_END.z, u));
+      cruiser2.rotation.set(pitch, FLIP_END.yaw, 0, 'YXZ');
+    }
+  }
+  /* garage door */
+  garageDoor.position.y = f < 1073 ? 1.55 : 1.55 + 2.9 * _smooth01((f - 1073) / 17);
+}
+function cruiser1PoseAt(f) {
+  if (f < 658) return null;
+  if (f <= 781) { const k = track(CRZ1_KEYS, f); return {x: k[0], z: k[1], rotY: k[2]}; }
+  if (f < F_IMP8) {
+    const [cx, cz] = linTrack(CRZ1_VEER, f);
+    const [nx, nz] = linTrack(CRZ1_VEER, Math.min(f + 2, F_IMP8));
+    return {x: cx, z: cz, rotY: Math.atan2(-(nx - cx), -(nz - cz))};
+  }
+  return {x: IMP_POS.x, z: IMP_POS.z, rotY: IMP_HEAD};
+}
+
+/* ================= CAMERA ================= */
+const CAM0 = {pos: new THREE.Vector3(), look: new THREE.Vector3()};
+function camTrack(keys, f) {
+  const ck = track(keys, f);
+  camera.position.set(ck[0], ck[1], ck[2]);
+  return new THREE.Vector3(ck[3], ck[4], ck[5]);
+}
+function applyShake(look, f, fImp, amp = 1) {
+  if (f < fImp || f > fImp + 9) return;
+  const d = f - fImp, env = Math.exp(-d / 3.2);
+  const fwd = look.clone().sub(camera.position).normalize();
+  camera.position.addScaledVector(fwd, -0.16 * amp * Math.exp(-d / 1.4) * (d === 0 ? 1 : 0.4));
+  camera.position.x += 0.055 * amp * env * Math.sin(f * 2.3);
+  camera.position.y += 0.045 * amp * env * Math.sin(f * 2.9 + 1.3);
+  look.x += 0.05 * amp * env * Math.sin(f * 2.6 + 0.5);
+  look.y += 0.04 * amp * env * Math.sin(f * 3.1);
+}
+const CAM_B1 = [
+  [0, 7.55, 0.78, 1.75, 5.35, 0.72, -2.90], [22, 7.55, 0.84, 1.90, 5.30, 0.85, -2.85],
+  [52, 7.35, 1.55, 2.60, 5.00, 2.30, -2.70], [80, 8.30, 1.95, 4.30, 3.60, 1.35, -5.20],
+  [104, 8.15, 1.80, 4.05, 3.90, 1.15, -4.40], [116, 8.05, 1.72, 3.85, 4.30, 1.05, -3.60],
+  [150, 7.45, 1.30, 3.05, 5.60, 0.95, -2.30]];
+let FACE_HEAD = null;
+function poseCamera(f) {
+  let look;
+  if (f <= 127) { look = camTrack(CAM_B1, f); applyShake(look, f, F_IMP1); }
+  else if (f <= 280) look = camTrack([[128, 7.45, 1.30, 3.05, 5.60, 0.95, -2.30], [170, 10.5, 7.5, 7.5, 2.0, 0.6, -30], [215, 4.0, 26, -18, 0, 0, -60], [250, 6.0, 10.5, -2, 4.6, 1.2, -3.2], [280, 7.6, 1.7, 2.2, 5.2, 1.3, -3.4]], f);
+  else if (f <= 358) { look = camTrack([[281, 8.6, 1.5, 0.8, 6.4, 1.5, -6.4], [305, 8.2, 1.45, 0.2, 5.6, 1.4, -5.2], [321, 8.0, 1.5, -2.2, 7.3, 1.6, -9.2], [340, 7.2, 1.55, -4.6, 7.35, 1.7, -9.3], [358, 8.4, 1.7, -1.0, 5.8, 1.6, -5.6]], f); applyShake(look, f, F_IMP3, 0.8); }
+  else if (f <= 477) look = camTrack([[359, 9.4, 2.0, 1.6, 5.6, 2.2, -3.2], [410, 8.6, 2.2, 0.6, 5.4, 2.6, -3.0], [455, 8.2, 2.4, 1.8, 5.2, 2.9, -2.8], [477, 8.8, 2.2, 2.6, 5.2, 2.6, -2.8]], f);
+  else if (f <= 517) { look = camTrack([[478, 11.5, 2.6, 3.4, 4.4, 1.2, -4.4], [517, 10.4, 2.3, 2.4, 4.4, 1.2, -4.4]], f); applyShake(look, f, F_IMP5A, 0.7); applyShake(look, f, F_IMP5B, 0.7); }
+  else if (f <= 657) look = camTrack([[518, 15.2, 2.3, -14.8, 10.2, 1.0, -9.0], [560, 14.6, 2.0, -14.2, 10.8, 1.0, -9.5], [600, 14.0, 1.8, -13.6, 11.2, 1.05, -9.8], [657, 13.6, 1.7, -13.2, 11.3, 1.05, -9.9]], f);
+  else if (f <= 735) look = camTrack([[658, -1.5, 2.0, -88, -6.8, 1.2, -97], [690, -0.5, 2.4, -80, -3.5, 1.1, -90], [705, -1.4, 2.8, -72, -1.4, 1.2, -84], [735, -1.35, 2.8, -66, -1.35, 1.2, -76]], f);
+  else if (f <= 781) look = camTrack([[736, 7.6, 1.7, -55, -1.2, 1.0, -58], [758, 7.6, 1.7, -33, -1.15, 1.0, -36], [781, 7.6, 1.7, -11, -1.1, 1.0, -14]], f);
+  else if (f <= 821) {
+    const p = cruiser1PoseAt(f);
+    const m = new THREE.Matrix4().compose(new THREE.Vector3(p.x, VEH_Y.cruiser1, p.z),
+      new THREE.Quaternion().setFromEuler(new THREE.Euler(0, p.rotY, 0)), new THREE.Vector3(1, 1, 1));
+    camera.position.copy(new THREE.Vector3(1.5, 1.45, -2.05).applyMatrix4(m));
+    look = new THREE.Vector3(0.44, 1.02, 0.05).applyMatrix4(m);
+  }
+  else if (f <= 859) { look = camTrack([[822, 8.3, 1.95, 4.3, 3.6, 1.35, -5.2], [859, 7.9, 1.8, 3.6, 4.3, 1.1, -4.2]], f); applyShake(look, f, F_IMP8); }
+  else if (f <= 988) look = camTrack([[860, 8.6, 1.8, 2.2, 5.2, 1.2, -3.4], [905, 9.2, 2.0, 1.2, 6.6, 1.2, -5.0], [940, 8.6, 1.9, 1.6, 5.9, 1.25, -3.2], [965, 8.3, 1.8, 2.4, 4.35, 1.35, -1.7], [988, 9.4, 2.3, 3.4, 4.9, 1.2, -2.4]], f);
+  else if (f <= 1072) look = camTrack([[989, 14.8, 2.0, -14.4, 11.0, 1.0, -9.7], [1030, 14.2, 1.8, -13.8, 11.3, 0.9, -9.9], [1072, 14.6, 1.9, -14.2, 11.2, 0.9, -9.8]], f);
+  else if (f <= 1111) look = camTrack([[1073, -4.5, 2.2, -100, -11.5, 1.4, -111], [1111, -2.0, 2.4, -92, -6.0, 1.1, -102]], f);
+  else if (f <= 1186) look = camTrack([[1112, 7.4, 1.7, -104, -5.0, 1.0, -107], [1150, 7.4, 1.7, -68, -1.9, 1.0, -71], [1186, 7.4, 1.7, -34, -1.2, 1.0, -37]], f);
+  else if (f <= 1212) look = camTrack([[1187, 9.0, 16, -24, 0.5, 0, -12], [1212, 8.0, 13, -16, 1.5, 0.4, -8]], f);
+  else if (f <= 1264) { look = camTrack([[1213, 8.4, 2.0, 2.8, 4.6, 1.0, -3.4], [1256, 7.8, 1.7, 2.2, 4.9, 1.1, -3.0], [1264, 7.8, 1.7, 2.2, 4.9, 1.1, -3.0]], f); applyShake(look, f, F_FLIP0); }
+  else if (f <= 1313) look = camTrack([[1265, 9.6, 2.3, 3.6, 5.0, 1.0, -3.0], [1313, 8.6, 2.0, 2.6, 5.0, 1.0, -3.0]], f);
+  else if (f <= 1370) { camera.position.set(lerp(0.4, 0.5, (f - 1314) / 56), 1.45, lerp(-47, -37.5, (f - 1314) / 56)); look = new THREE.Vector3(2.6, 2.9, -28); }
+  else if (f <= 1475) look = camTrack([[1371, 14, 15, 10, 4.6, 1.6, -2.6], [1420, 11, 11, 6, 4.8, 2.0, -2.6], [1475, 9.5, 8.5, 4.2, 5.0, 2.4, -2.55]], f);
+  else if (f <= 1554) { const u = (f - 1476) / 78; camera.position.set(lerp(1.1, 2.9, u), lerp(1.42, 1.5, u), lerp(-23, -11.5, u)); look = new THREE.Vector3(5.05, 2.9, -2.55); }
+  else if (f <= 1642) {
+    if (!FACE_HEAD) { faceRig.group.updateMatrixWorld(true); FACE_HEAD = new THREE.Vector3(); faceRig.headG.getWorldPosition(FACE_HEAD); }
+    const dist = track([[1555, 5.4], [1583, 3.5], [1607, 2.4], [1642, 2.35]], f)[0];
+    camera.position.set(FACE_HEAD.x + Math.sin((f - 1555) * 0.01) * 0.2, FACE_HEAD.y + 0.12, FACE_HEAD.z + dist);
+    look = FACE_HEAD.clone(); look.y += 0.02;
+  }
+  else if (f <= 1735) { camera.position.set(0.9 + Math.sin(f * 0.05) * 0.012, 1.38, -15.5); look = new THREE.Vector3(3.4, 1.15, -2.55); }
+  else look = camTrack([[1736, 10.6, 2.6, 6.6, 5.2, 1.0, -2.9], [1784, 9.3, 2.2, 4.8, 5.2, 1.0, -2.9]], f);
+  camera.fov = 58 + (f >= F_IMP1 && f <= 127 ? 6 * Math.exp(-(f - F_IMP1) / 4.5) : 0);
   camera.updateProjectionMatrix();
   camera.lookAt(look);
   CAM0.pos.copy(camera.position); CAM0.look.copy(look);
+}
 
-  /* ---- tree growth + sway/shake ---- */
-  let gs;
-  if (f < F_GROW) gs = 0.02;
-  else {
-    const u = _clamp01((f - F_GROW) / 22);
-    const ease = 1 - Math.pow(1 - u, 3);                    /* easeOutCubic */
-    const over = 0.07 * Math.sin(u * Math.PI) * (1 - u);    /* sprout overshoot */
-    gs = 0.02 + 1.01 * Math.min(1, ease + over);
+/* ================= CHARACTERS — per-beat staging =================
+   Every standing/seated character billboards to the camera via
+   faceCam() and every bend is torso pitch at a capped yaw offset —
+   the flatness fix. resetChar() makes poseFrame a pure function
+   of f (no latched pose state survives between chunk renders). */
+const F_TOSS = 17, F_GROW = 22;
+const ARM_R_KEYS = [[0, 0.26, 0.02], [13, 0.26, 0.02], [16, 0.31, 0.33], [20, 0.06, 0.06], [30, 0.16, 0.02], [48, 0.24, 0.05], [60, 0.30, 0.16], [88, 0.30, 0.16], [104, 0.34, 0.30], [115, 0.34, 0.32], [120, 0.30, 0.78], [150, 0.30, 0.78]];
+const ARM_L_KEYS = [[0, -0.12, 0.10], [20, -0.12, 0.10], [48, -0.24, 0.05], [60, -0.30, 0.16], [88, -0.30, 0.16], [104, -0.34, 0.30], [115, -0.34, 0.32], [120, -0.30, 0.78], [150, -0.30, 0.78]];
+const BEND_KEYS = [[0, 0.52], [13, 0.52], [20, 0.34], [42, 0.02], [88, 0.02], [104, -0.04], [115, -0.07], [150, -0.07]];
+/* FLATNESS FIX: the demo yawed -1.02 rad here (full side profile,
+   body = one thin diagonal slab). Capped at -0.38: a 3/4 bend. */
+const YAW_OFF_KEYS = [[0, -0.38], [26, -0.38], [48, 0], [150, 0]];
+const CHAIR_SPOT = {x: 11.3, z: -9.9, yaw: -0.63};   /* open grass SE of the tow truck — the old spot hid the chair behind the truck's rear wheel in every B6/B10 framing; yaw puts the backrest on the FAR side of the B6/B10 cameras (SE) so the sitter reads seated (verified from captures: the kit chair's backrest is at local +Z) */
+const HEAD_TILT = {planter: 0.06, planterGrass: 0.02, planterChair: -0.04, sheriff: 0.02, sheriffCar: 0.02, workerA: 0, workerB: -0.05, faceRig: 0};
+function resetChar(c, tilt) {
+  const torso = c.hips.children[2];
+  torso.rotation.set(0, 0, 0);
+  c.headG.rotation.x = 0; c.headG.rotation.z = tilt;
+  c.group.rotation.x = 0; c.group.rotation.z = 0;
+  legsRest(c); armsRest(c);
+}
+let lastGrip = null;
+function poseChars(f, t) {
+  /* ---------- planter, standing (B1 hook, B3 sign, B6 carry) ---------- */
+  const standActive = f < F_LAND1 || (f >= 281 && f <= 358) || (f >= 518 && f <= 581);
+  planter.group.visible = standActive;
+  if (standActive && f < F_LAND1) {
+    resetChar(planter, HEAD_TILT.planter);
+    if (f >= F_IMP1) exprAt(planter, 'b1shock', 'wide', 'up', 'gasp');
+    else if (f >= 89) exprAt(planter, 'b1startle', 'wide', 'up', 'line');
+    else exprAt(planter, 'b1happy', 'happy', 'up', 'smile');
+    const torso = planter.hips.children[2];
+    torso.rotation.x = track(BEND_KEYS, f)[0];
+    const aR = track(ARM_R_KEYS, f), aL = track(ARM_L_KEYS, f);
+    l1SolveArm(planter.armR, 1, aR[0], aR[1], 1);
+    l1SolveArm(planter.armL, -1, aL[0], aL[1], 1);
+    planter.headG.rotation.x = f < 22 ? 0.30 : f < 60 ? -0.24 + 0.26 * _smooth01((f - 42) / 18) : f < F_IMP1 ? 0.02 : -0.12;
+    planter.headG.rotation.z = f >= F_IMP1 ? -0.07 : 0.03;
+    if (f < F_IMP1) {
+      planter.group.position.set(P_STAND.x, planterBaseY + 0.004 * Math.sin(t * 5.2), P_STAND.z);
+      planter.group.rotation.set(0, Math.atan2(camera.position.x - P_STAND.x, camera.position.z - P_STAND.z) + track(YAW_OFF_KEYS, f)[0], 0);
+    } else {
+      const u = _clamp01((f - F_IMP1) / (F_LAND1 - F_IMP1));
+      const px = P_STAND.x + (P_LAND.x - P_STAND.x) * (1 - Math.pow(1 - u, 2));
+      const pz = P_STAND.z + (P_LAND.z - P_STAND.z) * (1 - Math.pow(1 - u, 2));
+      const py = planterBaseY + Math.sin(u * Math.PI) * 0.38 - u * u * 0.1;
+      planter.group.position.set(px, py, pz);
+      const yaw = Math.atan2(camera.position.x - px, camera.position.z - pz);
+      planter.group.rotation.set(0.55 * Math.sin(u * Math.PI * 0.85), yaw, -0.10 * Math.sin(u * Math.PI));
+    }
+  } else if (standActive && f <= 358) {
+    /* B3: he watches the road by the sign — startled on "hits" */
+    resetChar(planter, HEAD_TILT.planter);
+    if (f >= F_IMP3) exprAt(planter, 'b3shock', 'wide', 'up', 'gasp');
+    else if (f >= 310) exprAt(planter, 'b3startle', 'wide', 'up', 'line');
+    else exprAt(planter, 'b3calm', 'lid', 'flat', 'line');
+    planter.group.position.set(P_STAND.x, planterBaseY + 0.004 * Math.sin(t * 4.6), P_STAND.z);
+    faceCam(planter, P_STAND.x, P_STAND.z, 0.08);
+    if (f < 310) { const aR = track([[281, 0.30, 0.30], [300, 0.34, 0.42], [310, 0.34, 0.42]], f); l1SolveArm(planter.armR, 1, aR[0], aR[1], 1); }
+    planter.headG.rotation.x = f >= F_IMP3 ? -0.10 : 0.04;
+  } else if (standActive) {
+    /* B6: carry the chair in, unfold it, step back */
+    resetChar(planter, HEAD_TILT.planter);
+    exprAt(planter, 'b6proud', 'lid', 'up', 'smile', 0.3);
+    if (f <= 545) {
+      const u = _smooth01((f - 518) / 27);
+      const px = lerp(9.3, 11.85, u), pz = lerp(-7.9, -9.15, u);
+      planter.group.position.set(px, planterBaseY + Math.abs(Math.sin(f * 0.55)) * 0.02, pz);
+      faceCam(planter, px, pz, -0.15);
+      walkPose(planter, f * 0.55, 0.26);
+      l1SolveArm(planter.armR, 1, 0.30, 0.34, 1); l1SolveArm(planter.armL, -1, -0.30, 0.34, 1);
+    } else if (f <= 575) {
+      planter.group.position.set(11.75, planterBaseY, -9.35);
+      faceCam(planter, 11.75, -9.35, -0.1);
+      planter.hips.children[2].rotation.x = 0.30 + 0.10 * Math.sin(f * 0.5);
+      l1SolveArm(planter.armR, 1, 0.32, 0.06, 1); l1SolveArm(planter.armL, -1, -0.32, 0.06, 1);
+    } else {
+      planter.group.position.set(11.5, planterBaseY, -8.9);
+      faceCam(planter, 11.5, -8.9, 0);
+    }
   }
-  growG.scale.setScalar(gs);
-  TRUNK_PROXY.scale.set(gs, gs, gs); TRUNK_PROXY.position.y = 1.2 * gs;   /* audit proxy grows with the tree */
-  let sway = 0.006 * Math.sin(t * 1.4);
-  if (f > 44 && f < 78) sway += 0.020 * Math.sin((f - 44) * 0.55) * Math.exp(-(f - 44) / 16);       /* leaves settle after the burst */
-  if (f >= F_IMP && f < F_IMP + 26) sway += 0.030 * Math.sin((f - F_IMP) * 0.9) * Math.exp(-(f - F_IMP) / 7); /* trunk shudder at the slam */
-  growG.rotation.z = sway;
-  growG.rotation.x = 0.4 * sway * Math.sin(t * 0.9);
-  driveRing(growRing, f, F_GROW, 20, TREE_POS.x, TREE_POS.z, 2.4);
-  drivePuffs(growPuffs, f, F_GROW, 26, TREE_POS, 0.55, 0.9, 1.5);
+  /* ---------- planter, seated in grass (B1 landing + B2, B10 stun) ---------- */
+  const grassActive = (f >= F_LAND1 && f <= 280) || (f >= 1025 && f <= 1072);
+  planterGrass.group.visible = grassActive;
+  if (grassActive && f <= 280) {
+    resetChar(planterGrass, HEAD_TILT.planterGrass);
+    for (const legG of [planterGrass.hips.children[0], planterGrass.hips.children[1]]) {
+      legG.rotation.x = -1.15;
+      const shin = legG.children.find(c => c.type === 'Group');
+      if (shin) shin.rotation.x = 0.25;
+    }
+    planterGrass.hips.children[2].rotation.x = -0.10;
+    exprAt(planterGrass, 'gshock', 'wide', 'up', 'gasp');
+    planterGrass.group.position.set(P_LAND.x, grassHipY, P_LAND.z);
+    faceCam(planterGrass, P_LAND.x, P_LAND.z, 0);
+    const d = f - F_LAND1;
+    planterGrass.group.rotation.z = 0.012 * Math.sin(t * 7) * Math.exp(-d / 22);
+    planterGrass.headG.rotation.x = -0.10 + 0.012 * Math.sin(t * 2.2);
+    if (f < 165) { l1SolveArm(planterGrass.armL, -1, -0.30, 0.74, 1); l1SolveArm(planterGrass.armR, 1, 0.30, 0.74, 1); }
+    else { l1SolveArm(planterGrass.armL, -1, -0.30, 0.28, 1); l1SolveArm(planterGrass.armR, 1, 0.30, 0.28, 1); }
+  } else if (grassActive) {
+    resetChar(planterGrass, HEAD_TILT.planterGrass);
+    for (const legG of [planterGrass.hips.children[0], planterGrass.hips.children[1]]) {
+      legG.rotation.x = -1.15;
+      const shin = legG.children.find(c => c.type === 'Group');
+      if (shin) shin.rotation.x = 0.25;
+    }
+    planterGrass.hips.children[2].rotation.x = -0.10;
+    exprAt(planterGrass, 'gstun', 'wide', 'up', 'gasp', 0.3);
+    planterGrass.group.position.set(CHAIR_SPOT.x, grassHipY, CHAIR_SPOT.z);
+    faceCam(planterGrass, CHAIR_SPOT.x, CHAIR_SPOT.z, 0);
+    planterGrass.headG.rotation.x = -0.14 + 0.01 * Math.sin(t * 2.0);
+    l1SolveArm(planterGrass.armL, -1, -0.30, 0.66, 1); l1SolveArm(planterGrass.armR, 1, 0.30, 0.66, 1);
+  }
+  /* ---------- the lawn chair (B6-B10) ---------- */
+  chair.visible = f >= 518 && f <= 1072;
+  if (chair.visible) {
+    chair.rotation.order = 'YXZ';
+    if (f <= 545) {
+      const u = _smooth01((f - 518) / 27);
+      chair.position.set(lerp(9.8, CHAIR_SPOT.x, u), 0.10 * Math.sin(u * Math.PI), lerp(-8.4, CHAIR_SPOT.z, u));
+      chair.rotation.set(0.45 * (1 - u), lerp(-0.6, CHAIR_SPOT.yaw, u), 0);
+    } else if (f < F_COLLAPSE) {
+      chair.position.set(CHAIR_SPOT.x, 0, CHAIR_SPOT.z);
+      chair.rotation.set(0.008 * Math.sin(t * 1.8), CHAIR_SPOT.yaw, 0);
+    } else if (f <= 1024) {
+      const u = _smooth01((f - F_COLLAPSE) / 12);
+      chair.position.set(CHAIR_SPOT.x, -0.05 * u, CHAIR_SPOT.z);
+      chair.rotation.set(-0.85 * u, CHAIR_SPOT.yaw, 0);
+    } else {
+      chair.position.set(CHAIR_SPOT.x, -0.05, CHAIR_SPOT.z);
+      chair.rotation.set(-0.85, CHAIR_SPOT.yaw, 0);
+    }
+  }
+  /* ---------- planter in the chair (B6 grin -> B10 collapse) ---------- */
+  const chairActive = f >= F_SIT6 && f <= 1024;
+  planterChair.group.visible = chairActive;
+  shades.visible = f >= F_SIT6 && f < F_COLLAPSE;
+  if (chairActive) {
+    resetChar(planterChair, HEAD_TILT.planterChair);
+    planterChair.hips.children[2].rotation.x = -0.05;
+    l1SolveArm(planterChair.armL, -1, -0.17, -0.02, 1);
+    l1SolveArm(planterChair.armR, 1, 0.17, -0.02, 1);
+    if (f < 989) exprAt(planterChair, 'grin', 'happy', 'up', 'smile', 0.55);
+    else exprAt(planterChair, 'chairshock', 'wide', 'up', 'gasp', 0.3);
+    chair.updateMatrixWorld(true);
+    const hipW = chair.localToWorld(new THREE.Vector3(0, 0, 0.12));
+    if (f < F_COLLAPSE) {
+      planterChair.group.position.set(hipW.x, chairSeatSolve.hipY + 0.004 * Math.sin(t * 2.4), hipW.z);
+      faceCam(planterChair, hipW.x, hipW.z, 0.1);
+    } else {
+      const u = _smooth01((f - F_COLLAPSE) / 12);
+      planterChair.group.position.set(hipW.x, lerp(chairSeatSolve.hipY, grassHipY + 0.20, u), hipW.z);
+      faceCam(planterChair, hipW.x, hipW.z, 0.1);
+      planterChair.group.rotation.x = -0.5 * u;
+      planterChair.headG.rotation.x = -0.12;
+    }
+  }
+  /* ---------- sheriff, driving (B7/B8 in cruiser1, wreck, B11/B12 cruiser2) ---------- */
+  let carVeh = null;
+  if (f >= 658 && f <= 821) carVeh = cruiser1;
+  else if (f >= 822 && f <= 859) carVeh = cruiser1W;
+  else if (f >= 1073 && f <= 1313) carVeh = cruiser2;
+  sheriffCar.group.visible = !!carVeh;
+  if (carVeh) {
+    if (sheriffCar.group.parent !== carVeh) {
+      carVeh.add(sheriffCar.group);
+      sheriffCar.group.position.copy(carVeh.userData.driverSeat);
+    }
+    resetChar(sheriffCar, HEAD_TILT.sheriffCar);
+    const flipping = f >= F_FLIP0 && f <= 1264;
+    if (f >= 822 && f <= 859) exprAt(sheriffCar, 'carshock1', 'wide', 'up', 'gasp');
+    else if (flipping) exprAt(sheriffCar, 'carshock2', 'wide', 'up', 'gasp');
+    else if (f >= 1265) exprAt(sheriffCar, 'carshock3', 'wide', 'up', 'gasp');
+    else if (f >= 1073) exprAt(sheriffCar, 'carhappy', 'lid', 'up', 'smile', 0.45);
+    else exprAt(sheriffCar, 'cardet', 'lid', 'flat', 'line');
+    if (f >= 1265) {
+      sheriffCar.group.rotation.y = 0.4;
+      sheriffCar.group.position.y = carVeh.userData.driverSeat.y + (f >= 1278 ? 0.12 * _smooth01((f - 1278) / 8) : 0);
+      l1SolveArm(sheriffCar.armL, -1, -0.30, 0.74, 1); l1SolveArm(sheriffCar.armR, 1, 0.30, 0.74, 1);
+      sheriffCar.headG.rotation.x = -0.12;
+    } else if (flipping) {
+      sheriffCar.group.rotation.set(0, 0, 0);
+      armsRest(sheriffCar);
+    } else if (f >= 1090 || (f >= 658 && carVeh !== cruiser2)) {
+      lastGrip = solveDriverGrip(sheriffCar, carVeh);
+    } else {
+      armsRest(sheriffCar);
+    }
+  }
+  /* ---------- sheriff, standing (B9: exit, fury, axe, chop) ---------- */
+  const shActive = f >= 860 && f <= 988;
+  sheriff.group.visible = shActive;
+  if (shActive) {
+    resetChar(sheriff, HEAD_TILT.sheriff);
+    if (f >= 980) exprAt(sheriff, 'shshock', 'wide', 'up', 'gasp');
+    else if (f >= 883) exprAt(sheriff, 'shfury', 'lid', 'angry', 'line', 1.6);
+    else exprAt(sheriff, 'shout', 'wide', 'up', 'line');
+    let px, pz;
+    if (f <= 905) {
+      px = 5.9; pz = -3.6;
+      sheriff.group.position.set(px, sheriffBaseY + Math.abs(Math.sin(f * 0.45)) * 0.03, pz);
+      walkPose(sheriff, f * 0.9, 0.16);
+      sheriff.hips.children[2].rotation.x = 0.06 + 0.03 * Math.sin(f * 0.45);
+      armsRest(sheriff, -0.06);
+    } else if (f <= 925) {
+      const u = _smooth01((f - 905) / 20);
+      px = lerp(5.9, 7.55, u); pz = lerp(-3.6, -5.35, u);
+      sheriff.group.position.set(px, sheriffBaseY + Math.abs(Math.sin(f * 0.55)) * 0.02, pz);
+      walkPose(sheriff, f * 0.55, 0.28);
+    } else if (f <= 939) {
+      px = 7.55; pz = -5.35;
+      sheriff.group.position.set(px, sheriffBaseY, pz);
+      sheriff.hips.children[2].rotation.x = 0.25;
+      l1SolveArm(sheriff.armR, 1, 0.34, 0.72, 1); l1SolveArm(sheriff.armL, -1, -0.02, 0.55, 1);
+    } else if (f <= 952) {
+      const u = _smooth01((f - 939) / 13);
+      px = lerp(7.55, 4.15, u); pz = lerp(-5.35, -1.30, u);
+      sheriff.group.position.set(px, sheriffBaseY + Math.abs(Math.sin(f * 0.55)) * 0.02, pz);
+      walkPose(sheriff, f * 0.55, 0.28);
+    } else if (f <= 971) {
+      px = 4.15; pz = -1.30;
+      sheriff.group.position.set(px, sheriffBaseY, pz);
+      const th = axeAngleAt(f);
+      sheriff.hips.children[2].rotation.x = ((th + 2.15) / 3.10) * 0.45 - 0.05;
+      sheriff.headG.rotation.x = 0.10;
+    } else {
+      const u = _smooth01((f - 971) / 11);
+      px = lerp(4.15, 3.6, u); pz = lerp(-1.30, -0.9, u);
+      sheriff.group.position.set(px, sheriffBaseY, pz);
+      if (f < 982) walkPose(sheriff, f * 0.5, 0.18); else legsRest(sheriff);
+    }
+    faceCam(sheriff, px, pz, f >= 940 && f <= 971 ? 0.3 : 0.1);
+    if (f >= 883 && f < 980) sheriff.headG.rotation.z = 0.05 + 0.01 * Math.sin(t * 9);
+  }
+  /* ---------- workers (B4 arrow) ---------- */
+  scaffoldG.visible = f >= 359 && f <= 477;
+  workerA.group.visible = f >= 359 && f <= 461;
+  if (workerA.group.visible) {
+    resetChar(workerA, HEAD_TILT.workerA);
+    exprAt(workerA, 'wawork', 'lid', 'flat', 'line');
+    workerA.group.position.set(6.55, workerABaseY + 0.003 * Math.sin(t * 5.0), -3.6);
+    faceCam(workerA, 6.55, -3.6, -0.2);
+    workerA.hips.children[2].rotation.x = 0.05;
+    if (f < 391) { l1SolveArm(workerA.armR, 1, 0.30, 0.25, 1); }
+    else {
+      const aR = track([[391, 0.34, 0.55], [440, 0.30, 0.72]], f);
+      l1SolveArm(workerA.armR, 1, aR[0], aR[1] + (f > 440 ? 0.02 * Math.sin(f * 0.9) : 0), 1);
+    }
+    l1SolveArm(workerA.armL, -1, -0.30, 0.10, 1);
+  }
+  workerB.group.visible = f >= 359 && f <= 477;
+  dontBoard.visible = f >= 359 && f <= 988;
+  if (workerB.group.visible) {
+    resetChar(workerB, HEAD_TILT.workerB);
+    exprAt(workerB, 'wbwork', 'lid', 'up', 'line');
+    if (f <= 436) {
+      workerB.group.position.set(7.6, workerBBaseY, -4.9);
+      faceCam(workerB, 7.6, -4.9, -0.1);
+      l1SolveArm(workerB.armR, 1, 0.28, 0.35, 1); l1SolveArm(workerB.armL, -1, -0.28, 0.35, 1);
+      dontBoard.position.set(7.35, 0, -4.35); dontBoard.rotation.y = -0.1;
+    } else if (f <= 454) {
+      const u = _smooth01((f - 436) / 18);
+      const px = lerp(7.6, 6.6, u), pz = lerp(-4.9, -3.4, u);
+      workerB.group.position.set(px, workerBBaseY + Math.abs(Math.sin(f * 0.55)) * 0.02, pz);
+      faceCam(workerB, px, pz, -0.1);
+      walkPose(workerB, f * 0.55, 0.26);
+      dontBoard.position.set(lerp(7.35, 5.3, u), 0, lerp(-4.35, -1.6, u)); dontBoard.rotation.y = lerp(-0.1, 0.15, u);
+    } else {
+      const u = _smooth01((f - 454) / 23);
+      const px = lerp(6.6, 10.5, u), pz = lerp(-3.4, -5.5, u);
+      workerB.group.position.set(px, workerBBaseY + Math.abs(Math.sin(f * 0.55)) * 0.02, pz);
+      faceCam(workerB, px, pz, 0.1);
+      walkPose(workerB, f * 0.55, 0.26);
+      dontBoard.position.set(5.3, 0, -1.6); dontBoard.rotation.y = 0.15;
+    }
+  } else if (dontBoard.visible) {
+    dontBoard.position.set(5.3, 0, -1.6); dontBoard.rotation.y = 0.15;
+  }
+  /* ---------- face rig (B16 eyes) ---------- */
+  faceRig.group.visible = inB(f, B.eyes);
+  if (faceRig.group.visible) {
+    resetChar(faceRig, HEAD_TILT.faceRig);
+    faceRig.group.position.copy(FACE_POS);
+    faceRig.group.rotation.y = 0;
+    if (f >= F_RETICLE) exprAt(faceRig, 'facelock', 'wide', 'up', 'line');
+    else exprAt(faceRig, 'facestare', 'lid', 'flat', 'line');
+    faceRig.headG.rotation.x = -0.02 + 0.01 * Math.sin(t * 1.6);
+  }
+}
 
-  /* ---- seed ---- */
+/* ================= FX — particles, signs, rain, POV ================= */
+function poseFX(f, t) {
+  /* seed toss (B1) */
   if (f < F_TOSS - 2 || f > F_GROW + 1) seedBall.visible = false;
   else {
     seedBall.visible = true;
@@ -1212,80 +2264,109 @@ function poseFrame(f) {
     seedBall.position.y += Math.sin(u * Math.PI) * 0.22 - u * u * 0.1;
     if (f >= F_GROW - 1) seedBall.position.y = SEED_TO.y;
   }
-
-  /* ---- car ---- */
-  const showWreck = f >= F_IMP;
-  carClean.visible = !showWreck;
-  carWreck.visible = showWreck;
-  const car = showWreck ? carWreck : carClean;
-  if (f < F_IMP) {
-    const [cx, cz] = linTrack(CAR_KEYS, f);
-    const [nx, nz] = linTrack(CAR_KEYS, Math.min(f + 2, F_IMP));
-    car.position.set(cx, CAR_Y + 0.006 * Math.sin(f * 0.9), cz);
-    car.rotation.set(0, Math.atan2(-(nx - cx), -(nz - cz)), 0);
-  } else {
-    const d = f - F_IMP;
-    const back = 0.055 * Math.exp(-d / 5) * (d > 0 ? 1 : 0);
-    const hv = new THREE.Vector3(-Math.sin(IMP_HEAD), 0, -Math.cos(IMP_HEAD)); /* world forward at impact heading */
-    car.position.copy(IMP_POS).addScaledVector(hv, -back);
-    car.position.y = CAR_Y + WRECK_DY - 0.012 + 0.006 * Math.exp(-d / 4) * Math.sin(d * 1.4);
-    car.rotation.set(-0.016 + 0.008 * Math.exp(-d / 4) * Math.sin(d * 1.2), IMP_HEAD, 0.04);
-  }
-
-  /* ---- flying tyre ---- */
-  if (f < F_IMP) tyreG.visible = false;
+  /* flying tyre (B1 wreck debris, cleared by B4) */
+  if (f < F_IMP1 || f >= 478) tyreG.visible = false;
   else {
     tyreG.visible = true;
-    const dt = (f - F_IMP) / 30;
+    const dt = (f - F_IMP1) / 30;
     tyreG.position.copy(tyrePosAt(dt));
     const spin = dt <= _tyreTb + _tyreTb2 ? dt * 13 : (_tyreTb + _tyreTb2) * 13 + Math.max(0, dt - _tyreTb - _tyreTb2) * 2.2 * Math.exp(-(dt - _tyreTb - _tyreTb2) * 2);
     tyre.rotation.set(-spin, 0.15 * Math.sin(dt * 3), 0.06);
   }
-  driveDebris(f);
-  driveRing(impRing, f, F_IMP, 16, 4.72, -3.05, 1.9);
-  drivePuffs(impPuffs, f, F_IMP, 22, new THREE.Vector3(4.72, 0.45, -3.05), 0.5, 0.75, 1.6);
-
-  /* ---- planter ---- */
-  planterExpr(f);
-  const bend = track(BEND_KEYS, f)[0];
-  const aR = track(ARM_R_KEYS, f), aL = track(ARM_L_KEYS, f);
-  const torso = planter.hips.children[2];
-  if (f < F_LAND) {
-    planter.group.visible = true;
-    torso.rotation.x = bend;
-    l1SolveArm(planter.armR, 1, aR[0], aR[1], 1);
-    l1SolveArm(planter.armL, -1, aL[0], aL[1], 1);
-    planter.headG.rotation.x = f < 22 ? 0.30 : f < 60 ? -0.24 + 0.26 * _smooth01((f - 42) / 18) : f < F_IMP ? 0.02 : -0.12;
-    planter.headG.rotation.z = f >= F_IMP ? -0.07 : 0.03;
-    if (f < F_IMP) {
-      planter.group.position.set(P_STAND.x, planterBaseY + 0.004 * Math.sin(t * 5.2), P_STAND.z);
-      planter.group.rotation.set(0, Math.atan2(camera.position.x - P_STAND.x, camera.position.z - P_STAND.z) + track(YAW_OFF_KEYS, f)[0], 0);
-    } else {
-      /* knockback arc: blast throws him toward the camera-right grass */
-      const u = _clamp01((f - F_IMP) / (F_LAND - F_IMP));
-      const px = P_STAND.x + (P_LAND.x - P_STAND.x) * (1 - Math.pow(1 - u, 2));
-      const pz = P_STAND.z + (P_LAND.z - P_STAND.z) * (1 - Math.pow(1 - u, 2));
-      const py = planterBaseY + Math.sin(u * Math.PI) * 0.38 - u * u * 0.1;
-      planter.group.position.set(px, py, pz);
-      const yaw = Math.atan2(camera.position.x - px, camera.position.z - pz);
-      planter.group.rotation.set(0.55 * Math.sin(u * Math.PI * 0.85), yaw, -0.10 * Math.sin(u * Math.PI));
-    }
+  /* puffs + rings */
+  drivePuffs(growPuffs, f, F_GROW, 26, TREE_POS, 0.55, 0.9, 1.5);
+  drivePuffs(impPuffs, f, F_IMP1, 22, new THREE.Vector3(4.72, 0.45, -3.05), 0.5, 0.75, 1.6);
+  drivePuffs(landPuffs, f, F_LAND1, 13, P_LAND, 0.42, 0.35, 1.0);
+  drivePuffs(imp3Puffs, f, F_IMP3, 22, new THREE.Vector3(4.72, 0.45, -3.05), 0.5, 0.75, 1.6);
+  drivePuffs(imp5aPuffs, f, F_IMP5A, 20, new THREE.Vector3(3.35, 0.45, -6.9), 0.5, 0.7, 1.5);
+  drivePuffs(imp5bPuffs, f, F_IMP5B, 20, new THREE.Vector3(3.75, 0.45, -7.9), 0.5, 0.7, 1.5);
+  drivePuffs(imp8Puffs, f, F_IMP8, 22, new THREE.Vector3(4.72, 0.45, -3.05), 0.5, 0.75, 1.6);
+  drivePuffs(fallPuffs, f, F_FALL1, 30, new THREE.Vector3(7.35, 0.3, -1.45), 1.1, 0.8, 2.2);
+  drivePuffs(flipPuffs, f, F_FLIP0, 22, new THREE.Vector3(4.6, 0.4, -3.6), 0.5, 0.7, 1.5);
+  if (f >= F_CHOP1 && f < 978) {
+    const cf = f < F_CHOP2 ? F_CHOP1 : f < F_CHOP3 ? F_CHOP2 : F_CHOP3;
+    drivePuffs(chopPuffs, f, cf, 8, new THREE.Vector3(5.05, 0.8, -2.55), 0.3, 0.4, 0.8);
+  } else drivePuffs(chopPuffs, f, -100, 8, TREE_POS, 0.3, 0.4, 0.8);
+  driveRing(growRing, f, F_GROW, 20, TREE_POS.x, TREE_POS.z, 2.4);
+  driveRing(impRing, f, F_IMP1, 16, 4.72, -3.05, 1.9);
+  driveRing(imp3Ring, f, F_IMP3, 16, 4.72, -3.05, 1.9);
+  driveRing(imp8Ring, f, F_IMP8, 16, 4.72, -3.05, 1.9);
+  driveRing(shockRing, f, F_FALL1, 22, TREE_POS.x + 1.2, TREE_POS.z + 0.4, 4.2);
+  driveRing(flipRing, f, F_FLIP0, 16, 4.6, -3.6, 2.0);
+  driveDebris(debris1, f, F_IMP1);
+  driveDebris(debris8, f, F_IMP8);
+  driveDebris(debrisF, f, F_FLIP0);
+  /* tow smoke + money rain (B6) */
+  if (carBlueW.visible && f >= 518 && f < 658) driveSmoke(smokePuffs, f, new THREE.Vector3(4.2, 1.0, -5.4));
+  else for (const m of smokePuffs) m.material.opacity = 0;
+  driveMoney(f, CHAIR_SPOT.x, CHAIR_SPOT.z);
+  /* sign digit flip (B3) */
+  const dm = f >= F_SIGNFLIP ? DIGIT0 : DIGIT7;
+  if (digitPlane.material.map !== dm) digitPlane.material.map = dm;
+  /* target-fixation sign lights (B13) */
+  if (tfPanelMat) tfPanelMat.emissiveIntensity = f < 1328 ? 0 : Math.min(1.3, (f - 1328) / 22 * 1.3);
+  /* ground cracks + lightning (B9) */
+  const crackU = f < 883 ? 0 : Math.min(1, (f - 883) / 16);
+  crackG.material.opacity = f > 988 ? 0 : 0.9 * crackU;
+  crackG.scale.setScalar(0.6 + 0.4 * crackU);
+  const flash = (f === 884 || f === 885 || f === 891 || f === 892);
+  bolt.material.opacity = flash ? 1 : 0;
+  if (flash) renderer.toneMappingExposure = 1.5;
+  if (f === F_IMP5A || f === F_IMP5A + 1 || f === F_IMP5B || f === F_IMP5B + 1) renderer.toneMappingExposure = 1.35;
+  /* rain + wipers (B13 on) */
+  driveRain(f, camera.position.x, camera.position.z);
+  const wiperBeats = inB(f, B.title) || inB(f, B.pov) || inB(f, B.hands);
+  if (wiperBeats) poseWipers(f, 0.9); else wiperG.visible = false;
+  /* POV dash (B15 no arms, B17 arms + turning wheel) */
+  if (inB(f, B.pov)) {
+    posePOV(f, 0, false);
+    povArmL.group.visible = false; povArmR.group.visible = false;
+  } else if (inB(f, B.hands)) {
+    const wt = f < 1700 ? 0.01 * Math.sin(f * 0.05) : -0.55 * _smooth01((f - 1700) / 35);
+    posePOV(f, wt, true);
+    povArmL.group.visible = true; povArmR.group.visible = true;
+  } else povG.visible = false;
+  /* lighthouse glow + beam (B14) */
+  if (inB(f, B.light)) {
+    treeGlow.material.opacity = 0.45 + 0.10 * Math.sin(t * 3);
+    beam.material.opacity = 0.16;
+    const th = t * 0.6;
+    const dir = new THREE.Vector3(Math.cos(th), 0.10, -Math.sin(th)).normalize();
+    beam.position.set(TREE_POS.x - dir.x * 4.2, 3.8 - dir.y * 4.2, TREE_POS.z - dir.z * 4.2);
+    beam.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
   } else {
-    planter.group.visible = false;
+    treeGlow.material.opacity = inB(f, B.pov) ? 0.18 : inB(f, B.fin) ? 0.12 : 0;
+    beam.material.opacity = 0;
   }
-  /* ---- seated planter after the landing ---- */
-  if (f >= F_LAND) {
-    seated.group.visible = true;
-    const d = f - F_LAND;
-    seated.group.position.y = seatSol.hipY + 0.018 * Math.exp(-d / 5) * Math.sin(d * 1.1);
-    seated.group.rotation.y = Math.atan2(camera.position.x - P_LAND.x, camera.position.z - P_LAND.z);
-    seated.group.rotation.z = 0.012 * Math.sin(t * 7) * Math.exp(-d / 22);   /* trembling */
-    seated.headG.rotation.x = -0.10 + 0.012 * Math.sin(t * 2.2);
-    drivePuffs(landPuffs, f, F_LAND, 13, P_LAND, 0.42, 0.35, 1.0);
-  } else {
-    seated.group.visible = false;
+  /* target reticles on the pupils (B16) */
+  const retActive = inB(f, B.eyes);
+  for (let i = 0; i < reticles.length; i++) {
+    const r = reticles[i];
+    r.visible = retActive;
+    if (!retActive) continue;
+    const s = i === 0 ? -1 : 1;
+    faceRig.group.updateMatrixWorld(true);
+    const pw = faceRig.userData.face.g.localToWorld(new THREE.Vector3(s * 0.075, 0, 0.02));
+    r.position.copy(pw);
+    r.lookAt(camera.position);
+    const u = f < F_RETICLE ? 0 : _smooth01((f - F_RETICLE) / 6);
+    r.scale.setScalar(0.7 + 0.3 * u);
+    r.children[0].material.opacity = 0.9 * u;
   }
+}
 
+/* ================= poseFrame — pure function of f ================= */
+function poseFrame(f) {
+  const t = f / 30;
+  lastGrip = null;
+  applyEnv(f);
+  poseCamera(f);
+  poseTree(f, t);
+  poseArrow(f, t);
+  poseVehicles(f);
+  poseChars(f, t);
+  poseAxe(f);
+  poseFX(f, t);
   drawCaption(t);
 }
 window.renderFrame = (f) => {
@@ -1296,36 +2377,61 @@ window.renderFrame = (f) => {
   renderer.autoClear = true;
 };
 
-/* ================= audits ================= */
-const WB = (o) => new THREE.Box3().setFromObject(o);
+/* ================= AUDITS ================= */
+function isShown(o) { let p = o; while (p) { if (!p.visible) return false; p = p.parent; } return true; }
+function segDist(p, a, b) {
+  const ab = b.clone().sub(a), u = Math.min(1, Math.max(0, p.clone().sub(a).dot(ab) / ab.lengthSq()));
+  return p.distanceTo(a.clone().addScaledVector(ab, u));
+}
 window.__auditAll = () => {
   const pairs = {};
-  const rec = (n, d, f) => { if (!pairs[n] || d < pairs[n].min) pairs[n] = {min: +d.toFixed(4), frame: f}; };
-  let feetMin = 1e9, carGroundMin = 1e9, tyreGroundMin = 1e9;
+  const rec = (n, d, f) => { if (d == null || !isFinite(d)) return; if (!pairs[n] || d < pairs[n].min) pairs[n] = {min: +d.toFixed(4), frame: f}; };
+  let feetMin = 1e9, seatMin = 1e9, wheelMin = 1e9, gripMax = 0, axeGripMax = 0;
+  const VEHS = () => ({carRed, carRedW, carBlue, carBlueW, carGreen, carGreenW, carGold, carGoldW, towTruck, cruiser1, cruiser1W, cruiser2});
   for (let f = 0; f < TOTALF; f++) {
     poseFrame(f); scene.updateMatrixWorld(true);
-    const car = f >= F_IMP ? carWreck : carClean;
-    const cb = WB(car), tb = WB(TRUNK_PROXY);
-    rec('car~trunk', boxPairSigned(cb, tb), f);
-    for (const w of car.userData.wheels) { if (!w.mesh.visible) continue; const wb = WB(w.mesh); if (wb.min.y < carGroundMin) carGroundMin = wb.min.y; }
-    const who = f < F_LAND ? planter : seated;
-    if (who.group.visible) {
-      const parts = [['head', who.headG], ['torso', who.hips.children[2].children[0]], ['armL', who.armL.group], ['armR', who.armR.group], ['legL', who.hips.children[0]], ['legR', who.hips.children[1]]];
+    const vehs = VEHS();
+    const visVeh = Object.entries(vehs).filter(([, v]) => isShown(v));
+    const treeObj = treeStateAt(f) === 'down' ? stumpG : TRUNK_PROXY;
+    const treeName = treeStateAt(f) === 'down' ? 'stump' : 'trunk';
+    if (treeStateAt(f) !== 'falling') {
+      const tb = WB(treeObj);
+      for (const [vn, v] of visVeh) rec(`${vn}~${treeName}`, boxPairSigned(WB(v), tb), f);
+    }
+    for (let i = 0; i < visVeh.length; i++) for (let j = i + 1; j < visVeh.length; j++) {
+      rec(`${visVeh[i][0]}~${visVeh[j][0]}`, boxPairSigned(WB(visVeh[i][1]), WB(visVeh[j][1])), f);
+    }
+    if (isShown(chair)) { const cb = WB(chair); for (const [vn, v] of visVeh) rec(`${vn}~chair`, boxPairSigned(WB(v), cb), f); }
+    if (isShown(fallenG)) { const fb = WB(fallenG); for (const [vn, v] of visVeh) rec(`${vn}~fallen`, boxPairSigned(WB(v), fb), f); }
+    for (const [, v] of visVeh) for (const w of v.userData.wheels) { if (!w.mesh.visible) continue; wheelMin = Math.min(wheelMin, WB(w.mesh).min.y); }
+    const chars = [['planter', planter], ['planterGrass', planterGrass], ['planterChair', planterChair], ['sheriff', sheriff], ['workerA', workerA], ['workerB', workerB]];
+    for (const [cn, c] of chars) {
+      if (!isShown(c.group)) continue;
+      const parts = [['head', c.headG], ['torso', c.hips.children[2].children[0]], ['armL', c.armL.group], ['armR', c.armR.group], ['legL', c.hips.children[0]], ['legR', c.hips.children[1]]];
       for (const [pn, po] of parts) {
         const pb = WB(po);
-        rec(`planter.${pn}~trunk`, boxPairSigned(pb, tb), f);
-        rec(`planter.${pn}~car`, boxPairSigned(pb, cb), f);
-        if (tyreG.visible) rec(`planter.${pn}~tyre`, boxPairSigned(pb, WB(tyreG)), f);
+        if (treeStateAt(f) !== 'falling') rec(`${cn}.${pn}~${treeName}`, boxPairSigned(pb, WB(treeObj)), f);
+        for (const [vn, v] of visVeh) rec(`${cn}.${pn}~${vn}`, boxPairSigned(pb, WB(v)), f);
       }
-      const fm = Math.min(WB(who.hips.children[0]).min.y, WB(who.hips.children[1]).min.y);
-      if (fm < feetMin) feetMin = fm;
+      const seated = c === planterGrass || c === planterChair;
+      const fm = Math.min(WB(c.hips.children[0]).min.y, WB(c.hips.children[1]).min.y, WB(c.hips.children[2].children[0]).min.y);
+      if (seated) seatMin = Math.min(seatMin, fm); else feetMin = Math.min(feetMin, WB(c.hips.children[0]).min.y, WB(c.hips.children[1]).min.y);
     }
-    if (tyreG.visible) { const tb2 = WB(tyreG); if (tb2.min.y < tyreGroundMin) tyreGroundMin = tb2.min.y; }
+    if (lastGrip && ((f >= F_GRIP0 && f <= F_GRIP1) || (f >= 1090 && f <= 1235))) gripMax = Math.max(gripMax, lastGrip.gap3d);
+    if (f === F_CHOP1 || f === F_CHOP2 || f === F_CHOP3) {
+      axeG.updateWorldMatrix(true, false);
+      const a = axeG.localToWorld(new THREE.Vector3(0, -0.30, 0)), b = axeG.localToWorld(new THREE.Vector3(0, -0.62, 0));
+      for (const arm of [sheriff.armL, sheriff.armR]) {
+        const hp = new THREE.Vector3(); arm.hand.getWorldPosition(hp);
+        axeGripMax = Math.max(axeGripMax, segDist(hp, a, b));
+      }
+    }
   }
   let worst = null;
   for (const [n, r] of Object.entries(pairs)) if (!worst || r.min < worst.min) worst = {name: n, ...r};
   return {frames: TOTALF, pairCount: Object.keys(pairs).length, worst, pairs,
-    feetMin: +feetMin.toFixed(4), carWheelMinY: +carGroundMin.toFixed(4), tyreMinY: +tyreGroundMin.toFixed(4)};
+    feetMin: +feetMin.toFixed(4), seatMin: +seatMin.toFixed(4), wheelMinY: +wheelMin.toFixed(4),
+    gripMax3d: +gripMax.toFixed(4), axeGripMax: +axeGripMax.toFixed(4)};
 };
 window.__auditHonesty = () => {
   poseFrame(60); scene.updateMatrixWorld(true);
@@ -1341,25 +2447,142 @@ window.__auditHonesty = () => {
   scene.remove(test);
   return {planted: +planted.toFixed(4), plantedExpected: -0.05, clear: +clear.toFixed(4), clearExpected: 1.0};
 };
+/* flatness proof: head screen width vs its front-view width at the
+   same camera distance (billboard fix target >= 0.70), plus a
+   whole-body projected slab ratio (width / height) */
+window.__flatnessCheck = (frames) => {
+  const proj = (v) => { const p = v.clone().project(camera); return [(p.x * 0.5 + 0.5) * 1080, (0.5 - p.y * 0.5) * 1920]; };
+  const out = {frames: {}, minRatio: 1e9, minRatioAt: null, minSlab: 1e9, minSlabAt: null};
+  for (const f of frames) {
+    poseFrame(f); scene.updateMatrixWorld(true);
+    out.frames[f] = [];
+    const fwd = new THREE.Vector3(); camera.getWorldDirection(fwd);
+    const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0).normalize();
+    for (const e of FLAT) {
+      if (!isShown(e.c.group)) continue;
+      const hb = WB(e.c.headG);
+      const hc = hb.getCenter(new THREE.Vector3());
+      /* skip characters outside the frustum — projection is meaningless
+         there (behind-camera flips produced ratio artifacts >80) */
+      const hcp = hc.clone().project(camera);
+      if (hcp.z > 1 || Math.abs(hcp.x) > 1.25 || Math.abs(hcp.y) > 1.25) continue;
+      let mnx = 1e9, mxx = -1e9;
+      for (const cx of [hb.min.x, hb.max.x]) for (const cy of [hb.min.y, hb.max.y]) for (const cz of [hb.min.z, hb.max.z]) {
+        const p = proj(new THREE.Vector3(cx, cy, cz)); mnx = Math.min(mnx, p[0]); mxx = Math.max(mxx, p[0]);
+      }
+      const dist = camera.position.distanceTo(hc);
+      const fc = camera.position.clone().addScaledVector(fwd, dist);
+      const fp1 = proj(fc.clone().addScaledVector(right, -e.headHalfW)), fp2 = proj(fc.clone().addScaledVector(right, e.headHalfW));
+      const ratio = (mxx - mnx) / Math.max(1, Math.abs(fp2[0] - fp1[0]));
+      const gb = WB(e.c.group);
+      let bx0 = 1e9, bx1 = -1e9, by0 = 1e9, by1 = -1e9;
+      for (const cx of [gb.min.x, gb.max.x]) for (const cy of [gb.min.y, gb.max.y]) for (const cz of [gb.min.z, gb.max.z]) {
+        const p = proj(new THREE.Vector3(cx, cy, cz));
+        bx0 = Math.min(bx0, p[0]); bx1 = Math.max(bx1, p[0]); by0 = Math.min(by0, p[1]); by1 = Math.max(by1, p[1]);
+      }
+      const slab = (bx1 - bx0) / Math.max(1, by1 - by0);
+      const row = {name: e.name, ratio: +ratio.toFixed(3), slab: +slab.toFixed(3)};
+      out.frames[f].push(row);
+      if (ratio < out.minRatio) { out.minRatio = ratio; out.minRatioAt = {f, name: e.name}; }
+      if (slab < out.minSlab) { out.minSlab = slab; out.minSlabAt = {f, name: e.name}; }
+    }
+  }
+  out.minRatio = +out.minRatio.toFixed(3); out.minSlab = +out.minSlab.toFixed(3);
+  return out;
+};
+/* motion scan: renders f0..f1 into a 48x85 target; per-frame luma
+   std (blank/glitch detection) + mean-abs luma diff per 15-frame
+   window (the no-frozen-half-second standard) */
+const _msRT = new THREE.WebGLRenderTarget(48, 85);
+const _msBuf = new Uint8Array(48 * 85 * 4);
+window.__motionScan = (f0 = 0, f1 = TOTALF - 1) => {
+  const lumaAt = (f) => {
+    poseFrame(f);
+    renderer.setRenderTarget(_msRT);
+    renderer.render(scene, camera);
+    renderer.readRenderTargetPixels(_msRT, 0, 0, 48, 85, _msBuf);
+    renderer.setRenderTarget(null);
+    const L = new Float32Array(48 * 85);
+    let mean = 0;
+    for (let i = 0; i < L.length; i++) { L[i] = 0.2126 * _msBuf[i * 4] + 0.7152 * _msBuf[i * 4 + 1] + 0.0722 * _msBuf[i * 4 + 2]; mean += L[i]; }
+    mean /= L.length;
+    let sd = 0; for (let i = 0; i < L.length; i++) sd += (L[i] - mean) * (L[i] - mean);
+    return {L, std: Math.sqrt(sd / L.length)};
+  };
+  let prev15 = f0 >= 15 ? lumaAt(f0 - 15) : null;
+  const queue = [];
+  let minWin = 1e9, minAt = -1, blank = 0;
+  for (let f = f0; f <= f1; f++) {
+    const cur = lumaAt(f);
+    if (cur.std < 1.5) blank++;
+    queue.push({f, L: cur.L});
+    const old = queue.find(q => q.f === f - 15) || (f - 15 === f0 - 15 ? prev15 && {f: f - 15, L: prev15.L} : null);
+    if (old) {
+      let d = 0; for (let i = 0; i < cur.L.length; i++) d += Math.abs(cur.L[i] - old.L[i]);
+      d /= cur.L.length;
+      if (d < minWin) { minWin = d; minAt = f; }
+    }
+    while (queue.length && queue[0].f < f - 15) queue.shift();
+  }
+  return {from: f0, to: f1, minWindow: +minWin.toFixed(2), minAt, blank};
+};
 window.__frameInfo = (f) => {
   poseFrame(f); scene.updateMatrixWorld(true);
-  const proj = (v) => { const p = v.clone().project(camera); return [(p.x * 0.5 + 0.5) * 1080, (0.5 - p.y * 0.5) * 1920]; };
-  const who = f < F_LAND ? planter : seated;
-  const bb = WB(who.group);
-  const top = proj(new THREE.Vector3(bb.min.x, bb.max.y, bb.min.z)), bot = proj(new THREE.Vector3(bb.min.x, bb.min.y, bb.min.z));
-  const tb = WB(growG);
-  return {charFrac: +((bot[1] - top[1]) / 1920).toFixed(3), treeTopY: +tb.max.y.toFixed(2),
-    carPos: (f >= F_IMP ? carWreck : carClean).position.toArray().map(x => +x.toFixed(2)),
-    cam: camera.position.toArray().map(x => +x.toFixed(2))};
+  const vis = [];
+  for (const e of FLAT) if (isShown(e.c.group)) vis.push(e.name);
+  return {f, cam: camera.position.toArray().map(x => +x.toFixed(2)), look: CAM0.look.toArray().map(x => +x.toFixed(2)),
+    tree: treeStateAt(f), chars: vis, night: +envNight(f).toFixed(2)};
 };
 
 /* first pose + ready */
 poseFrame(0);
 scene.updateMatrixWorld(true);
-console.log(`FEET_P worldDiff=${charLegMinY(planter).toFixed(4)}m TYRE_P0=${TYRE_P0.toArray().map(x => x.toFixed(2)).join(',')}`);
 window.ready = true;
 window.__READY = true;
+/* --- targeted diagnostic hooks (added after the first audit pass) --- */
+window.__wheelScan = () => {
+  const VEHS = {carRed, carRedW, carBlue, carBlueW, carGreen, carGreenW, carGold, carGoldW, towTruck, cruiser1, cruiser1W, cruiser2};
+  let worst = {minY: 1e9};
+  for (let f = 0; f < TOTALF; f++) {
+    poseFrame(f); scene.updateMatrixWorld(true);
+    for (const [vn, v] of Object.entries(VEHS)) {
+      if (!isShown(v)) continue;
+      for (const w of v.userData.wheels) { if (!w.mesh.visible) continue; const y = WB(w.mesh).min.y; if (y < worst.minY) worst = {minY: +y.toFixed(4), veh: vn, frame: f}; }
+    }
+  }
+  return worst;
+};
+window.__seatScan = () => {
+  let worst = {minY: 1e9};
+  for (let f = 0; f < TOTALF; f++) {
+    poseFrame(f); scene.updateMatrixWorld(true);
+    for (const [cn, c] of [['planterGrass', planterGrass], ['planterChair', planterChair]]) {
+      if (!isShown(c.group)) continue;
+      const y = Math.min(WB(c.hips.children[0]).min.y, WB(c.hips.children[1]).min.y, WB(c.hips.children[2].children[0]).min.y);
+      if (y < worst.minY) worst = {minY: +y.toFixed(4), char: cn, frame: f};
+    }
+  }
+  return worst;
+};
+window.__gripPx = (frames) => {
+  const proj = (v) => { const p = v.clone().project(camera); return [(p.x * 0.5 + 0.5) * 1080, (0.5 - p.y * 0.5) * 1920]; };
+  const out = {};
+  for (const f of frames) {
+    poseFrame(f); scene.updateMatrixWorld(true);
+    const veh = f < 822 ? cruiser1 : f < 860 ? cruiser1W : cruiser2;
+    const wheel = veh.userData.wheel; wheel.updateWorldMatrix(true, false);
+    const rimW = [68, 112].map(deg => { const a = deg * Math.PI / 180; return new THREE.Vector3(Math.cos(a) * 0.40, Math.sin(a) * 0.40, 0).applyMatrix4(wheel.matrixWorld); });
+    const hL = new THREE.Vector3(), hR = new THREE.Vector3();
+    sheriffCar.armL.hand.getWorldPosition(hL); sheriffCar.armR.hand.getWorldPosition(hR);
+    const sL = proj(hL), sR = proj(hR), rL = proj(rimW[0]), rR = proj(rimW[1]);
+    const gapL = Math.min(Math.hypot(sL[0] - rL[0], sL[1] - rL[1]), Math.hypot(sL[0] - rR[0], sL[1] - rR[1]));
+    const gapR = Math.min(Math.hypot(sR[0] - rL[0], sR[1] - rL[1]), Math.hypot(sR[0] - rR[0], sR[1] - rR[1]));
+    out[f] = {gapLpx: +gapL.toFixed(1), gapRpx: +gapR.toFixed(1)};
+  }
+  return out;
+};
 } /* end build() */
+
 </script>
 </body>
 </html>
