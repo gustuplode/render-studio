@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="utf-8"><title>How One Cart Stopped an Entire Army — DEMO v4 (5s)</title>
+<html><head><meta charset="utf-8"><title>How One Cart Stopped an Entire Army — DEMO v5 (5s)</title>
 <style>html,body{margin:0;padding:0;background:#000}canvas{display:block}
 #cap{position:absolute;left:0;bottom:140px;width:1080px;text-align:center;z-index:10;
  font-family:Arial,Helvetica,sans-serif;font-weight:900;font-size:63px;line-height:1.22;color:#fff;
@@ -618,6 +618,131 @@ function drawCheeksG(g, q){
     g.fillStyle=gr2; g.beginPath(); g.arc(0,0,rx*0.52,0,7); g.fill(); g.restore();
   }
 }
+// ============================================================
+// DEMO5 PROCEDURAL FACE — the hero face is drawn PER FRAME from
+// interpolated parameters (brow shape, lid cut, pupil position,
+// mouth shape, cheek lift/squash) onto the head's own canvas, so:
+//  * pupils exist in EVERY state and track the gaze target — the
+//    v4 dead-eyes defect came from the separate glasses plane: its
+//    translucent white lens fill is an OPAQUE alphaTest material,
+//    so it wrote white + depth over the face plane and depth-killed
+//    the pupils behind it. One canvas = canvas-space compositing,
+//    the whole defect class is gone.
+//  * expressions ease continuously (no painted-canvas swaps/pops);
+//  * features can never separate from the head silhouette (the
+//    v4 jaw notch was a plane-separation artefact).
+// Coordinates: head-centre frame, y DOWN, exactly like drawFaceG.
+// ============================================================
+const FACE_DEF={browIn:0.010,browMid:-0.004,browOut:-0.004,browY:0,lidCut:0.35,blink:0,
+  pupX:0,pupY:0,pupR:0.0165,mMode:'grit',mW:0.048,mOpen:0,mPart:0.004,mLift:0,mDip:0.006,wavy:0,mMix:0,
+  cheek:0.30,cheekLift:0,cheekSquash:0,fx:0,fy:0};
+const FP=(o)=>Object.assign({}, FACE_DEF, o);
+function drawCheeksP(g, q, lift, squash){
+  const q1=Math.min(q,1), qx=Math.max(0,q-1);
+  for(const s of [-1,1]){
+    const cx=s*(0.128+0.006*qx), cy=0.060-0.016*q1-0.007*qx-0.013*lift;
+    const rx=(0.028+0.017*q1+0.015*qx)*(1+0.20*squash), ry=(0.016+0.012*q1+0.011*qx)*(1-0.22*squash);
+    g.save(); g.translate(cx, cy); g.scale(1, ry/rx);
+    const gr=g.createRadialGradient(0,0,0.5, 0,0,rx);
+    gr.addColorStop(0, `rgba(228,104,92,${0.10+0.30*q1+0.09*qx})`); gr.addColorStop(0.62, `rgba(230,116,100,${0.06+0.17*q1+0.05*qx})`); gr.addColorStop(1, 'rgba(230,116,100,0)');
+    g.fillStyle=gr; g.beginPath(); g.arc(0,0,rx,0,7); g.fill(); g.restore();
+    g.save(); g.translate(cx-s*0.006, cy-0.006); g.scale(1, 0.72);
+    const gr2=g.createRadialGradient(0,0,0.3, 0,0,rx*0.52);
+    gr2.addColorStop(0, `rgba(238,128,110,${0.05+0.22*q1+0.07*qx})`); gr2.addColorStop(1, 'rgba(238,128,110,0)');
+    g.fillStyle=gr2; g.beginPath(); g.arc(0,0,rx*0.52,0,7); g.fill(); g.restore();
+  }
+}
+function drawTeethBoxP(g, w, h, gap){
+  const L=0.0095; g.strokeStyle=INK; g.lineWidth=L;
+  const P=()=>{ const r=Math.min(h/2, 0.02); g.moveTo(-w+r, -h/2); g.lineTo(w-r, -h/2); g.quadraticCurveTo(w, -h/2, w, -h/2+r); g.lineTo(w, h/2-r);
+    g.quadraticCurveTo(w, h/2, w-r, h/2); g.lineTo(-w+r, h/2); g.quadraticCurveTo(-w, h/2, -w, h/2-r); g.lineTo(-w, -h/2+r);
+    g.quadraticCurveTo(-w, -h/2, -w+r, -h/2); g.closePath(); };
+  g.beginPath(); P(); g.fillStyle= gap>0 ? '#6a1e2a' : '#fff'; g.fill();
+  g.save(); g.beginPath(); P(); g.clip(); g.fillStyle='#fff';
+  if(gap>0){ g.fillRect(-w, -h/2, w*2, (h-gap)/2); g.fillRect(-w, gap/2, w*2, (h-gap)/2); }
+  g.lineWidth=0.005; g.strokeStyle=INK; const n=Math.round(w/0.019);
+  for(let i=-n+1;i<n;i++){ g.beginPath(); g.moveTo(i*(w/n), -h/2); g.lineTo(i*(w/n), h/2); g.stroke(); }
+  g.beginPath(); g.moveTo(-w, gap>0 ? -gap/2 : 0); g.lineTo(w, gap>0 ? -gap/2 : 0);
+  if(gap>0){ g.moveTo(-w, gap/2); g.lineTo(w, gap/2); } g.stroke();
+  g.restore(); g.beginPath(); P(); inkSP(g, L);
+}
+function drawEyeP(g, s, P){
+  const cx=s*EX + P.fx, cy=0.004 + P.fy;
+  if(P.blink>0.82){ // fully closed: a lash curve, never a blank disc
+    brushP(g, [cx-0.024, cy-0.002], [cx, cy+0.010], [cx+0.024, cy-0.002], 0.004, 0.011, 0.004);
+    return;
+  }
+  const open=1-P.blink*0.94, rx=0.0345, ry=0.037*Math.max(open,0.12);
+  g.beginPath(); ellP(g, cx, cy, rx, ry); g.fillStyle='#fff'; g.fill(); inkSP(g, 0.006);
+  // pupil, clipped to the eye white — present in EVERY open state
+  g.save(); g.beginPath(); ellP(g, cx, cy, rx, ry); g.clip();
+  g.beginPath(); g.arc(cx+P.pupX, cy+P.pupY, P.pupR, 0, 7); g.fillStyle=INK; g.fill();
+  g.beginPath(); g.arc(cx+P.pupX-0.005, cy+P.pupY-0.006, 0.0045, 0, 7); g.fillStyle='#fff'; g.fill();
+  g.restore();
+  // the determined lid: a face-coloured slab above the lid line cuts the
+  // eye (and the pupil top) — the pupil's lower body always stays visible
+  if(P.lidCut>0.02){
+    const lidY=cy-ry+P.lidCut*(ry*1.15);
+    g.beginPath(); g.rect(cx-rx-0.008, cy-ry-0.010, (rx+0.008)*2, Math.max(0, lidY-(cy-ry-0.010)));
+    g.fillStyle=FACE; g.fill();
+    brushP(g, [cx-0.031, lidY], [cx, lidY+0.0015], [cx+0.031, lidY-0.001], 0.008+P.lidCut*0.003, 0.009+P.lidCut*0.003, 0.004);
+  }
+}
+function drawFaceProc(g, who, P){
+  drawCheeksP(g, P.cheek, P.cheekLift, P.cheekSquash);
+  for(const s of [-1,1]) drawEyeP(g, s, P);
+  for(const s of [-1,1]){
+    brushP(g, [s*0.022+P.fx, -0.066+P.browY+P.browIn+P.fy], [s*0.078+P.fx, -0.066+P.browY+P.browMid+P.fy],
+           [s*0.134+P.fx, -0.066+P.browY+P.browOut+P.fy], 0.029, 0.026, 0.011);
+  }
+  g.save(); g.translate(P.fx, 0.112+P.fy);
+  if(P.mMode==='grit' || P.mMix<1){
+    g.save(); if(P.mMix>0) g.globalAlpha=1-P.mMix;
+    drawTeethBoxP(g, P.mW, 0.040+0.016*P.mOpen, P.mPart); g.restore();
+  }
+  if(P.mMode==='line' || P.mMix>0){
+    g.save(); if(P.mMode==='grit') g.globalAlpha=P.mMix;
+    if(P.wavy>0.03){
+      g.beginPath(); g.moveTo(-P.mW, 0.002);
+      for(let i=1;i<=5;i++) g.lineTo(-P.mW+i*(2*P.mW/5), (i%2 ? -0.0055 : 0.0045)*P.wavy*1.6 - i*0.0012);
+      g.lineWidth=0.0075; g.strokeStyle=INK; g.stroke();
+    } else {
+      brushP(g, [-P.mW, P.mLift], [0, P.mDip], [P.mW, P.mLift], 0.004, 0.0105, 0.005);
+    }
+    g.restore();
+  }
+  g.restore();
+}
+// fallback presets so setFace()/fadeFace() on a live-face character (used
+// by shots outside the demo range) still draw a sane procedural face.
+function livePreset(expr, vis, gx, gy){
+  const base=FP({mMode:'line', mW:0.030, mPart:0, cheek:0.15, pupX:gx*0.007, pupY:gy*0.004});
+  const T={
+    determined:{browIn:0.020,browMid:0.002,browOut:-0.014,lidCut:0.62,mMode:'grit',mW:0.048,mPart:0.006,cheek:0.30,cheekLift:0.4,cheekSquash:0.3},
+    worried:{browIn:-0.024,browMid:-0.008,browOut:0.012,lidCut:0.12,wavy:0.9,mW:0.030,cheek:0.20,cheekLift:0.3},
+    angry:{browIn:0.022,browMid:0.002,browOut:-0.014,lidCut:0.55,mLift:0.010,mDip:-0.010,cheek:0.25},
+    rage:{browIn:0.024,browMid:0.004,browOut:-0.016,lidCut:0.60,mMode:'grit',mW:0.048,mOpen:0.3,mPart:0.012,cheek:0.35,cheekLift:0.5,cheekSquash:0.5},
+    proud:{browIn:0.002,browMid:-0.024,browOut:-0.002,lidCut:0.45,mLift:-0.008,mDip:0.016,cheek:0.45,cheekLift:0.5},
+    happy:{browIn:0.002,browMid:-0.024,browOut:-0.002,lidCut:0.25,mLift:-0.006,mDip:0.020,cheek:0.55,cheekLift:0.6},
+    surprised:{browIn:-0.016,browMid:-0.042,browOut:-0.018,lidCut:0.05,mW:0.016,mDip:0.002,cheek:0.10},
+    shock:{browIn:-0.016,browMid:-0.042,browOut:-0.018,lidCut:0.05,mMode:'grit',mW:0.058,mOpen:0.5,mPart:0.018,cheek:0.15},
+    tired:{browIn:-0.020,browMid:-0.006,browOut:0.010,lidCut:0.75,mW:0.026,mDip:-0.002,cheek:0.05},
+    sad:{browIn:-0.024,browMid:-0.008,browOut:0.012,lidCut:0.40,mLift:0.012,mDip:-0.012,cheek:0.08},
+    smirk:{browIn:0.006,browMid:-0.014,browOut:-0.006,lidCut:0.50,mLift:-0.004,mDip:0.012,cheek:0.40,cheekLift:0.4},
+    smug:{browIn:0.006,browMid:-0.014,browOut:-0.006,lidCut:0.55,mLift:-0.006,mDip:0.016,cheek:0.45,cheekLift:0.5},
+    cocky:{browIn:0.006,browMid:-0.020,browOut:-0.004,lidCut:0.55,mLift:-0.004,mDip:0.012,cheek:0.42,cheekLift:0.4},
+    grin:{browIn:0.002,browMid:-0.024,browOut:-0.002,lidCut:0.20,mMode:'grit',mW:0.058,mOpen:0.65,mPart:0.020,cheek:0.80,cheekLift:0.8,cheekSquash:0.3},
+    fake:{browIn:-0.014,browMid:-0.040,browOut:-0.016,lidCut:0.15,mMode:'grit',mW:0.058,mOpen:0.4,mPart:0.014,cheek:0.60,cheekLift:0.6},
+    closed:{blink:1,lidCut:0.30,mDip:0.014,mLift:-0.004,cheek:0.50,cheekLift:0.5},
+    wink:{browIn:0.006,browMid:-0.014,browOut:-0.006,lidCut:0.50,mDip:0.012,cheek:0.45,cheekLift:0.45},
+    neutral:{},
+  };
+  Object.assign(base, T[expr]||{});
+  if(vis==='A'){ base.mOpen=Math.max(base.mOpen,0.55); base.mPart=Math.max(base.mPart,0.018); }
+  else if(vis==='E'){ base.mOpen=Math.max(base.mOpen,0.30); base.mPart=Math.max(base.mPart,0.008); }
+  else if(vis==='O'){ base.mOpen=Math.max(base.mOpen,0.45); base.mPart=Math.max(base.mPart,0.014); }
+  return base;
+}
 function drawFaceG(g, who, expr, vis, gx, gy){
   const E=EXPR[expr];
   drawCheeksG(g, EXPR_CHEEK[expr] ?? 0.15);
@@ -691,7 +816,7 @@ function footDraw(col){
 }
 
 // --- two-bone IK in the character plane (kit UA/FA, T/S; demo3 solutions) ---
-function solveArm2(sx, sy, tx, ty){
+function solveArm2(sx, sy, tx, ty, es=0){
   const l1=SK.UA, l2=SK.FA;
   let dx=tx-sx, dy=ty-sy, d=Math.hypot(dx, dy);
   const maxL=(l1+l2)*0.995;
@@ -700,7 +825,18 @@ function solveArm2(sx, sy, tx, ty){
   const a=Math.acos(THREE.MathUtils.clamp((l1*l1+d*d-l2*l2)/(2*l1*d), -1, 1));
   const base=Math.atan2(dy, dx);
   const cands=[base+a, base-a].map(ang=>({x:sx+Math.cos(ang)*l1, y:sy+Math.sin(ang)*l1}));
-  cands.sort((p, q)=> q.y-p.y);   // canvas y-down: elbow = the LOWER-on-screen solution (larger canvas y)
+  if(es!==0){
+    // demo5 elbow-OUT rule: the elbow bows to the arm's OWN side of the
+    // shoulder->fist line. The legacy "lowest elbow" rule walked BOTH
+    // elbows to the body's centreline at the crank's bottom phase (the
+    // two upper arms met mid-chest and the forearms splayed back out —
+    // the v4 X-cross over the apron). The fist target is untouched by
+    // this choice: the grip lock is exactly as before.
+    const mx=(sx+tx)/2;
+    cands.sort((p, q)=> ((q.x-mx)*es - (p.x-mx)*es) || (q.y-p.y));
+  } else {
+    cands.sort((p, q)=> q.y-p.y);   // canvas y-down: elbow = the LOWER-on-screen solution (larger canvas y)
+  }
   return {ex:cands[0].x, ey:cands[0].y, fx:sx+dx, fy:sy+dy};
 }
 function solveLeg2(sx, sy, tx, ty, side){
@@ -734,7 +870,29 @@ function makeChar(who, opts={}){
   const headG=new THREE.Group(); headG.position.set(0, 1.09-0.395, 0); up.add(headG);
   const faceSlide=new THREE.Group(); headG.add(faceSlide);
   // head + hat/helmet
-  const headMesh=partMesh(SK.RX*2.8, SK.RY*3.0, SK.RX*1.4, SK.RY*1.6, 1500, (gg)=>drawHeadG(gg, who), 'head:'+who);
+  // demo5 LIVE FACE (hero characters only): the head gets its OWN canvas,
+  // redrawn per frame — head silhouette + procedural face + glasses all
+  // painted into one texture (see drawFaceProc). No shared cache, no
+  // separate face/acc planes, so pupils can never be depth-killed and
+  // features can never shear away from the jaw line.
+  let liveDraw=null;
+  let headMesh;
+  if(opts.liveFace){
+    const _w=SK.RX*2.8, _h=SK.RY*3.0, _ax=SK.RX*1.4, _ay=SK.RY*1.6, _ppm=1500;
+    const _c=document.createElement('canvas'); _c.width=Math.ceil(_w*_ppm); _c.height=Math.ceil(_h*_ppm);
+    const _g=_c.getContext('2d'); _g.lineJoin='round'; _g.lineCap='round';
+    const _tex=new THREE.CanvasTexture(_c); _tex.colorSpace=THREE.SRGBColorSpace; _tex.anisotropy=8;
+    const _geo=new THREE.PlaneGeometry(_w, _h); _geo.translate(_w/2-_ax, -(_h/2-_ay), 0);
+    headMesh=new THREE.Mesh(_geo, new THREE.MeshBasicMaterial({map:_tex, alphaTest:0.05, side:THREE.DoubleSide}));
+    liveDraw=(P)=>{
+      _g.save(); _g.clearRect(0, 0, _c.width, _c.height);
+      _g.translate(_ax*_ppm, _ay*_ppm); _g.scale(_ppm, _ppm);
+      drawHeadG(_g, who); drawFaceProc(_g, who, P); drawAccG(_g, who);
+      _g.restore(); _tex.needsUpdate=true;
+    };
+  } else {
+    headMesh=partMesh(SK.RX*2.8, SK.RY*3.0, SK.RX*1.4, SK.RY*1.6, 1500, (gg)=>drawHeadG(gg, who), 'head:'+who);
+  }
   headMesh.position.set(0, 0, 0.036); headG.add(headMesh);
   let hatMesh=null;
   if(opts.helmet){
@@ -749,6 +907,7 @@ function makeChar(who, opts={}){
   // accessory layer (glasses / mustache)
   const accMesh=partMesh(0.44, 0.32, 0.22, 0.16, 1300, (gg)=>drawAccG(gg, who), 'acc:'+who);
   accMesh.position.set(0, 0, 0.044); faceSlide.add(accMesh); accMesh.renderOrder=5;
+  if(opts.liveFace) accMesh.visible=false;   // glasses are painted into the live head canvas instead
   // face state planes (two slots for the kit's 6-frame cross-fade)
   const faceSlots=[];
   for(let i=0;i<2;i++){
@@ -798,10 +957,11 @@ function makeChar(who, opts={}){
   }
   const C={who, g, up, headG, faceSlide, bodyMesh, hatMesh, headMesh, arms, legs,
     expr:'neutral', vis:'M', gaze:[0,0],
-    _fade:null,
+    _fade:null, _live: !!opts.liveFace,
     // ---- face control ----
     setFace(expr, vis='M', gx=0, gy=0){
       this.expr=expr; this.vis=vis; this.gaze=[gx,gy];
+      if(this._live){ if(liveDraw) liveDraw(livePreset(expr, vis, gx, gy)); return; }
       const slot=faceSlots[0];
       if(slot.mesh){ slot.holder.remove(slot.mesh); }
       slot.mesh=facePlane(expr, vis, gx, gy);
@@ -811,6 +971,7 @@ function makeChar(who, opts={}){
       this._fade=null;
     },
     fadeFace(expr, vis, f, gx=0, gy=0){
+      if(this._live){ this.setFace(expr, vis, gx, gy); return; }
       // kit seq() cross-fade: 6-frame smoothstep blend to the new state
       const from=faceSlots[0], to=faceSlots[1];
       if(to.mesh){ to.holder.remove(to.mesh); }
@@ -820,7 +981,9 @@ function makeChar(who, opts={}){
       this._fade={f0:f, from, to, expr, vis, gx, gy};
       this.expr=expr; this.vis=vis; this.gaze=[gx,gy];
     },
+    setLiveFace(P){ if(liveDraw) liveDraw(P); },
     updateFace(f){
+      if(this._live) return;
       if(!this._fade) return;
       const t=ss01(this._fade.f0, this._fade.f0+6, f);
       this._fade.to.mesh.material.opacity=t;
@@ -846,9 +1009,9 @@ function makeChar(who, opts={}){
       const l=this.g.worldToLocal(w);
       return {x:l.x, y:-l.y, z:l.z};
     },
-    setArm(side, tx, ty, kind='fist', tz=null){
+    setArm(side, tx, ty, kind='fist', tz=null, es=0){
       const A=this.arms[side], sh=this._sh(side);
-      const r=solveArm2(sh.x, sh.y, tx, ty+0.008);   // fist disc hangs +0.008 below the wrist target
+      const r=solveArm2(sh.x, sh.y, tx, ty+0.008, es);   // fist disc hangs +0.008 below the wrist target
       A.shG.position.set(sh.x, -sh.y, sh.z-0.030);
       if(tz===null){
         A.shG.rotation.set(0, 0, segAng(r.ex-sh.x, -(r.ey-sh.y)));
@@ -1568,7 +1731,7 @@ const groundFlat=()=>0;
 // THE CAST — every character from the one kit factory.
 // ============================================================
 const CHAR_POS = new THREE.Vector3(-0.178, 0, -0.058);
-const goldmanA = makeChar('goldman');
+const goldmanA = makeChar('goldman', {liveFace:true});
 goldmanA.g.position.copy(CHAR_POS); scene.add(goldmanA.g);
 // CRANK-OPERATOR LAYERING (fix round, run 2): demo3 drew the character as
 // layered planes (depthWrite off); the factory port made every part a
@@ -1623,7 +1786,7 @@ for(const [who, x, z, seed] of [['youngman',-2.05,1.55,1],['rancher',2.15,1.05,2
   sharpCast.push({C, sword, stone, seed, x, z, spear, shield});
 }
 // scene B cast
-const goldmanB = makeChar('goldman');
+const goldmanB = makeChar('goldman', {liveFace:true});
 goldmanB.g.position.set(0.75, terrainH(0.75,2.55), 2.55); scene2.add(goldmanB.g);
 const captainB = makeChar('man');
 captainB.g.position.set(-1.1, terrainH(-1.1,2.3), 2.3); scene2.add(captainB.g);
@@ -1897,13 +2060,19 @@ function poseCrank(f, C, opts={}){
   C.headG.rotation.z=0.03*rock*(1-lift)+0.04*lift;
   C.headG.rotation.y=-0.10*lift+0.015*rock*(1-lift);
   C.headG.position.y=(1.09-0.395)+0.005*lift-0.002*effP*(1-lift);
-  if(opts.v4){
-    // demo4 volume: the torso twists into each stroke (shoulders alternate),
-    // the head rides off-axis — yawed toward the work, nodding with the
-    // stroke cycle — so the face is rarely screen-parallel.
+  if(opts.v4||opts.v5){
+    // demo5 acting: the torso twists into each stroke (shoulders
+    // alternate), the head rides off-axis, and at the LOOK beat the
+    // whole body turns — torso yaw + weight shift + lean — while the
+    // head completes the turn (v4 turned the head only, and its -0.34
+    // yaw tore the layered face planes at the jaw; the torso now
+    // carries most of the turn and the head needs only -0.22).
     const sway=Math.sin(th-0.7);
-    C.up.rotation.y=0.10*sway*(0.45+0.55*eff);
-    C.headG.rotation.y+=-0.14+0.07*sway+(opts.lookYaw||0);
+    C.up.rotation.y=0.13*sway*(0.45+0.55*eff)-0.20*lift;
+    C.up.rotation.z+=0.045*lift;
+    C.up.position.x+=0.005*rock-0.016*lift;
+    C.up.position.y-=0.006*lift+0.006*effP;
+    C.headG.rotation.y+=-0.12+0.07*sway+(opts.lookYaw||0);
     C.headG.rotation.x+=0.028*Math.sin(2*th-0.4)+(opts.lookPitch||0);
     C.headG.rotation.z+=0.02*sway;
   }
@@ -1914,9 +2083,20 @@ function poseCrank(f, C, opts={}){
   window.__meta.gripWorld = {x:_gw.x, y:_gw.y, z:_gw.z};
   window.__meta.psi = psi;
   const crankSide = gl.x>=0?'R':'L', steadySide = gl.x>=0?'L':'R';
-  C.setArm(crankSide, gl.x, gl.y, 'fist', gl.z+0.03);
+  // demo5: both elbows bow OUT to their own side (see solveArm2) — no
+  // arm ever crosses the body's centreline at any crank phase.
+  C.setArm(crankSide, gl.x, gl.y, 'fist', gl.z+0.03, crankSide==='R'?1:-1);
+  // demo5 steady fist: planted on the cart's front rail at world
+  // (-0.45, 0.70, 0.08) — the plant the approved demos used. (An
+  // earlier v5 attempt re-pathed it to the rail point at local x
+  // -0.10; the proof stills showed that point sits BEHIND his body
+  // from this camera, so the fist dangled in open air at his side —
+  // reverted.) The v4 X-cross is fixed by the elbow discipline above:
+  // the crank elbow bows out to the crank side (its two solutions
+  // separate widely), and the steady elbow bows out too, so the two
+  // upper arms no longer meet mid-chest at the bottom phase.
   const rl=C.toLocal(-0.45, 0.70+CARTY3[f], 0.08);
-  C.setArm(steadySide, rl.x, rl.y+0.030, 'fist');
+  C.setArm(steadySide, rl.x, rl.y+0.030, 'fist', null, steadySide==='R'?1:-1);
   C.stand(0.11);
   applyChips(f);
   const gp=_gw.clone().project(camera);
@@ -1934,28 +2114,55 @@ function hangArms(C, sway=0){
 // Camera starts at crank height, close to the device, and pushes in ~20%
 // while arcing (position and target travel on different lines, so the view
 // direction keeps rotating) — it is never parked for a single frame.
-const CAM1_P0=new THREE.Vector3(-2.08,1.24,-1.10), CAM1_P1=new THREE.Vector3(-1.70,1.12,-0.88);
-const CAM1_T0=new THREE.Vector3(-0.19,0.99,0.23),  CAM1_T1=new THREE.Vector3(-0.22,1.01,0.26);
+// demo5: pulled back and the target raised — v4's tighter framing
+// sliced the fedora at the top edge, and the first v5 pass still
+// clipped the brim's left tip at the push-in's closest frames (f50),
+// so the offsets from target are scaled a further ~8%. The push-in
+// (~17%) and the arc (position/target on different lines) are
+// unchanged in character; head + hat keep margin at every frame.
+const CAM1_P0=new THREE.Vector3(-2.49,1.34,-1.36), CAM1_P1=new THREE.Vector3(-2.08,1.19,-1.12);
+const CAM1_T0=new THREE.Vector3(-0.16,1.05,0.24),  CAM1_T1=new THREE.Vector3(-0.19,1.06,0.26);
 const _cam1T=new THREE.Vector3();
 /** demo4 living face for the drill shot. Pure function of f (chunk-safe):
     determined base whose brows work with the effort cycle (angry on the
     power stroke, relaxed on recovery), the mouth parts at strain peaks,
     blinks at f13/f47, gaze riding the face slide (bit -> hill), and the
     clause fade to worried as he looks up at "because / down the hill". */
+function blinkPulse(f, s){ const t=(f-s)/3; return (t>=0&&t<=1) ? Math.sin(t*Math.PI) : 0; }
+/** demo5 procedural face for the drill shot. Pure function of f
+    (chunk-safe): EVERY parameter eases continuously — brows ride the
+    effort cycle (soft on recovery, full strain at the power peak),
+    the teeth part at strain peaks, cheeks lift + squash with the
+    stroke, pupils sit on the bit while drilling (with micro-saccades)
+    and sweep up to the hill across the look, where brows/mouth/cheeks
+    crossfade (mMix) into the worried set. Blinks at f12/f46/f60.
+    No canvas swaps, no frozen holds. */
 function faceTrackA(f, effP){
-  const C=goldmanA, th=THETA3[Math.min(f,CRANK_END)];
-  const lift=ss01(54,64,f);
-  C.faceSlide.position.set(
-    lerp(-0.012, 0.015, lift) + 0.003*Math.sin(th-1.1),
-    lerp(-0.006, 0.005, lift), 0);
-  const blink=(f>=13&&f<15)||(f>=47&&f<49);
-  if(f>=56){
-    if(blink) F(C,'worriedBlink','M',0.75,0); else FF(C,'worried','M',f,0.75,0);
-    return;
-  }
-  const soft=effP<0.45, vis=effP>0.82?'E':'M';
-  if(blink) F(C, soft?'softBlink':'determinedBlink', vis, 0, 0);
-  else F(C, soft?'determinedSoft':'determined', vis, 0, 0);
+  const C=goldmanA, th=THETA3[Math.min(f,CRANK_END)], psi=PSI0+th;
+  const eff=0.5+0.5*Math.cos(psi-PSI_POWER), eP=eff*eff;
+  const lift=ss01(54,64,f), mix=ss01(56,63,f);
+  const blink=Math.max(blinkPulse(f,12), blinkPulse(f,46), blinkPulse(f,60)*0.9);
+  const br=0.0012*Math.sin(f*0.21);
+  const sac=(1-lift)*(0.0009*Math.sin(f*0.83)+0.0006*Math.sin(f*0.37+1.7));
+  const part=Math.max(0,(eP-0.55)/0.45);
+  C.setLiveFace(FP({
+    browIn:  lerp(lerp(0.008, 0.021, eP), -0.024, lift)+br,
+    browMid: lerp(lerp(-0.006, 0.002, eP), -0.008, lift),
+    browOut: lerp(lerp(-0.004, -0.014, eP), 0.012, lift),
+    lidCut:  lerp(0.55+0.15*eP, 0.12, lift),
+    blink,
+    pupX: lerp(0.0035, -0.0068, lift)+sac,
+    pupY: lerp(0.0028, -0.0038, lift),
+    mMode:'grit', mMix:mix, wavy:0.9,
+    mW: lerp(0.048, 0.034, mix),
+    mOpen: part*0.9*(1-mix),
+    mPart: lerp(0.003+0.016*part, 0.004, mix),
+    cheek: lerp(0.30+0.38*eP, 0.22, lift),
+    cheekLift: lerp(eP*0.85, 0.35, lift),
+    cheekSquash: lerp(eP*0.75, 0.10, lift),
+    fx: lerp(0.003*Math.sin(th-1.1), 0.013, lift),
+    fy: lerp(0, 0.004, lift),
+  }));
 }
 function shot1(f){
   const u=ss01(0,64,f);
@@ -1968,8 +2175,8 @@ function shot1(f){
   // torso bias: quarter-turned into the work, breathing with the stroke
   goldmanA.g.rotation.y+=-0.06+0.05*Math.sin(th-0.7);
   faceTrackA(f, effP);
-  poseCrank(f, goldmanA, {lift: ss01(56,64,f), v4:true,
-    lookYaw:-0.34*ss01(54,64,f), lookPitch:-0.10*ss01(54,64,f)});
+  poseCrank(f, goldmanA, {lift: ss01(54,64,f), v5:true,
+    lookYaw:-0.22*ss01(54,64,f), lookPitch:-0.10*ss01(54,64,f)});
   goldmanA.updateFace(f);
 }
 // ---- S2: the wide (f65-164) — hill, fort, marching army ----
@@ -1978,12 +2185,30 @@ const LK2_A=new THREE.Vector3(1.7,3.55,7.3),  LK2_B=new THREE.Vector3(1.2,3.05,6
 /** demo4: goldmanB at the gate watches the army come — worried while it
     marches, a blink at f88, then resolve (determined) as "marching
     straight for his fort" lands. Pure function of f. */
+/** demo5 procedural face for goldmanB at the gate: worried while the
+    army marches (pupils up-left on the column), a blink at f87, then a
+    continuous resolve ramp (f120-140) into determined grit as
+    "marching straight for his fort" lands. Pure function of f. */
 function faceTrackB(f){
-  const C=goldmanB;
-  C.faceSlide.position.set(lerp(0.011, 0.004, ss01(120,140,f)), 0.002, 0);
-  if(f>=88&&f<90){ F(C,'worriedBlink','M',0.5,0); return; }
-  if(f>=126){ FF(C,'determined','M',f,0.25,0); return; }
-  F(C,'worried','M',0.5,0);
+  const C=goldmanB, r=ss01(120,140,f);
+  const blink=blinkPulse(f,87);
+  const br=0.0010*Math.sin(f*0.19+1.0);
+  C.setLiveFace(FP({
+    browIn:  lerp(-0.022, 0.018, r)+br,
+    browMid: lerp(-0.008, 0.002, r),
+    browOut: lerp(0.011, -0.012, r),
+    lidCut:  lerp(0.14, 0.52, r),
+    blink,
+    pupX: lerp(0.0045, 0.0010, r),
+    pupY: lerp(-0.0012, 0.0010, r),
+    mMode:'grit', mMix:1-r, wavy:0.85,
+    mW: lerp(0.030, 0.046, r),
+    mOpen: 0.25*r, mPart: lerp(0.002, 0.007, r),
+    cheek: lerp(0.22, 0.34, r),
+    cheekLift: lerp(0.30, 0.55, r),
+    cheekSquash: lerp(0.08, 0.35, r),
+    fx: lerp(0.006, 0.001, r), fy: 0.002,
+  }));
 }
 function shot2(f){
   const u=(f-65)/(164-65), ue=u*u*(3-2*u);
