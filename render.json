@@ -1,1 +1,8 @@
-{"chunks": 3, "fps": 30, "project": "fort-cart-film", "run": "demo-v5", "title": "Fort Cart Demo v5", "total_frames": 150}
+{
+  "project": "fish-nine",
+  "title": "The Fish That Was Caught Nine Times",
+  "total_frames": 159,
+  "fps": 30,
+  "chunks": 2,
+  "run": "1"
+}
