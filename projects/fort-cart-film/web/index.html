@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="utf-8"><title>How One Cart Stopped an Entire Army — FULL FILM</title>
+<html><head><meta charset="utf-8"><title>How One Cart Stopped an Entire Army — DEMO v4 (5s)</title>
 <style>html,body{margin:0;padding:0;background:#000}canvas{display:block}
 #cap{position:absolute;left:0;bottom:140px;width:1080px;text-align:center;z-index:10;
  font-family:Arial,Helvetica,sans-serif;font-weight:900;font-size:63px;line-height:1.22;color:#fff;
@@ -207,6 +207,13 @@ const EXPR = {
   shock:{e:'wide',b:'high',m:'teeth'}, cocky:{e:'half',b:'cocky',m:'smirk'}, determined:{e:'lid',b:'angry',m:'grit'},
 };
 const EXPR_CHEEK = {determined:0.3, worried:0.2, neutral:0.12, happy:0.55, smirk:0.4, proud:0.45, angry:0.25, surprised:0.1, sad:0.08, tired:0.05, grin:0.8, shock:0.15, cocky:0.42, rage:0.35, smug:0.45, closed:0.5, fake:0.6, wink:0.45};
+// demo4 living-face additions: effort-cycle brow relaxation + blink variants
+EXPR.determinedSoft={e:'lid',b:'flat',m:'grit'};
+EXPR.determinedBlink={e:'blink',b:'angry',m:'grit'};
+EXPR.softBlink={e:'blink',b:'flat',m:'grit'};
+EXPR.worriedBlink={e:'blink',b:'worried',m:'wavy'};
+EXPR.proudBlink={e:'blink',b:'up',m:'smirk'};
+Object.assign(EXPR_CHEEK,{determinedSoft:0.3,determinedBlink:0.3,softBlink:0.3,worriedBlink:0.2,proudBlink:0.45});
 
 // --- kit canvas helpers (ports) ---
 function polyP(g, pts){ g.moveTo(pts[0][0], pts[0][1]); for(const p of pts.slice(1)) g.lineTo(p[0], p[1]); g.closePath(); }
@@ -300,6 +307,24 @@ function drawHeadG(g, who){
   inkUnderP(g, P);
   g.beginPath(); P(); g.fillStyle=FACE; g.fill();
   celBandP(g, P, 0.03, -0.035, '#ebe7ee');
+  // demo4 volume shading: soft shadow side, hat-brim shadow on the forehead,
+  // neck shade — gentle gradients clipped to the head silhouette so the
+  // head reads as a rounded form, not a flat card.
+  const _rx=SK.RX*(L.headK??1), _ry=SK.RY*(L.headK??1);
+  g.save(); g.beginPath(); P(); g.clip();
+  const _sg=g.createLinearGradient(-_rx*0.35,0,_rx*1.05,0);
+  _sg.addColorStop(0,'rgba(72,46,30,0)'); _sg.addColorStop(0.7,'rgba(72,46,30,0)');
+  _sg.addColorStop(1,'rgba(72,46,30,0.17)');
+  g.fillStyle=_sg; g.fillRect(-_rx*1.35,-_ry*1.35,_rx*2.7,_ry*2.7);
+  if(L.hat){
+    const _bg=g.createLinearGradient(0,-_ry*0.62,0,-_ry*0.02);
+    _bg.addColorStop(0,'rgba(52,34,24,0.21)'); _bg.addColorStop(1,'rgba(52,34,24,0)');
+    g.fillStyle=_bg; g.fillRect(-_rx*1.35,-_ry*0.62,_rx*2.7,_ry*0.60);
+  }
+  const _ng=g.createLinearGradient(0,_ry*0.5,0,_ry*1.05);
+  _ng.addColorStop(0,'rgba(72,46,30,0)'); _ng.addColorStop(1,'rgba(72,46,30,0.13)');
+  g.fillStyle=_ng; g.fillRect(-_rx*1.35,_ry*0.5,_rx*2.7,_ry*0.55);
+  g.restore();
   g.beginPath(); P(); inkSP(g);
   const HP=()=>hairPathG(g, who);
   g.beginPath(); HP(); g.fillStyle=L.hair; g.fill();
@@ -1872,6 +1897,16 @@ function poseCrank(f, C, opts={}){
   C.headG.rotation.z=0.03*rock*(1-lift)+0.04*lift;
   C.headG.rotation.y=-0.10*lift+0.015*rock*(1-lift);
   C.headG.position.y=(1.09-0.395)+0.005*lift-0.002*effP*(1-lift);
+  if(opts.v4){
+    // demo4 volume: the torso twists into each stroke (shoulders alternate),
+    // the head rides off-axis — yawed toward the work, nodding with the
+    // stroke cycle — so the face is rarely screen-parallel.
+    const sway=Math.sin(th-0.7);
+    C.up.rotation.y=0.10*sway*(0.45+0.55*eff);
+    C.headG.rotation.y+=-0.14+0.07*sway+(opts.lookYaw||0);
+    C.headG.rotation.x+=0.028*Math.sin(2*th-0.4)+(opts.lookPitch||0);
+    C.headG.rotation.z+=0.02*sway;
+  }
   C.g.updateMatrixWorld(true);
   _gw.set(AX+CRANK_R*Math.cos(psi), CRANK_Y+CRANK_R*Math.sin(psi), GZ);
   const gl=C.toLocal(_gw.x,_gw.y,_gw.z);
@@ -1895,21 +1930,61 @@ function hangArms(C, sway=0){
   C.setArmAng('R', 0.10+sway, -0.14, 'fist');
   C.setArmAng('L', -0.10-sway, -0.14, 'fist');
 }
-// ---- S1: drill close (f0-64) — the approved demo shot ----
-const BASE_POS=new THREE.Vector3(-2.45,1.45,-1.35), BASE_TGT=new THREE.Vector3(-0.17,1.05,0.30);
-const BASE_OFF=BASE_POS.clone().sub(BASE_TGT);
+// ---- S1: drill close (f0-64) — demo4: action-level moving camera ----
+// Camera starts at crank height, close to the device, and pushes in ~20%
+// while arcing (position and target travel on different lines, so the view
+// direction keeps rotating) — it is never parked for a single frame.
+const CAM1_P0=new THREE.Vector3(-2.08,1.24,-1.10), CAM1_P1=new THREE.Vector3(-1.70,1.12,-0.88);
+const CAM1_T0=new THREE.Vector3(-0.19,0.99,0.23),  CAM1_T1=new THREE.Vector3(-0.22,1.01,0.26);
+const _cam1T=new THREE.Vector3();
+/** demo4 living face for the drill shot. Pure function of f (chunk-safe):
+    determined base whose brows work with the effort cycle (angry on the
+    power stroke, relaxed on recovery), the mouth parts at strain peaks,
+    blinks at f13/f47, gaze riding the face slide (bit -> hill), and the
+    clause fade to worried as he looks up at "because / down the hill". */
+function faceTrackA(f, effP){
+  const C=goldmanA, th=THETA3[Math.min(f,CRANK_END)];
+  const lift=ss01(54,64,f);
+  C.faceSlide.position.set(
+    lerp(-0.012, 0.015, lift) + 0.003*Math.sin(th-1.1),
+    lerp(-0.006, 0.005, lift), 0);
+  const blink=(f>=13&&f<15)||(f>=47&&f<49);
+  if(f>=56){
+    if(blink) F(C,'worriedBlink','M',0.75,0); else FF(C,'worried','M',f,0.75,0);
+    return;
+  }
+  const soft=effP<0.45, vis=effP>0.82?'E':'M';
+  if(blink) F(C, soft?'softBlink':'determinedBlink', vis, 0, 0);
+  else F(C, soft?'determinedSoft':'determined', vis, 0, 0);
+}
 function shot1(f){
-  const s=1-0.05*ss01(0,64,f);
-  camera.position.copy(BASE_TGT).addScaledVector(BASE_OFF, s);
-  camera.lookAt(BASE_TGT); camera.updateMatrixWorld(true);
+  const u=ss01(0,64,f);
+  camera.position.lerpVectors(CAM1_P0, CAM1_P1, u);
+  camera.lookAt(_cam1T.lerpVectors(CAM1_T0, CAM1_T1, u));
+  camera.updateMatrixWorld(true);
   goldmanA.faceCam(camera.position);
-  F(goldmanA, 'determined', 'M', 1, 0.5);
-  poseCrank(f, goldmanA, {lift: ss01(56,64,f)});
+  const th=THETA3[Math.min(f,CRANK_END)], psi=PSI0+th;
+  const eff=0.5+0.5*Math.cos(psi-PSI_POWER), effP=eff*eff;
+  // torso bias: quarter-turned into the work, breathing with the stroke
+  goldmanA.g.rotation.y+=-0.06+0.05*Math.sin(th-0.7);
+  faceTrackA(f, effP);
+  poseCrank(f, goldmanA, {lift: ss01(56,64,f), v4:true,
+    lookYaw:-0.34*ss01(54,64,f), lookPitch:-0.10*ss01(54,64,f)});
   goldmanA.updateFace(f);
 }
 // ---- S2: the wide (f65-164) — hill, fort, marching army ----
-const CAM2_A=new THREE.Vector3(0.6,8.8,-16.1), CAM2_B=new THREE.Vector3(0.4,8.2,-14.8);
-const LK2_A=new THREE.Vector3(1.6,3.5,7.2),  LK2_B=new THREE.Vector3(1.5,3.35,6.9);
+const CAM2_A=new THREE.Vector3(1.2,9.4,-18.2), CAM2_B=new THREE.Vector3(0.2,7.7,-13.9);
+const LK2_A=new THREE.Vector3(1.7,3.55,7.3),  LK2_B=new THREE.Vector3(1.2,3.05,6.3);
+/** demo4: goldmanB at the gate watches the army come — worried while it
+    marches, a blink at f88, then resolve (determined) as "marching
+    straight for his fort" lands. Pure function of f. */
+function faceTrackB(f){
+  const C=goldmanB;
+  C.faceSlide.position.set(lerp(0.011, 0.004, ss01(120,140,f)), 0.002, 0);
+  if(f>=88&&f<90){ F(C,'worriedBlink','M',0.5,0); return; }
+  if(f>=126){ FF(C,'determined','M',f,0.25,0); return; }
+  F(C,'worried','M',0.5,0);
+}
 function shot2(f){
   const u=(f-65)/(164-65), ue=u*u*(3-2*u);
   camera2.position.lerpVectors(CAM2_A, CAM2_B, ue);
@@ -1922,7 +1997,7 @@ function shot2(f){
   for(const C of [goldmanB, captainB, ...escortB]){
     C.g.visible=true; C.faceCam(camera2.position); standOn(C, 0.12, terrainH);
     hangArms(C, 0.02*Math.sin(f*0.05+C.g.position.x));
-    F(C, C===goldmanB?'proud':'neutral');
+    if(C===goldmanB) faceTrackB(f); else F(C,'neutral');
     C.updateFace(f);
   }
   applyDustB(f);
@@ -2665,6 +2740,7 @@ function setFrame(f){
     C.g.visible=false;
     C.up.position.y=0.395; C.up.position.x=0; C.up.rotation.set(0,0,0);
     C.headG.rotation.set(0,0,0);
+    C.faceSlide.position.set(0,0,0);
     C.bodyMesh.rotation.set(0,0,0);
     if(C.hatMesh) C.hatMesh.rotation.set(0,0,0);
     if(C!==goldmanA || f<855 || f>1095){ C.g.rotation.x=0; C.g.rotation.z=0; }
