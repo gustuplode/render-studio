@@ -1,8 +1,1 @@
-{
-  "project": "tree-demo",
-  "title": "Target Fixation \u2014 Full Film",
-  "total_frames": 1785,
-  "fps": 30,
-  "chunks": 12,
-  "run": "full2"
-}
+{"chunks":12,"fps":30,"project":"tree-demo","run":"full3","title":"Target Fixation — Full Film","total_frames":1785}
