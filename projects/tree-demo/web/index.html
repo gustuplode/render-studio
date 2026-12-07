@@ -1522,9 +1522,21 @@ const sheriffBaseY = 0.02 - charLegMinY(sheriff);
 sheriff.group.visible = false;
 scene.add(sheriff.group);
 /* sheriff — driving (child of the active cruiser) */
-const sheriffCar = buildL1Char('sheriff', {seated: true, expr: 'neutral', S: 1.42, turn: 0.06, look: 0.12, headTilt: 0.02});
+/* SEATFIX: the seated driver instance is scaled to the CAR (S 0.92,
+   not the standing 1.42) and dropped 0.26 on the seat. Measured
+   baseline (window.__seatAudit, every driving beat): at S=1.42 /
+   hip 0.84 the head top sat at car-local 2.50 — 1.08 m ABOVE the
+   glasshouse top (1.42) with the chin (1.316) at the glasshouse
+   line, i.e. the whole head outside the car (Abid's catch on the
+   B7 chase still), while pelvis (0.648 = cushion top) and feet
+   (0.41 = floor top) were already seated correctly. At S=0.92 +
+   drop 0.26: head top ~1.66 (crown + hat just clearing the open
+   roof), chin ~0.89 and shoulders ~0.93 at the door line (0.99). */
+const SEAT_DROP = 0.26;
+const sheriffCar = buildL1Char('sheriff', {seated: true, expr: 'neutral', S: 0.92, turn: 0.06, look: 0.12, headTilt: 0.02});
 ownFace(sheriffCar); registerFlat(sheriffCar, 'sheriffCar');
 sheriffCar.group.position.copy(cruiser1.userData.driverSeat);
+sheriffCar.group.position.y -= SEAT_DROP;
 cruiser1.add(sheriffCar.group);
 /* workers (B4) */
 const workerA = buildL1Char('workerA', {seated: false, expr: 'neutral', S: 1.35, turn: 0.2, look: 0.3, headTilt: 0});
@@ -2039,7 +2051,10 @@ function drivePose(veh, keys, f, y) {
   const [cx, cz] = linTrack(keys, f);
   const lastF = keys[keys.length - 1][0];
   const [nx, nz] = linTrack(keys, Math.min(f + 2, lastF));
-  veh.position.set(cx, y + 0.006 * Math.sin(f * 0.9), cz);
+  /* SEATFIX (direct motion): no vertical bob — the old
+     +0.006*sin(f*0.9) bob dipped the wheels 6 mm under the road
+     surface (y 0.03) at 4.3 Hz; wheels now hold exact contact. */
+  veh.position.set(cx, y, cz);
   veh.rotation.set(0, Math.atan2(-(nx - cx), -(nz - cz)), 0);
   return {x: cx, z: cz};
 }
@@ -2085,7 +2100,7 @@ function poseVehicles(f) {
   cruiser1.visible = cz1Active && f < F_IMP8;
   cruiser1W.visible = f >= F_IMP8 && f < 1073;
   if (cruiser1.visible && cz1) {
-    cruiser1.position.set(cz1.x, VEH_Y.cruiser1 + 0.006 * Math.sin(f * 0.9), cz1.z);
+    cruiser1.position.set(cz1.x, VEH_Y.cruiser1, cz1.z);   /* SEATFIX: bob removed (see drivePose) */
     cruiser1.rotation.set(0, cz1.rotY, 0);
   }
   if (cruiser1W.visible) wreckPose(cruiser1W, 'cruiser1W', IMP_POS, IMP_HEAD, f, F_IMP8, VEH_Y.cruiser1);
@@ -2102,7 +2117,7 @@ function poseVehicles(f) {
       cruiser2.position.set(-12.5 + lz * Math.sin(gy), VEH_Y.cruiser2, -112 + lz * Math.cos(gy));
       cruiser2.rotation.set(0, gy + Math.PI, 0);
     } else if (f < F_FLIP0) {
-      const keys = f < 1212 ? CRZ2_KEYS : CRZ2_VEER;
+      const keys = f <= 1212 ? CRZ2_KEYS : CRZ2_VEER;   /* SEATFIX: <= keeps f1212 heading on the KEYS tangent (was a 12.5 deg one-frame slide at the keys->veer handoff) */
       drivePose(cruiser2, keys, f, VEH_Y.cruiser2);
     } else {
       const u = _smooth01((f - F_FLIP0) / (F_FLIP1 - F_FLIP0));
@@ -2116,7 +2131,18 @@ function poseVehicles(f) {
 }
 function cruiser1PoseAt(f) {
   if (f < 658) return null;
-  if (f <= 781) { const k = track(CRZ1_KEYS, f); return {x: k[0], z: k[1], rotY: k[2]}; }
+  /* SEATFIX (direct motion): heading now follows the path tangent —
+     the old independent rotY keys (3.1416 -> 2.78 -> 3.08) pointed
+     the nose up to 54 deg away from the velocity through the
+     pull-out merge, so the car crab-slid sideways onto the road. */
+  if (f <= 781) {
+    const k = track(CRZ1_KEYS, f);
+    const a = track(CRZ1_KEYS, Math.max(f - 3, 658));
+    const b = track(CRZ1_KEYS, Math.min(f + 3, 781));
+    const dx = b[0] - a[0], dz = b[1] - a[1];
+    const rotY = (Math.abs(dx) + Math.abs(dz)) > 1e-4 ? Math.atan2(-dx, -dz) : k[2];
+    return {x: k[0], z: k[1], rotY};
+  }
   if (f < F_IMP8) {
     const [cx, cz] = linTrack(CRZ1_VEER, f);
     const [nx, nz] = linTrack(CRZ1_VEER, Math.min(f + 2, F_IMP8));
@@ -2153,10 +2179,17 @@ function poseCamera(f) {
   if (f <= 127) { look = camTrack(CAM_B1, f); applyShake(look, f, F_IMP1); }
   else if (f <= 280) look = camTrack([[128, 7.45, 1.30, 3.05, 5.60, 0.95, -2.30], [170, 10.5, 7.5, 7.5, 2.0, 0.6, -30], [215, 4.0, 26, -18, 0, 0, -60], [250, 6.0, 10.5, -2, 4.6, 1.2, -3.2], [280, 7.6, 1.7, 2.2, 5.2, 1.3, -3.4]], f);
   else if (f <= 358) { look = camTrack([[281, 8.6, 1.5, 0.8, 6.4, 1.5, -6.4], [305, 8.2, 1.45, 0.2, 5.6, 1.4, -5.2], [321, 8.0, 1.5, -2.2, 7.3, 1.6, -9.2], [340, 7.2, 1.55, -4.6, 7.35, 1.7, -9.3], [358, 8.4, 1.7, -1.0, 5.8, 1.6, -5.6]], f); applyShake(look, f, F_IMP3, 0.8); }
-  else if (f <= 477) look = camTrack([[359, 9.4, 2.0, 1.6, 5.6, 2.2, -3.2], [410, 8.6, 2.2, 0.6, 5.4, 2.6, -3.0], [455, 8.2, 2.4, 1.8, 5.2, 2.9, -2.8], [477, 8.8, 2.2, 2.6, 5.2, 2.6, -2.8]], f);
+  /* CAM4: pulled back + look raised to the scaffold — workerA (head
+     y~5.3) was cropped at the top-right and workerB/board sat out of
+     frame right; now both workers + the board carry stay composed */
+  else if (f <= 477) look = camTrack([[359, 10.6, 2.55, 2.7, 6.3, 2.8, -3.6], [410, 10.05, 2.55, 1.8, 6.1, 2.9, -3.5], [455, 9.5, 2.45, 1.0, 5.9, 2.6, -3.0], [477, 9.25, 2.45, 0.7, 5.8, 2.6, -2.9]], f);
   else if (f <= 517) { look = camTrack([[478, 11.5, 2.6, 3.4, 4.4, 1.2, -4.4], [517, 10.4, 2.3, 2.4, 4.4, 1.2, -4.4]], f); applyShake(look, f, F_IMP5A, 0.7); applyShake(look, f, F_IMP5B, 0.7); }
   else if (f <= 657) look = camTrack([[518, 15.2, 2.3, -14.8, 10.2, 1.0, -9.0], [560, 14.6, 2.0, -14.2, 10.8, 1.0, -9.5], [600, 14.0, 1.8, -13.6, 11.2, 1.05, -9.8], [657, 13.6, 1.7, -13.2, 11.3, 1.05, -9.9]], f);
-  else if (f <= 735) look = camTrack([[658, -1.5, 2.0, -88, -6.8, 1.2, -97], [690, -0.5, 2.4, -80, -3.5, 1.1, -90], [705, -1.4, 2.8, -72, -1.4, 1.2, -84], [735, -1.35, 2.8, -66, -1.35, 1.2, -76]], f);
+  /* CAM4: locked rear chase — the old keys moved slower than the
+     cruiser and looked down-road, so the cruiser passed the camera
+     ~f710 and the beat ended on empty road. Now the camera rides a
+     fixed offset behind the cruiser (keys on CRZ1_KEYS frames) */
+  else if (f <= 735) look = camTrack([[658, -7.0, 2.7, -102.0, -6.4, 1.6, -92.0], [672, -5.6, 2.7, -98.0, -5.0, 1.6, -88.0], [685, -2.6, 2.7, -93.5, -2.0, 1.6, -83.5], [700, -1.9, 2.7, -82.5, -1.3, 1.6, -72.5], [735, -1.7, 2.7, -62.5, -1.1, 1.6, -52.5]], f);
   else if (f <= 781) look = camTrack([[736, 7.6, 1.7, -55, -1.2, 1.0, -58], [758, 7.6, 1.7, -33, -1.15, 1.0, -36], [781, 7.6, 1.7, -11, -1.1, 1.0, -14]], f);
   else if (f <= 821) {
     const p = cruiser1PoseAt(f);
@@ -2174,11 +2207,31 @@ function poseCamera(f) {
     look = new THREE.Vector3(0.40, 0.98, 0.15).applyMatrix4(m);
   }
   else if (f <= 859) { look = camTrack([[822, 8.3, 1.95, 4.3, 3.6, 1.35, -5.2], [859, 7.9, 1.8, 3.6, 4.3, 1.1, -4.2]], f); applyShake(look, f, F_IMP8); }
-  else if (f <= 988) look = camTrack([[860, 8.6, 1.8, 2.2, 5.2, 1.2, -3.4], [905, 9.2, 2.0, 1.2, 6.6, 1.2, -5.0], [940, 8.6, 1.9, 1.6, 5.9, 1.25, -3.2], [965, 8.3, 1.8, 2.4, 4.35, 1.35, -1.7], [988, 9.4, 2.3, 3.4, 4.9, 1.2, -2.4]], f);
-  else if (f <= 1072) look = camTrack([[989, 14.8, 2.0, -14.4, 11.0, 1.0, -9.7], [1030, 14.2, 1.8, -13.8, 11.3, 0.9, -9.9], [1072, 14.6, 1.9, -14.2, 11.2, 0.9, -9.8]], f);
-  else if (f <= 1111) look = camTrack([[1073, -4.5, 2.2, -100, -11.5, 1.4, -111], [1111, -2.0, 2.4, -92, -6.0, 1.1, -102]], f);
-  else if (f <= 1186) look = camTrack([[1112, 7.4, 1.7, -104, -5.0, 1.0, -107], [1150, 7.4, 1.7, -68, -1.9, 1.0, -71], [1186, 7.4, 1.7, -34, -1.2, 1.0, -37]], f);
-  else if (f <= 1212) look = camTrack([[1187, 9.0, 16, -24, 0.5, 0, -12], [1212, 8.0, 13, -16, 1.5, 0.4, -8]], f);
+  /* CAM4: track the sheriff's actual path (wreck -> tow truck ->
+     tree) from the WEST (road) side for the whole beat. His action
+     zone is wedged between the arrow cone (6.2,-3.5) and the DON'T
+     HIT board (5.3,-1.6): from the south/east the cone and board
+     occlude him in turn (verified in stills — only an arm visible
+     at f880, cone blocks the mid-walk at f915). From the road side
+     both props sit behind/beside him and every phase reads */
+  else if (f <= 988) look = camTrack([[860, 1.2, 2.0, 0.2, 5.9, 1.25, -3.6], [905, 0.8, 1.9, -0.6, 6.1, 1.25, -3.9], [925, 2.6, 2.0, -2.2, 7.4, 1.25, -5.3], [940, 2.4, 2.0, -1.9, 7.3, 1.3, -5.1], [952, 1.6, 1.95, -0.4, 4.5, 1.3, -1.7], [965, 1.5, 1.9, -0.1, 4.3, 1.35, -1.5], [988, 2.2, 2.2, 0.8, 4.6, 1.5, -1.9]], f);
+  /* CAM4: push-in strengthened (was 0.28m over the beat = near-
+     static); same look line, ~3.4m travel so the collapse reads
+     on a moving camera */
+  else if (f <= 1072) look = camTrack([[989, 16.4, 2.5, -16.0, 11.0, 1.0, -9.7], [1030, 15.0, 2.1, -14.8, 11.3, 0.95, -9.9], [1072, 14.0, 1.85, -13.9, 11.2, 0.95, -9.8]], f);
+  /* CAM4: the old keys aimed through the (-14.5,-92) town building
+     — the whole reveal played on a wall, cruiser occluded inside the
+     garage. Now SE of the garage looking NW at the door (world
+     (-8.8,-111)), then panning east with the pull-out */
+  else if (f <= 1111) look = camTrack([[1073, -4.2, 1.8, -106.6, -9.4, 1.4, -111.3], [1090, -3.4, 1.8, -106.2, -9.8, 1.35, -111.2], [1111, 0.8, 1.85, -105.0, -5.6, 1.1, -110.4]], f);
+  /* CAM4: locked side-track mirroring B8's proven geometry (cam x
+     7.6, z = cruiser z + 2.9, look on the cruiser) — the old keys
+     held a fixed look corridor and the cruiser exited frame right */
+  else if (f <= 1186) look = camTrack([[1112, 7.6, 1.7, -107.4, -5.6, 1.0, -110.4], [1135, 7.6, 1.7, -85.1, -2.5, 1.0, -88.1], [1160, 7.6, 1.7, -59.1, -1.4, 1.0, -62.1], [1186, 7.6, 1.7, -35.1, -1.1, 1.0, -38.1]], f);
+  /* CAM4: trailing aerial locked behind/above the cruiser — the old
+     keys looked at the tree site and framed the parked tow truck
+     while the cruiser drove out of frame (probe cx 1.55) */
+  else if (f <= 1212) look = camTrack([[1187, 4.8, 12.0, -48.5, -1.2, 1.6, -36.5], [1212, 5.0, 11.5, -24.5, -1.0, 1.6, -12.5]], f);
   else if (f <= 1264) { look = camTrack([[1213, 8.4, 2.0, 2.8, 4.6, 1.0, -3.4], [1256, 7.8, 1.7, 2.2, 4.9, 1.1, -3.0], [1264, 7.8, 1.7, 2.2, 4.9, 1.1, -3.0]], f); applyShake(look, f, F_FLIP0); }
   else if (f <= 1313) look = camTrack([[1265, 9.6, 2.3, 3.6, 5.0, 1.0, -3.0], [1313, 8.6, 2.0, 2.6, 5.0, 1.0, -3.0]], f);
   else if (f <= 1370) { camera.position.set(lerp(0.4, 0.5, (f - 1314) / 56), 1.45, lerp(-47, -37.5, (f - 1314) / 56)); look = new THREE.Vector3(2.6, 2.9, -28); }
@@ -2190,7 +2243,11 @@ function poseCamera(f) {
     camera.position.set(FACE_HEAD.x + Math.sin((f - 1555) * 0.01) * 0.2, FACE_HEAD.y + 0.12, FACE_HEAD.z + dist);
     look = FACE_HEAD.clone(); look.y += 0.02;
   }
-  else if (f <= 1735) { camera.position.set(0.9 + Math.sin(f * 0.05) * 0.012, 1.38, -15.5); look = new THREE.Vector3(3.4, 1.15, -2.55); }
+  /* CAM4: was effectively static (0.012m sway; probe values at f1680
+     and f1720 were identical). Now a slow forward creep + veer toward
+     the tree — the subject grows ~27% across the beat; the POV dash
+     rig is camera-posed so it follows automatically */
+  else if (f <= 1735) { const u17 = _smooth01((f - 1643) / 92); camera.position.set(0.9 + 1.5 * u17 + Math.sin(f * 0.05) * 0.012, 1.38, -15.5 + 2.6 * u17); look = new THREE.Vector3(3.4, 1.15, -2.55); }
   else look = camTrack([[1736, 10.6, 2.6, 6.6, 5.2, 1.0, -2.9], [1784, 9.3, 2.2, 4.8, 5.2, 1.0, -2.9]], f);
   camera.fov = 58 + (f >= F_IMP1 && f <= 127 ? 6 * Math.exp(-(f - F_IMP1) / 4.5) : 0);
   camera.updateProjectionMatrix();
@@ -2370,6 +2427,7 @@ function poseChars(f, t) {
     if (sheriffCar.group.parent !== carVeh) {
       carVeh.add(sheriffCar.group);
       sheriffCar.group.position.copy(carVeh.userData.driverSeat);
+      sheriffCar.group.position.y -= SEAT_DROP;   /* SEATFIX */
     }
     resetChar(sheriffCar, HEAD_TILT.sheriffCar);
     const flipping = f >= F_FLIP0 && f <= 1264;
@@ -2380,7 +2438,7 @@ function poseChars(f, t) {
     else exprAt(sheriffCar, 'cardet', 'lid', 'flat', 'line');
     if (f >= 1265) {
       sheriffCar.group.rotation.y = 0.4;
-      sheriffCar.group.position.y = carVeh.userData.driverSeat.y + (f >= 1278 ? 0.12 * _smooth01((f - 1278) / 8) : 0);
+      sheriffCar.group.position.y = carVeh.userData.driverSeat.y - SEAT_DROP + (f >= 1278 ? 0.12 * _smooth01((f - 1278) / 8) : 0);
       l1SolveArm(sheriffCar.armL, -1, -0.30, 0.74, 1); l1SolveArm(sheriffCar.armR, 1, 0.30, 0.74, 1);
       sheriffCar.headG.rotation.x = -0.12;
     } else if (flipping) {
@@ -2839,8 +2897,116 @@ window.__gripScreen = (f) => {
   sheriffCar.armL.hand.getWorldPosition(hL); sheriffCar.armR.hand.getWorldPosition(hR);
   return {wheelCentre: proj(wc), rim, handL: proj(hL), handR: proj(hR)};
 };
+/* CAM4 diagnostic: per-sample subject screen bbox (centre, height %,
+   shown/behind flags) for the camera-direction audit. Inert in
+   normal renders. */
+window.__camProbe = (samples) => {
+  const SUBJ = {carRed, carBlue, carGreen, carGold, cruiser1, cruiser1W, cruiser2, towTruck,
+    planter: planter.group, planterGrass: planterGrass.group, planterChair: planterChair.group,
+    sheriff: sheriff.group, sheriffCar: sheriffCar.group, workerA: workerA.group, workerB: workerB.group,
+    chair, tree: youngTree, stump: stumpG, arrow: arrowG, crashSign, tfSign, face: faceRig.headG};
+  const out = [];
+  for (const s of samples) {
+    poseFrame(s.f); scene.updateMatrixWorld(true);
+    const o = SUBJ[s.s];
+    if (!o) { out.push({f: s.f, s: s.s, err: 'no-subj'}); continue; }
+    let vis = o, shown = true;
+    while (vis) { if (!vis.visible) { shown = false; break; } vis = vis.parent; }
+    const bb = WB(o);
+    let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9, behind = false;
+    for (const cx of [bb.min.x, bb.max.x]) for (const cy of [bb.min.y, bb.max.y]) for (const cz of [bb.min.z, bb.max.z]) {
+      const p = new THREE.Vector3(cx, cy, cz).project(camera);
+      if (p.z > 1) behind = true;
+      const px = (p.x * 0.5 + 0.5) * 1080, py = (0.5 - p.y * 0.5) * 1920;
+      x0 = Math.min(x0, px); x1 = Math.max(x1, px); y0 = Math.min(y0, py); y1 = Math.max(y1, py);
+    }
+    out.push({f: s.f, s: s.s, shown, behind,
+      cx: +(((x0 + x1) / 2) / 1080).toFixed(3), cy: +(((y0 + y1) / 2) / 1920).toFixed(3),
+      x0: +(x0 / 1080).toFixed(3), x1: +(x1 / 1080).toFixed(3),
+      hPct: +(((y1 - y0) / 1920) * 100).toFixed(1), wPct: +(((x1 - x0) / 1080) * 100).toFixed(1),
+      cam: camera.position.toArray().map(v => +v.toFixed(1))});
+  }
+  return out;
+};
+/* SEATFIX diagnostic: seated-driver heights in the ACTIVE vehicle's
+   INNER frame vs the car's own reference lines (beltline 0.99,
+   glasshouse top 1.42, cushion top 0.648, floor-pan top 0.41 — all
+   from kit vehicle.js buildSedanInner). Inert in normal renders. */
+window.__seatAudit = (frames) => {
+  const REF = {beltline: 0.99, glassTop: 1.42, cushionTop: 0.648, floorTop: 0.41};
+  const inY = (inner, v3) => inner.worldToLocal(v3.clone()).y;
+  const boxY = (inner, obj) => {
+    const bb = WB(obj); let mn = 1e9, mx = -1e9;
+    for (const cx of [bb.min.x, bb.max.x]) for (const cy of [bb.min.y, bb.max.y]) for (const cz of [bb.min.z, bb.max.z]) {
+      const y = inner.worldToLocal(new THREE.Vector3(cx, cy, cz)).y;
+      mn = Math.min(mn, y); mx = Math.max(mx, y);
+    }
+    return {min: +mn.toFixed(3), max: +mx.toFixed(3)};
+  };
+  const out = [];
+  for (const f of frames) {
+    poseFrame(f); scene.updateMatrixWorld(true);
+    const veh = sheriffCar.group.parent;
+    if (!veh || veh === scene) { out.push({f, err: 'no-veh'}); continue; }
+    const inner = veh.userData.inner || veh;
+    const head = boxY(inner, sheriffCar.headG);
+    const torso = boxY(inner, sheriffCar.hips.children[2].children[0]);
+    const hipsAll = boxY(inner, sheriffCar.hips);
+    const hipP = new THREE.Vector3(); sheriffCar.group.getWorldPosition(hipP);
+    const shL = new THREE.Vector3(), shR = new THREE.Vector3();
+    sheriffCar.armL.group.getWorldPosition(shL); sheriffCar.armR.group.getWorldPosition(shR);
+    out.push({f, veh: veh === cruiser1 ? 'cruiser1' : veh === cruiser1W ? 'cruiser1W' : veh === cruiser2 ? 'cruiser2' : 'other',
+      hipY: +inY(inner, hipP).toFixed(3),
+      headTop: head.max, headBot: head.min, torsoTop: torso.max, torsoBot: torso.min,
+      shoulderY: +(((inY(inner, shL) + inY(inner, shR)) / 2)).toFixed(3),
+      feetBot: hipsAll.min,
+      headOverGlass: +(head.max - REF.glassTop).toFixed(3),
+      headOverBelt: +(head.max - REF.beltline).toFixed(3),
+      chinOverGlass: +(head.min - REF.glassTop).toFixed(3),
+      ref: REF});
+  }
+  return out;
+};
+/* SEATFIX diagnostic: direct-motion audit over a driving range —
+   lateral deviation from the start->end chord, heading-vs-velocity
+   slide angle, body pitch/roll, wheel contact, body y range. */
+window.__motionAudit = (f0, f1, vehName) => {
+  const VEHS = {cruiser1, cruiser1W, cruiser2, carRed, carBlue, carGreen, carGold};
+  const veh = VEHS[vehName];
+  const P = [];
+  for (let f = f0; f <= f1; f++) {
+    poseFrame(f); scene.updateMatrixWorld(true);
+    const p = veh.position;
+    const q = veh.quaternion;
+    const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(q);
+    const rgt = new THREE.Vector3(1, 0, 0).applyQuaternion(q);
+    let wMin = 1e9;
+    for (const w of veh.userData.wheels) { if (w.mesh.visible) wMin = Math.min(wMin, WB(w.mesh).min.y); }
+    P.push({f, x: p.x, y: p.y, z: p.z, pitch: Math.asin(Math.max(-1, Math.min(1, fwd.y))), roll: Math.asin(Math.max(-1, Math.min(1, rgt.y))), headYaw: Math.atan2(-fwd.x, -fwd.z), wMin});
+  }
+  const a = P[0], b = P[P.length - 1];
+  const dx = b.x - a.x, dz = b.z - a.z, len = Math.hypot(dx, dz) || 1;
+  let latMax = 0, latF = -1, slideMax = 0, slideF = -1, pitchMax = 0, rollMax = 0, wMinAll = 1e9, yMin = 1e9, yMax = -1e9;
+  for (let i = 0; i < P.length; i++) {
+    const p = P[i];
+    const lat = Math.abs((p.x - a.x) * dz - (p.z - a.z) * dx) / len;
+    if (lat > latMax) { latMax = lat; latF = p.f; }
+    if (i > 0) {
+      const vx = p.x - P[i - 1].x, vz = p.z - P[i - 1].z;
+      if (Math.hypot(vx, vz) > 0.01) {
+        const vYaw = Math.atan2(-vx, -vz);
+        let d = Math.abs(vYaw - p.headYaw) % (Math.PI * 2); if (d > Math.PI) d = Math.PI * 2 - d;
+        if (d > slideMax) { slideMax = d; slideF = p.f; }
+      }
+    }
+    pitchMax = Math.max(pitchMax, Math.abs(p.pitch)); rollMax = Math.max(rollMax, Math.abs(p.roll));
+    wMinAll = Math.min(wMinAll, p.wMin); yMin = Math.min(yMin, p.y); yMax = Math.max(yMax, p.y);
+  }
+  const R2D = 180 / Math.PI;
+  return {veh: vehName, f0, f1, latMax: +latMax.toFixed(3), latF, slideMaxDeg: +(slideMax * R2D).toFixed(2), slideF,
+    pitchMaxDeg: +(pitchMax * R2D).toFixed(2), rollMaxDeg: +(rollMax * R2D).toFixed(2),
+    wheelMinY: +wMinAll.toFixed(4), yRange: [+yMin.toFixed(4), +yMax.toFixed(4)]};
+};
 } /* end build() */
 
-</script>
-</body>
-</html>
+</script></body></html>
