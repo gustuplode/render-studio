@@ -39,18 +39,21 @@ export function leafClusterTexture(THREE, slim = false, seed0 = 1234) {
     const ang = lrnd() * Math.PI * 2, rr = Math.pow(lrnd(), 0.6) * 212;
     const x = 256 + Math.cos(ang) * rr, y = 256 + Math.sin(ang) * rr * 0.92;
     const L = 15 + lrnd() * 20, Wd = L * (slim ? 0.16 : 0.42), rot = lrnd() * Math.PI;
-    const hue = 96 + lrnd() * 22, li = 17 + lrnd() * 15;
+    /* DET3: ~9% dry/yellow leaves mixed in — a real canopy is never
+       one uniform green */
+    const dry = lrnd() < 0.09;
+    const hue = dry ? 42 + lrnd() * 14 : 96 + lrnd() * 22, li = dry ? 30 + lrnd() * 12 : 17 + lrnd() * 15;
     g.save(); g.translate(x, y); g.rotate(rot);
     const gr = g.createLinearGradient(-L / 2, 0, L / 2, 0);
-    gr.addColorStop(0, 'hsl(' + hue + ',40%,' + li + '%)');
-    gr.addColorStop(1, 'hsl(' + (hue + 16) + ',46%,' + (li + 9) + '%)');
+    gr.addColorStop(0, 'hsl(' + hue + ',' + (dry ? 52 : 40) + '%,' + li + '%)');
+    gr.addColorStop(1, 'hsl(' + (hue + 16) + ',' + (dry ? 58 : 46) + '%,' + (li + 9) + '%)');
     g.fillStyle = gr;
     g.beginPath(); g.moveTo(-L / 2, 0); g.quadraticCurveTo(0, -Wd, L / 2, 0); g.quadraticCurveTo(0, Wd, -L / 2, 0); g.fill();
     g.strokeStyle = 'rgba(18,38,14,0.35)'; g.lineWidth = 1;
     g.beginPath(); g.moveTo(-L / 2, 0); g.lineTo(L / 2, 0); g.stroke();
     g.restore();
   }
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
   _texCache.set(key, t);
   return t;
 }

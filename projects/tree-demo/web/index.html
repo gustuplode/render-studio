@@ -63,6 +63,10 @@ const variant = new URLSearchParams(location.search).get('shot') || 'a';
 const shot = variant === 'seatb' ? 'b' : variant === 'seatc' ? 'c' : variant === 'tyre' ? 'a' : variant;
 
 const renderer = new THREE.WebGLRenderer({antialias: true, preserveDrawingBuffer: true});
+/* DET3 (V3 detail pass): texture anisotropy at the renderer's real
+   maximum (capped 16) — grazing-angle road/ground/leaf textures stay
+   crisp instead of smearing */
+const MAX_ANISO = Math.min(16, renderer.capabilities.getMaxAnisotropy());
 renderer.setSize(W, H);
 renderer.setPixelRatio(1);
 renderer.shadowMap.enabled = true;
@@ -121,10 +125,17 @@ const sun = new THREE.DirectionalLight(0xffdfae, 3.0);
 sun.position.copy(SUN_DIR).multiplyScalar(900);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
-sun.shadow.camera.left = -48; sun.shadow.camera.right = 48;
-sun.shadow.camera.top = 48; sun.shadow.camera.bottom = -48;
+/* DET3: frustum tightened +-48 -> +-30 m (the hero action lives within
+   ~30 m of the target) — texel size drops ~4.7 cm -> ~2.9 cm at the
+   same 2048 map, so contact shadows read instead of blobbing.
+   normalBias 0.6 -> 0.04: 0.6 m shoved every shadow 60 cm off its
+   surface (detached, leaking contact shadows the blob decals were
+   masking). radius stays 4 but is INERT under PCFSoft in r170. */
+sun.shadow.camera.left = -30; sun.shadow.camera.right = 30;
+sun.shadow.camera.top = 30; sun.shadow.camera.bottom = -30;
 sun.shadow.camera.near = 200; sun.shadow.camera.far = 2200;
-sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.6; sun.shadow.radius = 4;
+sun.shadow.camera.updateProjectionMatrix();
+sun.shadow.bias = -0.0003; sun.shadow.normalBias = 0.04; sun.shadow.radius = 4;
 scene.add(sun); scene.add(sun.target); sun.target.position.set(2, 0, -12);
 scene.add(new THREE.HemisphereLight(0xbdd0e4, 0x33473c, 0.35));
 const fill = new THREE.DirectionalLight(0xdfe8ff, 0.35); fill.position.set(-250, 300, 700); scene.add(fill);
@@ -138,7 +149,7 @@ function canvasTex(w, h, draw, opts = {}) {
   const t = new THREE.CanvasTexture(c);
   if (opts.repeat) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(opts.repeat[0], opts.repeat[1]); }
   if (opts.srgb) t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 8;
+  t.anisotropy = MAX_ANISO;
   return t;
 }
 function box(w, h, d, mat, x, y, z, parent, shadow = true) {
@@ -179,7 +190,7 @@ function pbr(base, {rx = 1, ry = 1, rough = 1.0, metal = 0.0, env = 0.45, tint =
   const put = (kind, prop, srgb) => {
     const src = TEX[base + '_' + kind]; if (!src) return;
     const t = src.clone(); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rx, ry);
-    t.anisotropy = 8; if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; m[prop] = t;
+    t.anisotropy = MAX_ANISO; if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; m[prop] = t;
   };
   put('diff', 'map', true); put('nor_gl', 'normalMap', false); put('rough', 'roughnessMap', false);
   m.normalScale = new THREE.Vector2(nScale, nScale);
@@ -241,7 +252,7 @@ function l1mk(key, w, h, ax, ay, ppm, draw) {
   const c = document.createElement('canvas'); c.width = Math.ceil(w * ppm); c.height = Math.ceil(h * ppm);
   const g = c.getContext('2d'); g.lineJoin = 'round'; g.lineCap = 'round';
   g.translate(ax * ppm, ay * ppm); g.scale(ppm, ppm); draw(g);
-  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = MAX_ANISO;
   const p = {key, tex, w, h, ax, ay}; _l1cache.set(key, p); return p;
 }
 function l1poly(g, pts) { g.moveTo(pts[0][0], pts[0][1]); for (const p of pts.slice(1)) g.lineTo(p[0], p[1]); g.closePath(); }
@@ -339,6 +350,11 @@ function l1AccTex(who) {
     if (L.mustache) {
       const P = () => { g.moveTo(0, 0.045); g.bezierCurveTo(-0.02, 0.03, -0.065, 0.03, -0.07, 0.065); g.quadraticCurveTo(-0.035, 0.062, 0, 0.07); g.quadraticCurveTo(0.035, 0.062, 0.07, 0.065); g.bezierCurveTo(0.065, 0.03, 0.02, 0.03, 0, 0.045); g.closePath(); };
       g.beginPath(); P(); l1FillInk(g, L.hair, 0.007);
+      /* DET3: strand texture — the flat fill read as a pasted blob */
+      g.lineWidth = 0.0032; g.strokeStyle = 'rgba(0,0,0,0.38)';
+      for (const sx of [-0.046, -0.022, 0.022, 0.046]) { g.beginPath(); g.moveTo(sx, 0.040); g.quadraticCurveTo(sx * 1.25, 0.052, sx * 1.45, 0.064); g.stroke(); }
+      g.strokeStyle = 'rgba(255,255,255,0.20)';
+      for (const sx of [-0.030, 0.030]) { g.beginPath(); g.moveTo(sx, 0.037); g.quadraticCurveTo(sx * 1.2, 0.047, sx * 1.38, 0.056); g.stroke(); }
     }
   });
 }
@@ -366,7 +382,10 @@ function l1HatTex(who) {
       l1InkUnder(g, C, 0.6);
       g.beginPath(); C(); g.fillStyle = col; g.fill(); l1CelBand(g, C, 0.04, 0.02, '#c8bccf');
       g.save(); g.beginPath(); C(); g.clip(); g.lineWidth = 0.004; g.strokeStyle = 'rgba(36,23,38,.35)';
-      for (const a of [-0.6, -0.2, 0.2, 0.6]) { g.beginPath(); g.moveTo(0, by - 0.13); g.lineTo(a * rx * 1.4, by + 0.03); g.stroke(); } g.restore();
+      for (const a of [-0.6, -0.2, 0.2, 0.6]) { g.beginPath(); g.moveTo(0, by - 0.13); g.lineTo(a * rx * 1.4, by + 0.03); g.stroke(); }
+      /* DET3: dashed stitch row following the dome, like a real sewn cap */
+      g.setLineDash([0.011, 0.009]); g.lineWidth = 0.0032; g.strokeStyle = 'rgba(36,23,38,.5)';
+      g.beginPath(); g.moveTo(-rx * 0.98, by - 0.008); g.quadraticCurveTo(0, by - 0.052, rx * 1.04, by - 0.010); g.stroke(); g.setLineDash([]); g.restore();
       g.beginPath(); C(); l1InkStroke(g);
       g.beginPath(); g.arc(0, by - 0.13, 0.016, 0, 7); l1FillInk(g, col, 0.006);
       g.beginPath(); g.moveTo(-rx * 0.8, by + 0.02); g.quadraticCurveTo(0, by - 0.005, rx * 0.8, by + 0.02); g.lineTo(rx * 0.66, by + 0.06); g.quadraticCurveTo(0, by + 0.09, -rx * 0.66, by + 0.06); g.closePath(); l1FillInk(g, col);
@@ -434,12 +453,37 @@ function l1BodyTex(who) {
       const V = () => { g.moveTo(-0.5, top + 0.06); g.lineTo(-0.07, top + 0.04); g.lineTo(0, top + 0.21); g.lineTo(0.07, top + 0.04); g.lineTo(0.5, top + 0.06); g.lineTo(0.5, -0.07); g.lineTo(0.05, -0.07); g.lineTo(0, -0.04); g.lineTo(-0.05, -0.07); g.lineTo(-0.5, -0.07); g.closePath(); };
       g.beginPath(); V(); g.fillStyle = L.main; g.fill(); g.lineWidth = thin; g.strokeStyle = L1_INK; g.stroke();
       g.save(); g.beginPath(); V(); g.clip(); for (let x = -0.3; x < 0.3; x += 0.022) lineP([[x, top], [x, 0]], 0.003, 'rgba(36,23,38,.12)'); g.restore();
+      /* DET3: fabric folds — soft vertical shading strokes so the vest
+         is cloth, not a flat card */
+      g.lineWidth = 0.007; g.strokeStyle = 'rgba(36,23,38,0.16)';
+      for (const fx of [-0.175, 0.175]) { g.beginPath(); g.moveTo(fx, top + 0.22); g.quadraticCurveTo(fx * 1.06, top + 0.34, fx * 0.94, -0.085); g.stroke(); }
+      g.lineWidth = 0.005; g.strokeStyle = 'rgba(255,255,255,0.13)';
+      for (const fx of [-0.145, 0.145]) { g.beginPath(); g.moveTo(fx, top + 0.24); g.quadraticCurveTo(fx * 1.05, top + 0.34, fx * 0.95, -0.085); g.stroke(); }
+      /* DET3: stitched pocket flaps on the vest front */
+      for (const px of [-0.128, 0.128]) {
+        g.beginPath(); g.rect(px - 0.046, -0.150, 0.092, 0.034); g.fillStyle = L.main; g.fill(); g.lineWidth = 0.005; g.strokeStyle = L1_INK; g.stroke();
+        g.beginPath(); g.rect(px - 0.038, -0.143, 0.076, 0.020); g.setLineDash([0.007, 0.006]); g.lineWidth = 0.0032; g.strokeStyle = 'rgba(36,23,38,.6)'; g.stroke(); g.setLineDash([]);
+      }
+      /* DET3: the sheriff wears his badge on his chest too (it was
+         only on the car doors) — gold star + shine dot */
+      if (who === 'sheriff') {
+        const bx2 = -0.128, by2 = top + 0.155;
+        g.beginPath();
+        for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, r = i % 2 ? 0.011 : 0.027; const x = bx2 + Math.cos(a) * r, y = by2 + Math.sin(a) * r; i ? g.lineTo(x, y) : g.moveTo(x, y); }
+        g.closePath(); l1FillInk(g, '#c9a227', 0.0045);
+        g.beginPath(); g.arc(bx2, by2, 0.008, 0, 7); g.fillStyle = '#5a6b46'; g.fill();
+        g.beginPath(); g.arc(bx2 - 0.008, by2 - 0.010, 0.004, 0, 7); g.fillStyle = 'rgba(255,255,255,0.85)'; g.fill();
+      }
       for (const y of [top + 0.26, top + 0.33, top + 0.4]) { g.beginPath(); g.arc(0, y, 0.009, 0, 7); l1FillInk(g, '#f4ead6', 0.004); }
       const bx = 0;
       g.beginPath(); g.moveTo(bx, top + 0.045); g.lineTo(bx - 0.05, top + 0.02); g.lineTo(bx - 0.05, top + 0.075); g.closePath(); l1FillInk(g, L.accent, 0.006);
       g.beginPath(); g.moveTo(bx, top + 0.045); g.lineTo(bx + 0.05, top + 0.02); g.lineTo(bx + 0.05, top + 0.075); g.closePath(); l1FillInk(g, L.accent, 0.006);
       g.beginPath(); g.arc(bx, top + 0.047, 0.013, 0, 7); l1FillInk(g, L.accent, 0.005);
       lineP([[-0.5, -0.06], [0.5, -0.06]], 0.016, '#5a3a24'); g.fillStyle = '#e8c060'; g.fillRect(-0.014, -0.069, 0.028, 0.018);
+      /* DET3: trouser crease lines + centre seam (pants were a flat block) */
+      lineP([[-0.085, -0.055], [-0.085, bot - 0.004]], 0.004, 'rgba(36,23,38,0.30)');
+      lineP([[0.085, -0.055], [0.085, bot - 0.004]], 0.004, 'rgba(36,23,38,0.30)');
+      lineP([[0, -0.055], [0, bot - 0.004]], 0.003, 'rgba(255,255,255,0.10)');
     }
     g.restore();
     l1CelBand(g, P, 0.035, -0.02);
@@ -462,6 +506,10 @@ function l1LimbTex(kind, len, skinCol) {
     seg(L1_LIMB_INK * 0.6, -L1_LIMB_INK * 0.38, L1_LIMB_INK * 0.6, L1_INK);
     seg(L1_LIMB_INK * 0.58, L1_LIMB_INK * 0.38, -L1_LIMB_INK * 0.55, L1_INK);
     seg(0, 0, 0, col);
+    if (kind === 'fore') { /* DET3: shirt cuff band at the wrist — the forearm was a bare stick running straight into the fist */
+      g.fillStyle = '#e8dfc8'; g.fillRect(-w1 / 2 - 0.003, len - 0.030, w1 + 0.006, 0.020);
+      g.fillStyle = L1_INK; g.fillRect(-w1 / 2 - 0.003, len - 0.0325, w1 + 0.006, 0.004); g.fillRect(-w1 / 2 - 0.003, len - 0.0125, w1 + 0.006, 0.004);
+    }
     if (kind === 'bigU') { g.beginPath(); l1ell(g, 0.012, len * 0.45, 0.058, 0.08); g.fillStyle = col; g.fill();
       g.save(); g.beginPath(); g.rect(-0.09, -0.05, 0.19, 0.115); g.clip(); seg(0.002, 0, 0, '#ece0c6');
       g.beginPath(); g.moveTo(-w / 2 - 0.004, 0.055); g.quadraticCurveTo(0, 0.07, w / 2 + 0.004, 0.055); g.lineWidth = 0.008; g.strokeStyle = L1_INK; g.stroke(); g.restore(); }
@@ -476,9 +524,12 @@ function l1HandTex(big, skinCol) {
     g.beginPath(); g.arc(-0.004, 0.014, r + L1_LIMB_INK * 0.6, 0, 7); g.fillStyle = L1_INK; g.fill();
     g.beginPath(); g.arc(0.004, 0.002, r + L1_LIMB_INK * 0.58, 0, 7); g.fillStyle = L1_INK; g.fill();
     g.beginPath(); g.arc(0, 0.008, r, 0, 7); g.fillStyle = col; g.fill(); g.lineWidth = big ? 0.011 : L1_LIMB_INK; g.strokeStyle = L1_INK; g.stroke();
-    g.lineWidth = 0.0045; g.strokeStyle = 'rgba(36,23,38,0.55)';
+    g.lineWidth = 0.0055; g.strokeStyle = 'rgba(36,23,38,0.72)';
     for (const dx of [-0.52, 0, 0.52]) { g.beginPath(); g.arc(dx * r, 0.008 + r * 0.18, r * 0.44, Math.PI * 0.12, Math.PI * 0.88); g.stroke(); }
     g.beginPath(); g.arc(-r * 0.72, 0.008 - r * 0.3, r * 0.34, Math.PI * 0.9, Math.PI * 1.7); g.stroke();   /* thumb curl */
+    /* DET3: knuckle highlight so the fist reads as rounded fingers, not a ball */
+    g.lineWidth = 0.004; g.strokeStyle = 'rgba(255,255,255,0.28)';
+    g.beginPath(); g.arc(0, 0.008 - r * 0.12, r * 0.62, Math.PI * 1.15, Math.PI * 1.55); g.stroke();
   });
 }
 function l1FootTex(col) {
@@ -486,6 +537,16 @@ function l1FootTex(col) {
     const ps = [[-0.024, -0.002], [0.024, -0.002], [0.044, 0.026], [0.03, 0.034], [-0.03, 0.034], [-0.044, 0.026]];
     g.save(); g.translate(0.004, 0.006); g.beginPath(); l1poly(g, ps); g.fillStyle = L1_INK; g.fill(); g.restore();
     g.beginPath(); l1poly(g, ps); l1FillInk(g, col, L1_LIMB_INK);
+    /* DET3: sole band + crossed laces — the shoe was a plain dark blob */
+    g.save(); g.beginPath(); l1poly(g, ps); g.clip();
+    g.fillStyle = 'rgba(18,10,8,0.88)'; g.fillRect(-0.05, 0.0245, 0.1, 0.013);
+    g.fillStyle = 'rgba(255,255,255,0.13)'; g.fillRect(-0.05, 0.0225, 0.1, 0.0022);
+    g.strokeStyle = 'rgba(244,234,214,0.8)'; g.lineWidth = 0.0038;
+    for (const ly of [0.001, 0.0095]) {
+      g.beginPath(); g.moveTo(-0.015, ly); g.lineTo(0.015, ly + 0.005); g.stroke();
+      g.beginPath(); g.moveTo(0.015, ly); g.lineTo(-0.015, ly + 0.005); g.stroke();
+    }
+    g.restore();
     g.beginPath(); g.moveTo(0, -0.012); g.lineTo(0, 0.004); g.lineWidth = 0.025; g.strokeStyle = col; g.stroke();
   });
 }
@@ -821,7 +882,7 @@ const inB = (f, r) => f >= r[0] && f <= r[1];
 
 /* ================= ENVIRONMENT — day/dusk/night + rain ================= */
 const DAY_FOG = new THREE.Color(0xa7bccb), NIGHT_FOG = new THREE.Color(0x0d1622);
-const DAY_SUN = new THREE.Color(0xffdfae), NIGHT_SUN = new THREE.Color(0x8fb4e8);
+const DAY_SUN = new THREE.Color(0xffd9a0), NIGHT_SUN = new THREE.Color(0x8fb4e8);
 function envNight(f) {
   if (f < 440) return 0;
   if (f < 478) return 0.55 * _smooth01((f - 440) / 38);          /* B4 dusk */
@@ -835,14 +896,27 @@ const envRain = (f) => (f >= 1314 ? 1 : 0);
 function applyEnv(f) {
   const n = envNight(f);
   skyMat.uniforms.uNight.value = n;
-  sun.intensity = lerp(3.0, 0.35, n);
+  /* ENH2 light: stronger warm sun by day, gentler fall at night;
+     fill/rim follow so faces stay filled and warm in every beat */
+  sun.intensity = lerp(3.35, 0.35, n);
   sun.color.copy(DAY_SUN).lerp(NIGHT_SUN, n);
+  fill.intensity = lerp(0.46, 0.20, n);
+  rim.intensity = lerp(0.66, 0.32, n);
   scene.fog.color.copy(DAY_FOG).lerp(NIGHT_FOG, n);
   scene.fog.near = lerp(650, 130, n); scene.fog.far = lerp(3300, 780, n);
-  scene.environmentIntensity = lerp(0.55, 0.13, n);
-  renderer.toneMappingExposure = lerp(1.05, 0.96, n);
+  scene.environmentIntensity = lerp(0.62, 0.16, n);
+  renderer.toneMappingExposure = lerp(1.10, 1.0, n);
+  /* ENH2 weather: when it rains the asphalt goes wet — roughness
+     drops, env reflection rises, markings sheen */
+  const wet = envRain(f);
+  roadMat.roughness = lerp(1.0, 0.42, wet); roadMat.envMapIntensity = lerp(0.3, 1.0, wet);
+  /* ENH2: town windows glow warm once night falls */
+  if (townWinMat) townWinMat.emissiveIntensity = n * 1.1;
+  /* DET3: puddles fade in with the rain (declared below, assigned at build) */
+  if (puddleMat) puddleMat.opacity = wet * 0.85;
   return n;
 }
+let puddleMat = null;
 
 /* ---------------- GROUND / FIELDS (v7 world, from the demo) ---------------- */
 const fieldMat = pbr('aerial_grass_rock', {rx: 90, ry: 90, env: 0.3, tint: 0xb9bd7f});
@@ -872,12 +946,53 @@ for (const sx of [-1, 1]) {
   const edge = new THREE.Mesh(new THREE.PlaneGeometry(0.14, 760), whiteMatL);
   edge.rotation.x = -Math.PI / 2; edge.position.set(sx * 3.45, 0.045, -300); scene.add(edge);
 }
+/* DET3: gravel shoulders — the asphalt used to meet the grass abruptly */
+const gravelMat = pbr('forest_floor', {rx: 2, ry: 150, env: 0.2, tint: 0x8f867a});
+for (const sx of [-1, 1]) {
+  const sh = new THREE.Mesh(new THREE.PlaneGeometry(0.55, 760), gravelMat);
+  sh.rotation.x = -Math.PI / 2; sh.position.set(sx * 3.98, 0.026, -300); sh.receiveShadow = true; scene.add(sh);
+}
+/* DET3: standing-water puddles for the rain beats (opacity driven by
+   applyEnv; the env reflection does the water read) */
+{
+  puddleMat = new THREE.MeshStandardMaterial({color: 0x2c3844, roughness: 0.05, metalness: 0.1, envMapIntensity: 1.7, transparent: true, opacity: 0, polygonOffset: true, polygonOffsetFactor: -1});
+  for (const [px, pz, pr, ps] of [[1.8, -8, 1.15, 0.6], [-2.2, -14, 0.9, 0.55], [0.7, -21, 1.35, 0.5], [-1.5, -27, 0.8, 0.6], [2.4, -33, 1.0, 0.55], [-2.8, -4.5, 0.7, 0.5]]) {
+    const pd = new THREE.Mesh(new THREE.CircleGeometry(pr, 22), puddleMat);
+    pd.rotation.x = -Math.PI / 2; pd.rotation.z = px * 1.7 + pz;
+    pd.scale.set(1, ps, 1);
+    pd.position.set(px, 0.042, pz); pd.receiveShadow = true; scene.add(pd);
+  }
+}
+/* DET3: dirt-patch decals — the ground was two flat photo textures
+   end to end; irregular worn patches break it up */
+{
+  const dirtPatchTex = canvasTex(256, 256, (g, w, h) => {
+    g.clearRect(0, 0, w, h);
+    for (let i = 0; i < 26; i++) {
+      const x = 128 + (rnd() - 0.5) * 150, y = 128 + (rnd() - 0.5) * 150, r = 18 + rnd() * 52;
+      const gr = g.createRadialGradient(x, y, 2, x, y, r);
+      const tone = 0.25 + rnd() * 0.2;
+      gr.addColorStop(0, `rgba(96,74,48,${tone})`); gr.addColorStop(1, 'rgba(96,74,48,0)');
+      g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
+    }
+    for (let i = 0; i < 500; i++) { g.fillStyle = `rgba(60,44,26,${0.10 + rnd() * 0.2})`; g.fillRect(rnd() * w, rnd() * h, 2.5, 2); }
+  }, {srgb: true});
+  const dirtPatchMat = new THREE.MeshStandardMaterial({map: dirtPatchTex, transparent: true, roughness: 1, metalness: 0, envMapIntensity: 0.2, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1});
+  for (const [dx, dz, ds, dy] of [[6.9, -1.1, 2.6, 0.032], [3.4, -6.5, 1.8, 0.032], [-4.6, -9, 2.2, 0.032], [5.6, -12.5, 1.6, 0.032], [-5.2, -18, 2.4, 0.032], [4.2, -24, 1.7, 0.032], [-4.0, -30, 2.0, 0.032], [6.3, -20, 1.5, 0.016], [-6.2, -3, 2.8, 0.016]]) {
+    const dp = new THREE.Mesh(new THREE.PlaneGeometry(ds, ds * 0.8), dirtPatchMat);
+    dp.rotation.x = -Math.PI / 2; dp.rotation.z = rnd() * 3.1;
+    dp.position.set(dx, dy, dz); dp.receiveShadow = true; scene.add(dp);
+  }
+}
 const postMat = pbr('bark_brown_02', {rx: 1, ry: 1, env: 0.25, tint: 0x9a8468});
 const wireMat = new THREE.MeshStandardMaterial({color: 0x555a5e, roughness: 0.5, metalness: 0.7});
 for (const sx of [-1, 1]) {
   for (let z = -6; z > -300; z -= 7) {
     const p = box(0.14, 1.15, 0.14, postMat, sx * 7.6, 0.57, z + (rnd() - 0.5) * 0.4, scene);
     p.rotation.z = (rnd() - 0.5) * 0.05;
+    /* DET3: post caps — the posts ended in bare flat tops */
+    const cap = box(0.20, 0.05, 0.20, postMat, sx * 7.6, 1.165, p.position.z, scene);
+    cap.rotation.z = p.rotation.z;
   }
   for (const wy of [0.62, 0.98]) {
     const w = box(0.02, 0.02, 294, wireMat, sx * 7.6, wy, -153, scene, false); w.castShadow = false;
@@ -897,7 +1012,7 @@ for (const sx of [-1, 1]) {
   }, {srgb: true});
   const grassMatC = new THREE.MeshStandardMaterial({map: grassCardTex, alphaTest: 0.45, side: THREE.DoubleSide, roughness: 1, metalness: 0, envMapIntensity: 0.3});
   const tuftGeo = clusterCardGeo(THREE, 0.5);
-  const NT = 700;
+  const NT = 950;
   const tufts = new THREE.InstancedMesh(tuftGeo, grassMatC, NT);
   const m4 = new THREE.Matrix4(), q4 = new THREE.Quaternion(), e4 = new THREE.Euler(), s4 = new THREE.Vector3(), p4 = new THREE.Vector3();
   let placed = 0, guard = 0;
@@ -908,11 +1023,11 @@ for (const sx of [-1, 1]) {
     const dens = 0.5 + 0.5 * vnoise(x * 0.35, z * 0.35, 1.0);
     if (rnd() > dens) continue;
     const sc = 0.25 + rnd() * 0.27;
-    e4.set(0, rnd() * Math.PI, 0); q4.setFromEuler(e4);
+    e4.set((rnd() - 0.5) * 0.16, rnd() * Math.PI, (rnd() - 0.5) * 0.16); q4.setFromEuler(e4);   /* DET3: slight tilt too — yaw-only tufts read combed */
     p4.set(x, 0.0, z); s4.set(sc, sc * (0.85 + rnd() * 0.4), sc);
     m4.compose(p4, q4, s4);
     tufts.setMatrixAt(placed, m4);
-    tufts.setColorAt(placed, new THREE.Color().setHSL(0.23 + rnd() * 0.03, 0.32, 0.5 + rnd() * 0.16));
+    tufts.setColorAt(placed, new THREE.Color().setHSL(0.23 + rnd() * 0.035, 0.44, 0.42 + rnd() * 0.24));
     placed++;
   }
   tufts.count = placed;
@@ -937,11 +1052,14 @@ for (let i = 0; i < 10; i++) {
 }
 
 /* ================= TOWN (B7/B11) — buildings along the road at z≈-100 ================= */
+/* ENH2: exposed so applyEnv can light the windows at night */
+let townWinMat = null;
 const townG = new THREE.Group(); scene.add(townG);
 {
   const concMat = pbr('forest_floor', {rx: 2, ry: 2, env: 0.2, tint: 0xb0a58e});
   const brickMat = pbr('rusty_metal_04', {rx: 3, ry: 2, env: 0.2, tint: 0xa88a76});
-  const winMat = new THREE.MeshStandardMaterial({color: 0x2c3844, roughness: 0.25, metalness: 0.4, envMapIntensity: 0.8});
+  const winMat = new THREE.MeshStandardMaterial({color: 0x2c3844, roughness: 0.18, metalness: 0.4, envMapIntensity: 1.1, emissive: 0xffb45e, emissiveIntensity: 0});
+  townWinMat = winMat;
   const roofMat = new THREE.MeshStandardMaterial({color: 0x5d4a38, roughness: 0.9});
   const mkBuilding = (x, z, w, h, d, mat) => {
     const b = box(w, h, d, mat, x, h / 2, z, townG);
@@ -1041,7 +1159,21 @@ const stumpG = new THREE.Group(); stumpG.position.copy(TREE_POS); scene.add(stum
 {
   const st = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.46, 0.55, 12), barkMat);
   st.position.y = 0.27; st.castShadow = true; st.receiveShadow = true; stumpG.add(st);
-  const top = new THREE.Mesh(new THREE.CylinderGeometry(0.335, 0.335, 0.03, 12), new THREE.MeshStandardMaterial({color: 0xc9a877, roughness: 0.9}));
+  /* ENH2: cut face with real growth rings + radial checks, not a flat disc */
+  const ringTex = canvasTex(256, 256, (g, w, h) => {
+    g.fillStyle = '#c9a877'; g.fillRect(0, 0, w, h);
+    /* DET3: dark bark rim around the cut face (was clean wood to the edge) */
+    g.strokeStyle = 'rgba(88,62,36,0.95)'; g.lineWidth = 13;
+    g.beginPath(); g.arc(128, 128, 121, 0, 7); g.stroke();
+    for (let r = 118; r > 6; r -= 7 + ((r * 37) % 5)) {
+      g.strokeStyle = `rgba(122,90,52,${0.35 + ((r * 13) % 10) / 22})`; g.lineWidth = 1.6 + ((r * 7) % 3);
+      g.beginPath(); g.arc(128, 128, r, 0, 7); g.stroke();
+    }
+    g.strokeStyle = 'rgba(96,68,38,0.55)'; g.lineWidth = 2;
+    for (let i = 0; i < 7; i++) { const a = i * 0.9 + 0.3; g.beginPath(); g.moveTo(128 + Math.cos(a) * 18, 128 + Math.sin(a) * 18); g.lineTo(128 + Math.cos(a) * 122, 128 + Math.sin(a) * 122); g.stroke(); }
+    g.fillStyle = '#8a6a42'; g.beginPath(); g.arc(128, 128, 7, 0, 7); g.fill();
+  }, {srgb: true});
+  const top = new THREE.Mesh(new THREE.CylinderGeometry(0.335, 0.335, 0.03, 12), new THREE.MeshStandardMaterial({map: ringTex, roughness: 0.85}));
   top.position.y = 0.555; top.receiveShadow = true; stumpG.add(top);
   for (let i = 0; i < 5; i++) {   /* root flares */
     const a = (i / 5) * Math.PI * 2 + 0.4;
@@ -1049,6 +1181,16 @@ const stumpG = new THREE.Group(); stumpG.position.copy(TREE_POS); scene.add(stum
     r.position.set(Math.cos(a) * 0.42, 0.10, Math.sin(a) * 0.42);
     r.rotation.set(Math.sin(a) * 0.9, 0, -Math.cos(a) * 0.9); r.castShadow = true; stumpG.add(r);
   }
+  /* DET3: smaller root bumps between the flares + an AO contact ring
+     so the stump sits IN the ground instead of on it */
+  for (let i = 0; i < 3; i++) {
+    const a = (i / 3) * Math.PI * 2 + 1.05;
+    const r = new THREE.Mesh(new THREE.ConeGeometry(0.075, 0.3, 6), barkMat);
+    r.position.set(Math.cos(a) * 0.40, 0.05, Math.sin(a) * 0.40);
+    r.rotation.set(Math.sin(a) * 1.0, 0, -Math.cos(a) * 1.0); r.castShadow = true; stumpG.add(r);
+  }
+  const stumpAO = new THREE.Mesh(new THREE.CircleGeometry(0.66, 18), new THREE.MeshBasicMaterial({color: 0x000000, transparent: true, opacity: 0.30, depthWrite: false}));
+  stumpAO.rotation.x = -Math.PI / 2; stumpAO.position.y = 0.012; stumpG.add(stumpAO);
 }
 stumpG.visible = false;
 /* fallen trunk (swap-in at fall end, under the dust) */
@@ -1068,6 +1210,10 @@ arrowG.traverse(o => {
     o.material = o.material.clone(); ARROW_BULBS.push(o);
   }
 });
+/* ENH2: fake bloom — an additive halo sprite riding each bulb,
+   driven with the chase in poseArrow (sprites are attached after
+   puffTex exists, in the particles section below) */
+const ARROW_GLOWS = [];
 const arrowPost = box(0.16, 2.2, 0.16, postMat, 6.35, 1.1, -3.55, scene);
 arrowPost.visible = false;
 /* tree state: 'sapling' (pre-grow) | 'standing' | 'falling' | 'down' (stump) | 'night' (explanation beats restore the tree) */
@@ -1131,6 +1277,7 @@ function poseArrow(f, t) {
     const on = lit && ((i + Math.floor(t * 9)) % 3 !== 0);
     m.emissiveIntensity = on ? 3.4 : 0.12;
     m.color.setHex(on ? 0xffd98a : 0x8a6a3a);
+    if (ARROW_GLOWS[i]) ARROW_GLOWS[i].material.opacity = on ? 0.55 : 0.04;
   }
 }
 /* scaffold for B4 (two planks + frame beside the trunk) */
@@ -1169,6 +1316,13 @@ for (const [k, v] of Object.entries({carRed, carRedW, carBlue, carBlueW, carGree
 /* headlight cones for night driving */
 function makeHeadlights(veh) {
   const g = new THREE.Group();
+  /* own halo texture (puffTex is declared later in the file) */
+  if (!makeHeadlights._glowTex) makeHeadlights._glowTex = canvasTex(128, 128, (g2, w, h) => {
+    const gr = g2.createRadialGradient(64, 64, 4, 64, 64, 62);
+    gr.addColorStop(0, 'rgba(255,255,255,0.9)'); gr.addColorStop(0.4, 'rgba(255,255,255,0.35)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g2.fillStyle = gr; g2.fillRect(0, 0, w, h);
+  }, {srgb: true});
+  const glowTex = makeHeadlights._glowTex;
   const coneMat = new THREE.MeshBasicMaterial({color: 0xffe9b0, transparent: true, opacity: 0.13, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false});
   for (const sx of [-0.6, 0.6]) {
     const cone = new THREE.Mesh(new THREE.ConeGeometry(0.55, 3.6, 12, 1, true), coneMat);
@@ -1177,6 +1331,11 @@ function makeHeadlights(veh) {
     g.add(cone);
     const pool = new THREE.Mesh(new THREE.CircleGeometry(0.85, 14), new THREE.MeshBasicMaterial({color: 0xffdf9a, transparent: true, opacity: 0.16, blending: THREE.AdditiveBlending, depthWrite: false}));
     pool.rotation.x = -Math.PI / 2; pool.position.set(sx, 0.06, -5.4); g.add(pool);
+    /* ENH2: lamp halo + red tail halo (fake bloom at the lens) */
+    const halo = new THREE.Sprite(new THREE.SpriteMaterial({map: glowTex, color: 0xffe2a0, transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending, fog: false}));
+    halo.scale.set(0.62, 0.62, 1); halo.position.set(sx, 0.76, -2.38); g.add(halo);
+    const tail = new THREE.Sprite(new THREE.SpriteMaterial({map: glowTex, color: 0xff4a30, transparent: true, opacity: 0.42, depthWrite: false, blending: THREE.AdditiveBlending, fog: false}));
+    tail.scale.set(0.45, 0.45, 1); tail.position.set(sx * 0.97, 0.76, 2.38); g.add(tail);
   }
   g.visible = false; veh.add(g); return g;
 }
@@ -1240,6 +1399,9 @@ function ownFace(c) {
   const fg = c.headG.children.find(x => x.isGroup);
   for (const m of fg.children) if (m.isMesh) m.material = m.material.clone();
   c.userData.face = {g: fg, cheek: fg.children[0], eyes: fg.children[1], brows: fg.children[2], mouth: fg.children[3]};
+  /* ENH2 face warmth: a standing blush/cheek shading so the face is
+     never a flat white disc under the new sun */
+  try { c.userData.face.cheek.material.map = l1CheekTex(0.42).tex; } catch (e) {}
   return c.userData.face;
 }
 function setExpr(c, e, b, m, cheekAmp) {
@@ -1419,12 +1581,38 @@ function solveDriverGrip(c, veh) {
   c.group.rotation.y = Math.atan2(camPos.x - wp.x, camPos.z - wp.z) - vehYaw;
   c.group.updateWorldMatrix(true, true);
   const wheel = veh.userData.wheel; wheel.updateWorldMatrix(true, false);
-  const rimW = [68, 112].map(deg => { const a = deg * Math.PI / 180; return new THREE.Vector3(Math.cos(a) * 0.40, Math.sin(a) * 0.40, 0).applyMatrix4(wheel.matrixWorld); });
+  /* ENH2 GRIP FIX: V1 targeted 68°/112° and the shot read "hand by
+     his cheek, nothing on the wheel" — the rim's top sits at the
+     sheriff's chin height, so top-arc fists inevitably floated by
+     his face and hid behind the A-pillar bars. A screen-space sweep
+     (window.__gripScreen) mapped the rim ring in the re-staged shot:
+     140°/320° are the rim's 9-and-3 at hub height, both fully in
+     frame, arms stretched sideways — the unmistakable two-hands-on-
+     the-wheel read. Each projected target is also biased 0.03 m
+     TOWARD the camera so the fists sit on the camera side of the
+     rim tube. */
+  /* GRIPFIX (final): interior window grips from INSIDE the ring, with
+     the beat's camera re-staged (see poseCamera). Measured facts
+     (f800, depth hook + pixel checks): the hands sit ~0.46 m behind
+     the rim along the camera ray (flat-card rig — no honest z-fix);
+     the fist disc is ~94 px across and the rim tube ~69 px, so a fist
+     centred ON the centreline is concentrically hidden behind the
+     tube (only ~12 px slivers showed), and with the ENH2 camera every
+     left grip point was additionally occluded by the mirror/stalk/
+     dash hardware. Final configuration: targets [100, 20] at radius
+     0.315 — both fist centres land ~55-65 px inside the ring, so most
+     of each fist is visible inside the ring pressed against the
+     tube's inner edge (the front-camera grip read), verified at crop
+     scale at f790/800/810. Exterior beats keep [140, 320] @ 0.40. */
+  const ANG = GRIP_INTERIOR ? ((typeof window !== 'undefined' && window.__gripAngles) || [100, 20]) : ((typeof window !== 'undefined' && window.__gripAngles) || [140, 320]);
+  const RR = GRIP_INTERIOR ? ((typeof window !== 'undefined' && window.__gripRadius) ?? 0.315) : 0.40;
+  const rimW = ANG.map(deg => { const a = deg * Math.PI / 180; return new THREE.Vector3(Math.cos(a) * RR, Math.sin(a) * RR, 0).applyMatrix4(wheel.matrixWorld); });
   const nrm = new THREE.Vector3(0, 0, 1).applyQuaternion(c.group.getWorldQuaternion(new THREE.Quaternion())).normalize();
   const tg = rimW.map(G => {
     const dir = G.clone().sub(camPos), den = dir.dot(nrm);
     let P = G.clone();
     if (Math.abs(den) > 1e-6) { const tt = wp.clone().sub(camPos).dot(nrm) / den; P = camPos.clone().add(dir.multiplyScalar(tt)); }
+    P.addScaledVector(camPos.clone().sub(G).normalize(), 0.03);
     return c.inner.worldToLocal(P.clone());
   });
   tg.sort((a, b) => a.x - b.x);
@@ -1502,6 +1690,14 @@ const smokeTex = canvasTex(128, 128, (g, w, h) => {
   gr.addColorStop(0, 'rgba(90,88,92,0.75)'); gr.addColorStop(0.55, 'rgba(105,102,108,0.38)'); gr.addColorStop(1, 'rgba(110,108,112,0)');
   g.fillStyle = gr; g.fillRect(0, 0, w, h);
 }, {srgb: true});
+/* ENH2: attach the arrow-bulb halo sprites now that puffTex exists */
+for (const b of ARROW_BULBS) {
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({map: puffTex, color: 0xffc06a, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, fog: false}));
+  s.scale.set(0.85, 0.85, 1);
+  s.position.copy(b.position);
+  b.parent.add(s);
+  ARROW_GLOWS.push(s);
+}
 function makePuffs(n, colSeed, tex) {
   const grp = new THREE.Group(); scene.add(grp);
   const arr = [];
@@ -1526,7 +1722,7 @@ function drivePuffs(arr, f, f0, dur, origin, spread, rise, maxScale) {
     m.position.set(origin.x + Math.cos(a) * rr, origin.y + 0.25 + rise * u * (0.6 + sd[2] * 0.6), origin.z + Math.sin(a) * rr * 0.8);
     const sc = maxScale * (0.35 + 0.85 * u) * (0.7 + sd[1] * 0.5);
     m.scale.set(sc, sc * 0.78, 1);
-    m.material.opacity = 0.62 * Math.sin(Math.PI * Math.min(1, u * 1.08));
+    m.material.opacity = 0.74 * Math.sin(Math.PI * Math.min(1, u * 1.08));
   }
 }
 function driveSmoke(arr, f, origin) {
@@ -1697,8 +1893,34 @@ function driveRain(f, cx, cz) {
   const on = envRain(f) > 0;
   rain.pts.visible = on;
   if (!on) return;
-  rain.mat.opacity = 0.55;
+  rain.mat.opacity = 0.72;
+  rain.mat.size = 0.68;
   rain.pts.position.set(cx, -(f * 0.55) % 26, cz);
+}
+/* ENH2: rain splash rings cycling on the road/verge in the rain beats */
+const splashes = (() => {
+  const arr = [];
+  let s = 90210;
+  const lrnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 30; i++) {
+    const m = new THREE.Mesh(new THREE.RingGeometry(0.75, 1.0, 18),
+      new THREE.MeshBasicMaterial({color: 0xcfe0f2, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false}));
+    m.rotation.x = -Math.PI / 2;
+    m.position.set(-3.4 + lrnd() * 9.5, 0.055, -31 + lrnd() * 28);
+    m.userData.ph = lrnd();
+    scene.add(m); arr.push(m);
+  }
+  return arr;
+})();
+function driveSplashes(f) {
+  const on = envRain(f) > 0;
+  for (const m of splashes) {
+    if (!on) { m.material.opacity = 0; continue; }
+    const u = ((f / 30) * 1.7 + m.userData.ph) % 1;
+    const r = 0.05 + u * 0.30;
+    m.scale.set(r, r, 1);
+    m.material.opacity = 0.5 * (1 - u);
+  }
 }
 /* wipers — posed from the camera each POV frame */
 const wiperG = new THREE.Group(); scene.add(wiperG);
@@ -1798,6 +2020,11 @@ for (const [wk, ck] of [['carRedW', 'carRed'], ['carBlueW', 'carBlue'], ['carGre
 /* cruiser glass/lightbar toggles for the interior shot */
 const CRZ1_GLASS = [];
 cruiser1.traverse(o => { if (o.name === 'glassHouse' || o.name === 'lightbar') CRZ1_GLASS.push(o); });
+/* ENH2: the painted A/B/C pillars also hide in the interior shot —
+   from the front camera the near pillars slice diagonally across
+   the driver and swallow his left fist (the V1 grip-shot defect) */
+const CRZ1_PILLARS = [];
+cruiser1.traverse(o => { if (o.name === 'pillar') CRZ1_PILLARS.push(o); });
 
 /* ================= VEHICLE PATHS ================= */
 const BLUE_KEYS = [[281, -0.9, -50], [298, -0.85, -27], [306, 0.1, -17], [312, 2.0, -10.2], [315, 3.8, -6.3], [317, 4.46, -5.20]];
@@ -1864,6 +2091,7 @@ function poseVehicles(f) {
   if (cruiser1W.visible) wreckPose(cruiser1W, 'cruiser1W', IMP_POS, IMP_HEAD, f, F_IMP8, VEH_Y.cruiser1);
   const interior = inB(f, [F_GRIP0, F_GRIP1]);
   for (const o of CRZ1_GLASS) o.visible = !interior;
+  for (const o of CRZ1_PILLARS) o.visible = !interior;
   /* --- cruiser 2 journey + flip --- */
   const cz2Active = f >= 1073 && f < 1314 || f >= 1736;
   cruiser2.visible = cz2Active;
@@ -1934,8 +2162,16 @@ function poseCamera(f) {
     const p = cruiser1PoseAt(f);
     const m = new THREE.Matrix4().compose(new THREE.Vector3(p.x, VEH_Y.cruiser1, p.z),
       new THREE.Quaternion().setFromEuler(new THREE.Euler(0, p.rotY, 0)), new THREE.Vector3(1, 1, 1));
-    camera.position.copy(new THREE.Vector3(1.5, 1.45, -2.05).applyMatrix4(m));
-    look = new THREE.Vector3(0.44, 1.02, 0.05).applyMatrix4(m);
+    /* ENH2 GRIP FIX camera: wider than V1 so the WHOLE wheel is in
+       frame — the grip targets move to the rim's sides (9-and-3, hub
+       height), chosen from a screen-space sweep of the rim ring. */
+    /* GRIPFIX camera re-stage: shifted frame-right (+0.3 along the
+       view's right vector) and raised — parallax moves the near side
+       mirror left/down off the wheel's left grip zone and drops the
+       dash edge below it; with the ENH2 camera every left grip point
+       (100-160 deg) was occluded by mirror/stalk/dash hardware. */
+    camera.position.copy(new THREE.Vector3(1.36, 1.50, -2.39).applyMatrix4(m));
+    look = new THREE.Vector3(0.40, 0.98, 0.15).applyMatrix4(m);
   }
   else if (f <= 859) { look = camTrack([[822, 8.3, 1.95, 4.3, 3.6, 1.35, -5.2], [859, 7.9, 1.8, 3.6, 4.3, 1.1, -4.2]], f); applyShake(look, f, F_IMP8); }
   else if (f <= 988) look = camTrack([[860, 8.6, 1.8, 2.2, 5.2, 1.2, -3.4], [905, 9.2, 2.0, 1.2, 6.6, 1.2, -5.0], [940, 8.6, 1.9, 1.6, 5.9, 1.25, -3.2], [965, 8.3, 1.8, 2.4, 4.35, 1.35, -1.7], [988, 9.4, 2.3, 3.4, 4.9, 1.2, -2.4]], f);
@@ -1984,6 +2220,10 @@ function resetChar(c, tilt) {
   legsRest(c); armsRest(c);
 }
 let lastGrip = null;
+/* GRIPFIX (dedicated round): true only inside the B8 interior window
+   (f782-821) — solveDriverGrip picks its rim targets from this flag so
+   the exterior driving beats keep the ENH2 targets byte-identical. */
+let GRIP_INTERIOR = false;
 function poseChars(f, t) {
   /* ---------- planter, standing (B1 hook, B3 sign, B6 carry) ---------- */
   const standActive = f < F_LAND1 || (f >= 281 && f <= 358) || (f >= 518 && f <= 581);
@@ -2147,7 +2387,9 @@ function poseChars(f, t) {
       sheriffCar.group.rotation.set(0, 0, 0);
       armsRest(sheriffCar);
     } else if (f >= 1090 || (f >= 658 && carVeh !== cruiser2)) {
+      GRIP_INTERIOR = (f >= F_GRIP0 && f <= F_GRIP1);
       lastGrip = solveDriverGrip(sheriffCar, carVeh);
+      GRIP_INTERIOR = false;
     } else {
       armsRest(sheriffCar);
     }
@@ -2315,6 +2557,7 @@ function poseFX(f, t) {
   if (f === F_IMP5A || f === F_IMP5A + 1 || f === F_IMP5B || f === F_IMP5B + 1) renderer.toneMappingExposure = 1.35;
   /* rain + wipers (B13 on) */
   driveRain(f, camera.position.x, camera.position.z);
+  driveSplashes(f);
   const wiperBeats = inB(f, B.title) || inB(f, B.pov) || inB(f, B.hands);
   if (wiperBeats) poseWipers(f, 0.9); else wiperG.visible = false;
   /* POV dash (B15 no arms, B17 arms + turning wheel) */
@@ -2564,14 +2807,13 @@ window.__seatScan = () => {
   }
   return worst;
 };
-window.__gripPx = (frames) => {
-  const proj = (v) => { const p = v.clone().project(camera); return [(p.x * 0.5 + 0.5) * 1080, (0.5 - p.y * 0.5) * 1920]; };
+window.__gripPx = (frames) => {  const proj = (v) => { const p = v.clone().project(camera); return [(p.x * 0.5 + 0.5) * 1080, (0.5 - p.y * 0.5) * 1920]; };
   const out = {};
   for (const f of frames) {
     poseFrame(f); scene.updateMatrixWorld(true);
     const veh = f < 822 ? cruiser1 : f < 860 ? cruiser1W : cruiser2;
     const wheel = veh.userData.wheel; wheel.updateWorldMatrix(true, false);
-    const rimW = [68, 112].map(deg => { const a = deg * Math.PI / 180; return new THREE.Vector3(Math.cos(a) * 0.40, Math.sin(a) * 0.40, 0).applyMatrix4(wheel.matrixWorld); });
+    const rimW = [140, 320].map(deg => { const a = deg * Math.PI / 180; return new THREE.Vector3(Math.cos(a) * 0.40, Math.sin(a) * 0.40, 0).applyMatrix4(wheel.matrixWorld); });
     const hL = new THREE.Vector3(), hR = new THREE.Vector3();
     sheriffCar.armL.hand.getWorldPosition(hL); sheriffCar.armR.hand.getWorldPosition(hR);
     const sL = proj(hL), sR = proj(hR), rL = proj(rimW[0]), rR = proj(rimW[1]);
@@ -2580,6 +2822,22 @@ window.__gripPx = (frames) => {
     out[f] = {gapLpx: +gapL.toFixed(1), gapRpx: +gapR.toFixed(1)};
   }
   return out;
+};
+/* ENH2 diagnostic: where do rim points and hands land on screen? */
+window.__gripScreen = (f) => {
+  const proj = (v) => { const p = v.clone().project(camera); return [Math.round((p.x * 0.5 + 0.5) * 1080), Math.round((0.5 - p.y * 0.5) * 1920)]; };
+  poseFrame(f); scene.updateMatrixWorld(true);
+  const wheel = cruiser1.userData.wheel; wheel.updateWorldMatrix(true, false);
+  const wc = new THREE.Vector3(); wheel.getWorldPosition(wc);
+  const rim = [];
+  for (let deg = 0; deg < 360; deg += 20) {
+    const a = deg * Math.PI / 180;
+    const p = new THREE.Vector3(Math.cos(a) * 0.40, Math.sin(a) * 0.40, 0).applyMatrix4(wheel.matrixWorld);
+    rim.push({deg, px: proj(p)});
+  }
+  const hL = new THREE.Vector3(), hR = new THREE.Vector3();
+  sheriffCar.armL.hand.getWorldPosition(hL); sheriffCar.armR.hand.getWorldPosition(hR);
+  return {wheelCentre: proj(wc), rim, handL: proj(hL), handR: proj(hR)};
 };
 } /* end build() */
 

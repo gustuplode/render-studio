@@ -56,6 +56,9 @@ export function createVehicleSystem(THREE, RoundedBoxGeometry, deps = {}) {
        hood blowout). Now effective ~0.62. DO NOT lower. */
     g.fillStyle = '#b8b8b8'; g.fillRect(0, 0, w, h);
     for (let i = 0; i < 9000; i++) { const v = 150 + (rnd() * 80) | 0; g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(rnd() * w, rnd() * h, 2, 2); }
+    /* ENH2: fine metallic flake — 1px high-contrast sparkle that reads
+       as paint flake in the clearcoat highlight as the camera moves */
+    for (let i = 0; i < 5200; i++) { const v = rnd() < 0.5 ? 225 + (rnd() * 30) | 0 : 95 + (rnd() * 40) | 0; g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(rnd() * w, rnd() * h, 1, 1); }
     for (let i = 0; i < 26; i++) { const v = 165 + (rnd() * 50) | 0; g.fillStyle = `rgba(${v},${v},${v},0.5)`; g.beginPath(); g.ellipse(rnd() * w, rnd() * h, 14 + rnd() * 40, 8 + rnd() * 22, rnd() * 3, 0, 7); g.fill(); }
   }, {repeat: [3, 2]});
   const treadTex = canvasTex(128, 128, (g, w, h) => {
@@ -68,12 +71,12 @@ export function createVehicleSystem(THREE, RoundedBoxGeometry, deps = {}) {
     g.fillStyle = 'rgba(0,0,0,0.55)'; g.fillRect(0, 0, 7, h); g.fillRect(w - 7, 0, 7, h);
     for (let i = 0; i < 260; i++) { g.fillStyle = 'rgba(140,128,100,0.25)'; g.fillRect(rnd() * w, rnd() * h, 2, 2); }
   }, {srgb: true, repeat: [24, 1]});
-  const treadMat = new THREE.MeshStandardMaterial({map: treadTex, bumpMap: treadTex, bumpScale: 0.45, roughness: 0.97, metalness: 0.02});
+  const treadMat = new THREE.MeshStandardMaterial({map: treadTex, bumpMap: treadTex, bumpScale: 0.65, roughness: 0.97, metalness: 0.02});
   const sidewallMat = new THREE.MeshStandardMaterial({color: 0x1b1c1f, roughness: 0.95, metalness: 0.02});
   const archMat = new THREE.MeshBasicMaterial({color: 0x0a0b0c});
   const dirtTex = canvasTex(128, 256, (g, w, h) => {
     const gr = g.createLinearGradient(0, 0, 0, h);
-    gr.addColorStop(0, 'rgba(46,35,22,0)'); gr.addColorStop(0.55, 'rgba(46,35,22,0.34)'); gr.addColorStop(1, 'rgba(40,29,18,0.88)');
+    gr.addColorStop(0, 'rgba(46,35,22,0)'); gr.addColorStop(0.5, 'rgba(46,35,22,0.42)'); gr.addColorStop(1, 'rgba(40,29,18,0.95)');
     g.fillStyle = gr; g.fillRect(0, 0, w, h);
     for (let i = 0; i < 1500; i++) { g.fillStyle = `rgba(30,22,14,${0.12 + rnd() * 0.3})`; g.fillRect(rnd() * w, h * 0.35 + rnd() * h * 0.65, 2 + rnd() * 3, 2); }
   }, {srgb: true});
@@ -85,14 +88,14 @@ export function createVehicleSystem(THREE, RoundedBoxGeometry, deps = {}) {
     g.beginPath(); g.arc(w / 2, h / 2, w / 2, 0, 7); g.fill(); g.restore();
   }, {});
   /* ---- V6 shared materials (verbatim values) ---- */
-  const glassMat = new THREE.MeshPhysicalMaterial({color: 0xaebfc6, roughness: 0.08, metalness: 0.05, clearcoat: 0.7, clearcoatRoughness: 0.1, envMapIntensity: 1.0, transparent: true, opacity: 0.30});
-  const hubMat = new THREE.MeshStandardMaterial({color: 0x8f959b, roughness: 0.42, metalness: 0.85, envMapIntensity: 0.9});
+  const glassMat = new THREE.MeshPhysicalMaterial({color: 0xaebfc6, roughness: 0.06, metalness: 0.05, clearcoat: 0.9, clearcoatRoughness: 0.06, envMapIntensity: 1.35, transparent: true, opacity: 0.30});
+  const hubMat = new THREE.MeshStandardMaterial({color: 0x9aa1a8, roughness: 0.30, metalness: 0.95, envMapIntensity: 1.25});
   const darkMetal = new THREE.MeshStandardMaterial({color: 0x24272b, roughness: 0.55, metalness: 0.65, envMapIntensity: 0.7});
-  const chromeMat = new THREE.MeshStandardMaterial({color: 0xc9ccd1, roughness: 0.27, metalness: 1.0, envMapIntensity: 1.1});
+  const chromeMat = new THREE.MeshStandardMaterial({color: 0xd4d7dc, roughness: 0.17, metalness: 1.0, envMapIntensity: 1.55});
   const steelUsed = deps.steelTexture
     ? new THREE.MeshStandardMaterial({map: deps.steelTexture, color: 0xd8d8d8, roughness: 0.34, metalness: 1.0, envMapIntensity: 1.0})
     : new THREE.MeshStandardMaterial({color: 0x9aa0a4, roughness: 0.38, metalness: 1.0, envMapIntensity: 1.0});
-  const domeMat = new THREE.MeshPhysicalMaterial({color: 0xf3edd6, roughness: 0.18, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.08, emissive: 0x574a1c, emissiveIntensity: 0.5, envMapIntensity: 1.3});
+  const domeMat = new THREE.MeshPhysicalMaterial({color: 0xf3edd6, roughness: 0.18, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.08, emissive: 0x6b5a24, emissiveIntensity: 0.85, envMapIntensity: 1.5});
   const cabInMat = new THREE.MeshStandardMaterial({color: 0x35302a, roughness: 0.95, envMapIntensity: 0.15});
   const seatMat = new THREE.MeshStandardMaterial({color: 0x2e2a26, roughness: 0.95, envMapIntensity: 0.15});
 
@@ -107,10 +110,15 @@ export function createVehicleSystem(THREE, RoundedBoxGeometry, deps = {}) {
     parent.add(m); return m;
   }
   function paintMats(colorHex) {
-    /* V5 anti-pale LOCK: roughness .88/.90 x roughMap(#b8b8b8) -> ~0.62
-       effective; clearcoat .15/.30 max; envMapIntensity .25/.35. */
-    const paintMat = new THREE.MeshPhysicalMaterial({color: colorHex, roughness: 0.88, roughnessMap: paintRoughTex, metalness: 0.06, clearcoat: 0.15, clearcoatRoughness: 0.6, envMapIntensity: 0.25});
-    const paintDark = new THREE.MeshPhysicalMaterial({color: new THREE.Color(colorHex).multiplyScalar(0.7), roughness: 0.9, roughnessMap: paintRoughTex, metalness: 0.06, clearcoat: 0.10, clearcoatRoughness: 0.6, envMapIntensity: 0.35});
+    /* ENH2 (Abid look pass): the V5 anti-pale lock kept the paint dead
+       flat (clearcoat .15, env .25). Now a real clearcoat layer over
+       the flake roughness map: roughness .74 x map(#b8) -> ~0.54
+       effective, clearcoat .5 with tight roughness so a moving
+       specular highlight + flake sparkle reads on every panel, while
+       the base colour stays deep (no pale blowout — highlight is
+       additive sheen, not a raised base). */
+    const paintMat = new THREE.MeshPhysicalMaterial({color: colorHex, roughness: 0.74, roughnessMap: paintRoughTex, bumpMap: paintRoughTex, bumpScale: 0.012, metalness: 0.18, clearcoat: 0.5, clearcoatRoughness: 0.28, envMapIntensity: 0.6});
+    const paintDark = new THREE.MeshPhysicalMaterial({color: new THREE.Color(colorHex).multiplyScalar(0.7), roughness: 0.8, roughnessMap: paintRoughTex, bumpMap: paintRoughTex, bumpScale: 0.012, metalness: 0.18, clearcoat: 0.38, clearcoatRoughness: 0.38, envMapIntensity: 0.55});
     return {paintMat, paintDark};
   }
   function cargoTex(colorCss, num) {
@@ -178,8 +186,21 @@ export function createVehicleSystem(THREE, RoundedBoxGeometry, deps = {}) {
   }
   function steeringWheel(t, x, y, z) {
     /* LOCKED rim radius 0.40 — the L1 grip solver (applyGrip) targets it */
+    /* DET3: the bare torus read as a floating hoop in the grip shot —
+       now a real wheel: 3 spokes + hub + horn pad, grouped under the
+       same tilt transform (the torus keeps its own matrixWorld, so the
+       grip solver's rim maths is unchanged) */
+    const sw = new THREE.Group(); sw.position.set(x, y, z); sw.rotation.y = Math.PI / 2; sw.rotation.x = 0.5; t.add(sw);
     const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.40, 0.05, 8, 20), darkMetal);
-    wheel.position.set(x, y, z); wheel.rotation.y = Math.PI / 2; wheel.rotation.x = 0.5; wheel.name = 'steerWheel'; t.add(wheel);
+    wheel.name = 'steerWheel'; sw.add(wheel);
+    for (const sa of [Math.PI / 2, Math.PI / 2 + 2.094, Math.PI / 2 + 4.189]) {
+      const sp = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.37, 0.04), darkMetal);
+      sp.position.set(Math.cos(sa) * 0.20, Math.sin(sa) * 0.20, 0); sp.rotation.z = sa - Math.PI / 2; sw.add(sp);
+    }
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.095, 0.075, 14), darkMetal);
+    hub.rotation.x = Math.PI / 2; sw.add(hub);
+    const horn = new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.062, 0.085, 12), hubMat);
+    horn.rotation.x = Math.PI / 2; sw.add(horn);
     const column = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.8, 8), darkMetal);
     column.position.set(x - 0.05, y - 0.25, z); column.rotation.z = 1.0; column.name = 'steerColumn'; t.add(column);
     return wheel;
@@ -373,10 +394,20 @@ export function createVehicleSystem(THREE, RoundedBoxGeometry, deps = {}) {
     const paint2 = o.color2 != null ? paintMats(o.color2).paintMat : paintMat;
     blobShadow(t, 4.5, 1.75, 0, 0.012); /* KIT v4: fits UNDER the body (car is 4.64 x 1.78), 12 mm over the ground — never spills across a wheel (was 5.6x2.8 @ y 0.035) */
     const sealMat = new THREE.MeshStandardMaterial({color: 0x14161a, roughness: 0.92, metalness: 0.05, envMapIntensity: 0.3});
-    const carGlassMat = new THREE.MeshPhysicalMaterial({color: 0x39434a, roughness: 0.06, metalness: 0.05, clearcoat: 0.8, clearcoatRoughness: 0.08, envMapIntensity: 1.35, transparent: true, opacity: 0.66});
-    const lampMat = new THREE.MeshPhysicalMaterial({color: 0xf5efdb, roughness: 0.15, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.06, emissive: 0x6b5a24, emissiveIntensity: 0.55, envMapIntensity: 1.4});
-    const tailMat = new THREE.MeshStandardMaterial({color: 0x9c1f16, roughness: 0.3, emissive: 0x4a0803, emissiveIntensity: 0.8});
-    const plateMat = new THREE.MeshStandardMaterial({color: 0xe8e6da, roughness: 0.55});
+    const carGlassMat = new THREE.MeshPhysicalMaterial({color: 0x39434a, roughness: 0.045, metalness: 0.05, clearcoat: 0.9, clearcoatRoughness: 0.05, envMapIntensity: 1.75, transparent: true, opacity: 0.66});
+    const lampMat = new THREE.MeshPhysicalMaterial({color: 0xf5efdb, roughness: 0.15, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.06, emissive: 0x7a682a, emissiveIntensity: 0.95, envMapIntensity: 1.8});
+    const tailMat = new THREE.MeshStandardMaterial({color: 0x9c1f16, roughness: 0.3, emissive: 0x5c0d04, emissiveIntensity: 1.25});
+    /* DET3: printed plates (were blank white slabs) */
+    const plateTex = canvasTex(256, 80, (g, w, h) => {
+      g.fillStyle = '#e8e6da'; g.fillRect(0, 0, w, h);
+      g.fillStyle = '#274b73'; g.fillRect(0, 0, w, 17);
+      g.fillStyle = '#f2efe4'; g.font = 'bold 11px Arial'; g.textAlign = 'center'; g.fillText('T A R G E T   S T A T E', w / 2, 13);
+      g.strokeStyle = '#3a3f47'; g.lineWidth = 5; g.strokeRect(4, 4, w - 8, h - 8);
+      g.fillStyle = '#22242a'; g.font = '900 42px Arial'; g.fillText('TF-1959', w / 2, 62);
+    }, {srgb: true});
+    const plateMat = new THREE.MeshStandardMaterial({map: plateTex, roughness: 0.5});
+    /* DET3: real mirror glass (the chrome plate read as a pale panel) */
+    const mirrorGlassMat = new THREE.MeshPhysicalMaterial({color: 0x8fa5b5, roughness: 0.05, metalness: 0.9, clearcoat: 1, clearcoatRoughness: 0.04, envMapIntensity: 1.9});
     const seamMat = new THREE.MeshBasicMaterial({color: 0x141416});
 
     function extrudeProfile(pts, width, bevel, mat, parent) {
@@ -425,11 +456,12 @@ export function createVehicleSystem(THREE, RoundedBoxGeometry, deps = {}) {
       for (const zs of [-0.80, 0.80]) {
         const p = box(wdt, len, wdt, paintMat, (x0 + x1) / 2, (y0 + y1) / 2, zs, t);
         p.rotation.z = Math.atan2(dy, dx) - Math.PI / 2;
+        p.name = 'pillar';   /* ENH2: shots may hide pillars (interior grip shot) */
       }
     }
     pillar(0.98, 0.94, 0.38, 1.38, 0.10);
     pillar(-0.60, 1.42, -1.22, 0.98, 0.13);
-    for (const zs of [-0.80, 0.80]) box(0.07, 0.50, 0.07, paintMat, -0.14, 1.17, zs, t);
+    for (const zs of [-0.80, 0.80]) { const bp = box(0.07, 0.50, 0.07, paintMat, -0.14, 1.17, zs, t); bp.name = 'pillar'; }
     /* beltline chrome waist trim under the glass */
     for (const zs of [-0.90, 0.90]) box(2.30, 0.045, 0.03, chromeMat, -0.16, 0.99, zs, t, false);
 
@@ -508,7 +540,21 @@ export function createVehicleSystem(THREE, RoundedBoxGeometry, deps = {}) {
       const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.34, 6), darkMetal);
       arm.rotation.x = Math.PI / 2; arm.position.set(0.94, 1.22, zs * 0.97); t.add(arm);
       rbox(0.07, 0.17, 0.27, 0.03, darkMetal, 0.94, 1.16, zs * 1.13, t);
-      box(0.02, 0.13, 0.21, chromeMat, 0.975, 1.16, zs * 1.13, t, false);
+      box(0.02, 0.13, 0.21, mirrorGlassMat, 0.975, 1.16, zs * 1.13, t, false);
+    }
+    /* DET3: windshield wipers — the sedan had none (only the truck cab
+       did). Blades lie on the raked glass face (base (0.98,0.93) ->
+       top (0.38,1.37)), parked mid-sweep, one per side. */
+    {
+      const glassAng = Math.atan2(0.44, -0.6);   /* glass face direction */
+      const nrm2 = new THREE.Vector2(0.591, 0.806);   /* face outward normal */
+      for (const wz of [-0.34, 0.34]) {
+        const bp = new THREE.Vector2(0.90, 0.995).addScaledVector(nrm2, 0.035);
+        const blade = box(0.36, 0.028, 0.022, darkMetal, bp.x, bp.y, wz, t, false);
+        blade.rotation.z = glassAng + 0.85;
+        const piv = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.05, 8), darkMetal);
+        piv.rotation.x = Math.PI / 2; piv.position.set(0.93, 0.96, wz); t.add(piv);
+      }
     }
     /* sheriff badge (cruiser) — gold star on both front doors */
     if (o.badge) {
@@ -542,6 +588,8 @@ export function createVehicleSystem(THREE, RoundedBoxGeometry, deps = {}) {
     if (o.crumple) {
       t.traverse(m => { if (m.isGroup && m.children.length && m.position.x === 1.45 && m.position.z === 0.82) { m.rotation.y = 0.5; m.rotation.x = 0.18; } });
     }
+    /* DET3: rubber mud flaps behind the rear wheels (truck/tow already had them) */
+    for (const zs of [-0.80, 0.80]) box(0.05, 0.27, 0.30, sealMat, -1.90, 0.235, zs, t, false);
     /* wheel centre LOW (0.97): rim R is locked at 0.40, and at 1.04 the
        rim's top arc poked above the glasshouse line and read as a roof
        handle in the v5 crop. Grip solver reads wheel.matrixWorld, so

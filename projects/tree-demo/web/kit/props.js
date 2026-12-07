@@ -178,6 +178,12 @@ export function buildBoard(THREE, opts = {}) {
   const panel = new THREE.Mesh(new THREE.BoxGeometry(W, H, 0.07),
     new THREE.MeshStandardMaterial({map: tex, roughness: 0.65, envMapIntensity: 0.35}));
   panel.position.set(0, CY, 0); panel.castShadow = true; panel.receiveShadow = true; g.add(panel);
+  /* DET3: bolt heads pinning the panel corners — boards had no visible fixings */
+  const boltMat = new THREE.MeshStandardMaterial({color: 0x2c2f33, roughness: 0.45, metalness: 0.8});
+  for (const bx2 of [-W / 2 + 0.17, W / 2 - 0.17]) for (const by2 of [CY - H / 2 + 0.17, CY + H / 2 - 0.17]) {
+    const bolt = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.03, 6), boltMat);
+    bolt.rotation.x = Math.PI / 2; bolt.position.set(bx2, by2, 0.048); g.add(bolt);
+  }
   if (opts.shadow !== false) g.add(blobPlane(THREE, W * 0.9, 0.8, 0.22));
   return g;
 }
@@ -240,6 +246,12 @@ export function buildSignPost(THREE, opts = {}) {
   const plate = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.66, 0.05),
     new THREE.MeshStandardMaterial({map: tex, roughness: 0.5, metalness: 0.2, envMapIntensity: 0.5}));
   plate.position.y = 1.62; plate.castShadow = true; g.add(plate);
+  /* DET3: plate bolts */
+  const boltMat2 = new THREE.MeshStandardMaterial({color: 0x3a3d42, roughness: 0.4, metalness: 0.85});
+  for (const by3 of [1.40, 1.84]) {
+    const bolt = new THREE.Mesh(new THREE.CylinderGeometry(0.020, 0.020, 0.025, 6), boltMat2);
+    bolt.rotation.x = Math.PI / 2; bolt.position.set(0, by3, 0.038); g.add(bolt);
+  }
   bx(THREE, 1.05, 0.66, 0.03, galv, 0, 1.62, -0.035, g);
   if (opts.shadow !== false) g.add(blobPlane(THREE, 0.6, 0.5, 0.22));
   return g;
