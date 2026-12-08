@@ -1,0 +1,2012 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Steering-Wheel Spike — full film (60.48s)</title>
+<style>html,body{margin:0;padding:0;background:#000;overflow:hidden}canvas{display:block}</style>
+<script type="importmap">
+{"imports":{"three":"./lib/three.module.js","three/addons/":"./lib/addons/"}}
+</script>
+</head>
+<body>
+<script type="module">
+window.addEventListener('error', e => console.error('PAGE ERROR: ' + e.message));
+import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { createVehicleSystem } from './kit/vehicle.js';
+import { makeTree, makeBush, clusterCardGeo } from './kit/trees.js';
+import { buildShovel, buildLawnChair, buildBoard, buildArrowSign, buildSignPost } from './kit/props.js';
+import { partMinY, seatSolve, surfaceTopAt, placeOnSurface, groundVehicle, screenDistPx } from './kit/physics.js';
+import { TEXDATA } from './texdata.js';
+
+/* ================================================================
+   R3 V3 — REALISM REBUILD (Round 3, Abid: "abhi bhi toy lag raha hai")
+   Root-cause fixes vs V2:
+   1. REAL PBR: Poly Haven CC0 photo textures (diff+normal+rough)
+      on terrain/rock/rust/concrete/asphalt/bark — no flat speckle.
+   2. Renderer: ACES + PMREM sky env + PCFSoft + distance haze,
+      MUTED natural palette (no candy colours).
+   3. GEOMETRY: sloped-hood bevelled cab, torus-profile tyres,
+      chassis/axles, displaced high-density terrain, jittered rocks,
+      bark trunks + displaced foliage blobs.
+   4. WATER: sun moved BEHIND camera side — no specular cream path
+      in either frame; deep green-blue, low env reflection.
+   Units metres. 1080x1920. Trucks travel +X. Deck top y=22, span -95..95.
+   ================================================================
+   R3 V5 — ROUND 5 (Abid: "Hood ka halka patch + driver aur saaf karo")
+   ONLY two fixes vs V4; scene/truck shape otherwise identical:
+   F1 HOOD: hood/roof/cargo-top shared ONE paintMat with cab in V4 —
+      paleness was clearcoat+PMREM sky blowout on up-facing paint
+      (effective roughness ~0.19). V5: roughness .38->.55, clearcoat
+      .45->.30, clearcoatRoughness .30->.55, envMapIntensity .55->.35
+      (paintDark likewise) -> soft sheen, red stays red.
+   F2 DRIVER: V4 cab was a SOLID rbox — the head was entombed inside
+      it; only wheel+one hand (x=4.02, in front of cab face) showed
+      through the glass. V5: cab glasshouse opened with panels of the
+      SAME outer dimensions (lower box to window line + rear panel +
+      rear pillars + dark interior + seat), lighter glass, bigger
+      L1 head/features closer to the glass, brighter skin + warm
+      SpotLight fill in the hero cab. Face now actually visible.
+   ================================================================
+   R3 V6 — ROUND 6 (Abid: "L1 source ke kit se characters chahiye —
+   animation/camera usme sahi, haath ki pakad bhi; baaki 3D duniya
+   ka frame mast hai"): ALL characters replaced by the ACTUAL L1 kit
+   character system ported from the locked L1 backup zip
+   (charparts.ts painters + rig.tsx assembly/IK/grip). Drivers =
+   kit `man` (flat cap, mustache, overalls, big arms), hands solved
+   onto the steering-wheel rim by the kit's applyGrip parallax IK.
+   NEW: kit `youngman` as full-body bridge flagman, both fists on a
+   flag pole (kit grip). World/trucks/camera = V5 untouched.
+   ================================================================ */
+const W = 1080, H = 1920;
+const variant = new URLSearchParams(location.search).get('shot') || 'a';
+const shot = variant === 'seatb' ? 'b' : variant === 'seatc' ? 'c' : variant === 'tyre' ? 'a' : variant;
+
+const renderer = new THREE.WebGLRenderer({antialias: true, preserveDrawingBuffer: true});
+/* DET3 (V3 detail pass): texture anisotropy at the renderer's real
+   maximum (capped 16) — grazing-angle road/ground/leaf textures stay
+   crisp instead of smearing */
+const MAX_ANISO = Math.min(16, renderer.capabilities.getMaxAnisotropy());
+renderer.setSize(W, H);
+renderer.setPixelRatio(1);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+document.body.appendChild(renderer.domElement);
+renderer.domElement.id = 'c';
+
+const scene = new THREE.Scene();
+scene.fog = new THREE.Fog(0xa7bccb, 650, 3300);
+const camera = new THREE.PerspectiveCamera(58, W / H, 0.5, 7000);
+
+/* Sun: high, warm, BEHIND the camera side (+X,+Z) so the water
+   specular path falls away from both cameras. */
+const SUN_DIR = new THREE.Vector3(0.38, 0.60, 0.52).normalize();
+const skyVert = `
+  varying vec3 vDir;
+  void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
+const skyFrag = `
+  varying vec3 vDir; uniform vec3 sunDir; uniform float uNight;
+  void main(){
+    float h = clamp(vDir.y, -0.08, 1.0);
+    vec3 zen = vec3(0.14, 0.30, 0.53);
+    vec3 mid = vec3(0.33, 0.50, 0.70);
+    vec3 hor = vec3(0.55, 0.65, 0.74);
+    vec3 col = mix(hor, mid, smoothstep(0.0, 0.22, h));
+    col = mix(col, zen, smoothstep(0.18, 0.75, h));
+    float s = max(dot(normalize(vDir), normalize(sunDir)), 0.0);
+    col += vec3(1.0, 0.85, 0.60) * pow(s, 3000.0) * 0.9;
+    col += vec3(1.0, 0.80, 0.52) * pow(s, 120.0) * 0.13;
+    col += vec3(0.95, 0.72, 0.45) * pow(s, 10.0) * 0.10;
+    vec3 nZen = vec3(0.010, 0.028, 0.075);
+    vec3 nMid = vec3(0.030, 0.068, 0.135);
+    vec3 nHor = vec3(0.070, 0.115, 0.195);
+    vec3 ncol = mix(nHor, nMid, smoothstep(0.0, 0.22, h));
+    ncol = mix(ncol, nZen, smoothstep(0.18, 0.75, h));
+    ncol += vec3(0.45, 0.55, 0.72) * pow(s, 350.0) * 0.30;
+    col = mix(col, ncol, uNight);
+    gl_FragColor = vec4(col, 1.0);
+  }`;
+const skyMat = new THREE.ShaderMaterial({side: THREE.BackSide, depthWrite: false, fog: false,
+  uniforms: {sunDir: {value: SUN_DIR}, uNight: {value: 0}}, vertexShader: skyVert, fragmentShader: skyFrag});
+scene.add(new THREE.Mesh(new THREE.SphereGeometry(3200, 40, 20), skyMat));
+{
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const skyOnly = new THREE.Scene();
+  skyOnly.add(new THREE.Mesh(new THREE.SphereGeometry(50, 40, 20), skyMat));
+  scene.environment = pmrem.fromScene(skyOnly, 0.04).texture;
+  scene.environmentIntensity = 0.55;
+  pmrem.dispose();
+}
+
+const sun = new THREE.DirectionalLight(0xffdfae, 3.0);
+sun.position.copy(SUN_DIR).multiplyScalar(900);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+/* DET3: frustum tightened +-48 -> +-30 m (the hero action lives within
+   ~30 m of the target) — texel size drops ~4.7 cm -> ~2.9 cm at the
+   same 2048 map, so contact shadows read instead of blobbing.
+   normalBias 0.6 -> 0.04: 0.6 m shoved every shadow 60 cm off its
+   surface (detached, leaking contact shadows the blob decals were
+   masking). radius stays 4 but is INERT under PCFSoft in r170. */
+sun.shadow.camera.left = -30; sun.shadow.camera.right = 30;
+sun.shadow.camera.top = 30; sun.shadow.camera.bottom = -30;
+sun.shadow.camera.near = 200; sun.shadow.camera.far = 2200;
+sun.shadow.camera.updateProjectionMatrix();
+sun.shadow.bias = -0.0003; sun.shadow.normalBias = 0.04; sun.shadow.radius = 4;
+scene.add(sun); scene.add(sun.target); sun.target.position.set(2, 0, -12);
+scene.add(new THREE.HemisphereLight(0xbdd0e4, 0x33473c, 0.35));
+const fill = new THREE.DirectionalLight(0xdfe8ff, 0.35); fill.position.set(-250, 300, 700); scene.add(fill);
+const rim = new THREE.DirectionalLight(0xffe0b8, 0.5); rim.position.set(-500, 350, -600); scene.add(rim);
+
+/* ---------------- helpers ---------------- */
+let seed = 29; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+function canvasTex(w, h, draw, opts = {}) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  draw(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c);
+  if (opts.repeat) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(opts.repeat[0], opts.repeat[1]); }
+  if (opts.srgb) t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = MAX_ANISO;
+  return t;
+}
+function box(w, h, d, mat, x, y, z, parent, shadow = true) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+  m.position.set(x, y, z); if (shadow) { m.castShadow = true; m.receiveShadow = true; }
+  (parent || scene).add(m); return m;
+}
+function vnoise(x, z, s) { return Math.sin(x * s + Math.sin(z * s * 1.7) * 2.1) * Math.cos(z * s * 0.9 + Math.sin(x * s * 1.3) * 1.7); }
+
+/* clouds — soft distant puffs, muted */
+const cloudTex = canvasTex(256, 256, (g) => {
+  g.clearRect(0, 0, 256, 256);
+  for (let i = 0; i < 46; i++) {
+    const x = 40 + rnd() * 176, y = 95 + rnd() * 66, r = 18 + rnd() * 42;
+    const gr = g.createRadialGradient(x, y, 0, x, y, r);
+    gr.addColorStop(0, 'rgba(255,255,255,0.13)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
+  }
+}, {srgb: true});
+for (let i = 0; i < 12; i++) {
+  const m = new THREE.SpriteMaterial({map: cloudTex, transparent: true, opacity: 0.32 + rnd() * 0.2, depthWrite: false, fog: false});
+  const s = new THREE.Sprite(m);
+  s.position.set(-1500 + rnd() * 3000, 380 + rnd() * 420, -1000 - rnd() * 800);
+  const sc = 460 + rnd() * 420; s.scale.set(sc, sc * 0.34, 1);
+  scene.add(s);
+}
+
+
+/* ---------------- load Poly Haven CC0 textures, then build ---------------- */
+const TEX_BASES = ['aerial_grass_rock', 'forest_floor', 'rusty_metal_04', 'asphalt_06', 'bark_brown_02'];
+const manager = new THREE.LoadingManager();
+const loader = new THREE.TextureLoader(manager);
+const TEX = {};
+for (const b of TEX_BASES) for (const k of ['diff', 'nor_gl', 'rough'])
+  loader.load(TEXDATA[b + '_' + k], t => { TEX[b + '_' + k] = t; });
+function pbr(base, {rx = 1, ry = 1, rough = 1.0, metal = 0.0, env = 0.45, tint = 0xffffff, nScale = 1.0} = {}) {
+  const m = new THREE.MeshStandardMaterial({color: tint, roughness: rough, metalness: metal, envMapIntensity: env});
+  const put = (kind, prop, srgb) => {
+    const src = TEX[base + '_' + kind]; if (!src) return;
+    const t = src.clone(); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rx, ry);
+    t.anisotropy = MAX_ANISO; if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; m[prop] = t;
+  };
+  put('diff', 'map', true); put('nor_gl', 'normalMap', false); put('rough', 'roughnessMap', false);
+  m.normalScale = new THREE.Vector2(nScale, nScale);
+  return m;
+}
+manager.onLoad = () => { build(); };
+manager.onError = u => console.error('TEX FAIL ' + u);
+
+/* ================= L1 KIT CHARACTER SYSTEM — ported from the L1 SOURCE KIT =================
+   Canonical source (backup zip, read-only): animated-shorts-kit/code/src/engine/chars/
+     charparts.ts — SK skeleton, LOOKS, SHAPES, FACE #fdf9f6, INK #241726, headPts/sackPts
+       silhouettes, head/hat/eyes/brows/mouth/acc/cheek/body/limb/hand/foot painters
+     rig.tsx — Character assembly (canvas-texture planes, ZT z-order, root yaw-to-camera),
+       ik() 2-bone IK, armIK, applyGrip() (hands-to-target IK + billboard parallax: the grip
+       point is slid along the camera ray onto the character plane so hand and object
+       coincide on screen), sit pose, blob contact shadow.
+   Ported to plain three.js (no React/Remotion): same painters, same metre dimensions,
+   same assembly. Flat kit cut-out characters inside the R3 real-3D world (the locked
+   L1+realworld hybrid). Casting per kit character.md: drivers = `man`, flagman = `youngman`. */
+const L1_INK = '#241726', L1_FACE = '#fdf9f6', L1_LIMB = '#3a2a2c', L1_SHADE = '#cfc3d6';
+const SK = {T: 0.18, S: 0.18, FH: 0.035, HX: 0.06, NECK: 0.49, HC: 0.205, SX: 0.135, SY: 0.375, UA: 0.215, FA: 0.2, RX: 0.258, RY: 0.252, TOP: 0.56, BOT: 0.075};
+const L1_OUT = 0.0135, L1_LIMB_INK = 0.0105;
+const L1_LOOKS = {
+  man:      {skin: '#f2d6bd', hair: '#2a1f1a', hairStyle: 'part',  hat: 'cap',    hatCol: '#5a5866', outfit: 'overalls', main: '#ece0c6', second: '#4f7fa0', accent: '#f2b234', bigArms: true, mustache: true, wide: 1.18, shoe: '#3a2620'},
+  youngman: {skin: '#f0d2b6', hair: '#2a1f1a', hairStyle: 'slick', hat: 'boater', hatCol: '#e8c878', hatBand: '#d0532f', outfit: 'vest', main: '#f2b234', second: '#f4ead6', accent: '#2f6f73', pants: '#384a6b', shoe: '#3a2620'},
+};
+const L1_SHAPES = {
+  man:      {w: 1.05, h: 0.97, jaw: 0.12, sq: 2.45, sk: 0.02, lean: 0.0, tilt: -0.13},
+  youngman: {w: 1.0,  h: 1.0,  jaw: -0.03, sq: 2.2, sk: 0.04, lean: -0.022, tilt: -0.2},
+};
+const L1_EXPR = {neutral: {e: 'lid', b: 'flat', m: 'line'}, happy: {e: 'happy', b: 'up', m: 'smile'}, determined: {e: 'lid', b: 'angry', m: 'line'}, shock: {e: 'wide', b: 'up', m: 'gasp'}, startled: {e: 'wide', b: 'up', m: 'line'}};
+const _l1cl = (x, a, b) => Math.min(b, Math.max(a, x));
+/* rig.tsx ik(): 2-bone IK, returns [upper rotation, elbow rotation] */
+function l1ik(tx, ty, sx, sy, L1, L2, bend) {
+  const dx = tx - sx, dy = ty - sy, d = _l1cl(Math.hypot(dx, dy), Math.abs(L1 - L2) + 1e-3, L1 + L2 - 1e-3);
+  const base = Math.atan2(dx, -dy);
+  const A = Math.acos(_l1cl((L1 * L1 + d * d - L2 * L2) / (2 * L1 * d), -1, 1));
+  const B = Math.acos(_l1cl((L1 * L1 + L2 * L2 - d * d) / (2 * L1 * L2), -1, 1));
+  return [base + bend * A, -bend * (Math.PI - B)];
+}
+/* charparts brush(): filled tapered stroke along a quadratic curve */
+function l1brush(g, p0, c, p1, w0, wm, w1, col = L1_INK) {
+  const N = 18, L = [], R = [];
+  for (let i = 0; i <= N; i++) {
+    const t = i / N, a = (1 - t) * (1 - t), b = 2 * t * (1 - t), d = t * t;
+    const x = a * p0[0] + b * c[0] + d * p1[0], y = a * p0[1] + b * c[1] + d * p1[1];
+    const tx = 2 * (1 - t) * (c[0] - p0[0]) + 2 * t * (p1[0] - c[0]), ty = 2 * (1 - t) * (c[1] - p0[1]) + 2 * t * (p1[1] - c[1]), n = Math.hypot(tx, ty) || 1;
+    const tp = t < 0.42 ? t / 0.42 * 0.5 : 0.5 + (t - 0.42) / 0.58 * 0.5;
+    const w = (tp < 0.5 ? w0 + (wm - w0) * Math.sin(Math.PI * tp) : w1 + (wm - w1) * Math.sin(Math.PI * tp)) / 2;
+    L.push([x - (ty / n) * w, y + (tx / n) * w]); R.push([x + (ty / n) * w, y - (tx / n) * w]);
+  }
+  g.beginPath(); g.moveTo(L[0][0], L[0][1]); for (const p of L.slice(1)) g.lineTo(p[0], p[1]); for (const p of R.reverse()) g.lineTo(p[0], p[1]); g.closePath(); g.fillStyle = col; g.fill();
+  if (w0 > 0.004) { g.beginPath(); g.arc(p0[0], p0[1], w0 / 2, 0, 7); g.fill(); }
+  if (w1 > 0.004) { g.beginPath(); g.arc(p1[0], p1[1], w1 / 2, 0, 7); g.fill(); }
+}
+const _l1cache = new Map();
+function l1mk(key, w, h, ax, ay, ppm, draw) {
+  if (_l1cache.has(key)) return _l1cache.get(key);
+  const c = document.createElement('canvas'); c.width = Math.ceil(w * ppm); c.height = Math.ceil(h * ppm);
+  const g = c.getContext('2d'); g.lineJoin = 'round'; g.lineCap = 'round';
+  g.translate(ax * ppm, ay * ppm); g.scale(ppm, ppm); draw(g);
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = MAX_ANISO;
+  const p = {key, tex, w, h, ax, ay}; _l1cache.set(key, p); return p;
+}
+function l1poly(g, pts) { g.moveTo(pts[0][0], pts[0][1]); for (const p of pts.slice(1)) g.lineTo(p[0], p[1]); g.closePath(); }
+function l1ell(g, x, y, rx, ry, rot = 0) { g.ellipse(x, y, Math.max(rx, 1e-4), Math.max(ry, 1e-4), rot, 0, Math.PI * 2); }
+function l1InkStroke(g, w = L1_OUT) { g.lineWidth = w; g.strokeStyle = L1_INK; g.stroke(); }
+function l1FillInk(g, col, w = L1_OUT) { g.fillStyle = col; g.fill(); l1InkStroke(g, w); }
+function l1InkUnder(g, pathFn, k = 1) { g.save(); g.translate(0.0025 * k, 0.0035 * k); g.beginPath(); pathFn(); g.lineWidth = L1_OUT * 0.6; g.strokeStyle = L1_INK; g.stroke(); g.fillStyle = L1_INK; g.fill(); g.restore(); }
+function l1CelBand(g, pathFn, dx, dy, col = L1_SHADE) {
+  g.save(); g.beginPath(); pathFn(); g.clip(); g.globalCompositeOperation = 'multiply';
+  g.beginPath(); pathFn(); g.translate(dx, dy); pathFn(); g.translate(-dx, -dy);
+  g.fillStyle = col; g.fill('evenodd'); g.restore();
+}
+/* headPts() front view: superellipse ball with jaw widening + shear */
+function l1HeadPts(who, rx, ry) {
+  const S = L1_SHAPES[who], out = [], n = S.sq, N = 72, sk = S.sk;
+  for (let i = 0; i < N; i++) {
+    const a = (i / N) * Math.PI * 2, c = Math.cos(a), s = Math.sin(a);
+    let x = Math.sign(c) * Math.pow(Math.abs(c), 2 / n), y = Math.sign(s) * Math.pow(Math.abs(s), 2 / n);
+    x *= rx * S.w * (1 + S.jaw * y); y *= ry * S.h; x += sk * rx * (y / ry);
+    out.push([x, y]);
+  }
+  return out;
+}
+function l1HeadTex(who) {
+  const L = L1_LOOKS[who], rx = SK.RX, ry = SK.RY;
+  return l1mk(`head:${who}:front`, rx * 2.8, ry * 3.0, rx * 1.4, ry * 1.6, 1150, (g) => {
+    const hp = l1HeadPts(who, rx, ry), P = () => l1poly(g, hp);
+    l1InkUnder(g, P);
+    g.beginPath(); P(); g.fillStyle = L1_FACE; g.fill();
+    l1CelBand(g, P, 0.03, -0.035, '#ebe7ee');
+    g.beginPath(); P(); l1InkStroke(g);
+    /* hairFront (part/slick, under a hat): off-centre parting, swooped fringe, pointed sideburns */
+    const hi = L.hairStyle === 'slick' ? 0.08 : 0.24, k = 1.03;
+    const H = () => {
+      g.moveTo(-rx * 1.0, ry * (0.06 - hi)); g.lineTo(-rx * k, -ry * 0.08); g.ellipse(0, -ry * 0.08, rx * k, ry * k, 0, Math.PI, Math.PI * 2);
+      g.lineTo(rx * 0.99, ry * (0.04 - hi)); g.quadraticCurveTo(rx * 0.9, -ry * (0.2 + hi), rx * 0.8, -ry * (0.36 + hi));
+      g.quadraticCurveTo(rx * 0.35, -ry * (0.34 + hi), -rx * 0.14, -ry * (0.6 + hi));
+      g.lineTo(-rx * 0.3, -ry * (0.76 + hi));
+      g.quadraticCurveTo(-rx * 0.4, -ry * (0.6 + hi), -rx * 0.52, -ry * (0.47 + hi));
+      g.quadraticCurveTo(-rx * 0.66, -ry * (0.62 + hi), -rx * 0.84, -ry * (0.5 + hi));
+      g.quadraticCurveTo(-rx * 0.92, -ry * (0.25 + hi), -rx * 1.0, ry * (0.06 - hi));
+      g.closePath();
+    };
+    g.beginPath(); H(); g.fillStyle = L.hair; g.fill();
+    l1CelBand(g, H, 0.03, 0.02, '#c9bccc');
+    g.beginPath(); H(); l1InkStroke(g);
+    g.lineWidth = 0.0055; g.strokeStyle = 'rgba(36,23,38,.55)';
+    l1brush(g, [-rx * 0.26, -ry * 0.86], [rx * 0.25, -ry * 0.82], [rx * 0.62, -ry * 0.48], 0.002, 0.009, 0.001, 'rgba(36,23,38,.55)');
+    l1brush(g, [-rx * 0.05, -ry * 1.0], [rx * 0.5, -ry * 0.92], [rx * 0.86, -ry * 0.55], 0.002, 0.007, 0.001, 'rgba(36,23,38,.55)');
+  });
+}
+function l1EyesTex(kind) {
+  return l1mk(`eyes:${kind}:0`, 0.32, 0.16, 0.16, 0.08, 1300, (g) => {
+    for (const s of [-1, 1]) {
+      const x = s * 0.075;
+      if (kind === 'happy') { l1brush(g, [x - 0.026, 0.0075], [x, -0.0315], [x + 0.026, 0.0075], 0.004, 0.013, 0.004); continue; }
+      if (kind === 'wide') { /* shocked: tall white oval, pupil riding high (gaze up) */
+        g.beginPath(); l1ell(g, x, 0.006, 0.029, 0.041); g.fillStyle = '#ffffff'; g.fill(); l1InkStroke(g, 0.0085);
+        g.beginPath(); l1ell(g, x, -0.011, 0.013, 0.0165); g.fillStyle = L1_INK; g.fill();
+        g.beginPath(); l1ell(g, x - 0.004, -0.017, 0.0045, 0.0055); g.fillStyle = '#ffffff'; g.fill();
+        continue; }
+      /* 'lid' — RC deadpan: tall black oval under a flat lid bar */
+      g.save(); g.beginPath(); g.moveTo(x - 0.05, -0.006 + s * 0.002); g.lineTo(x + 0.05, -0.006 - s * 0.002); g.lineTo(x + 0.05, 0.06); g.lineTo(x - 0.05, 0.06); g.closePath(); g.clip();
+      g.beginPath(); l1ell(g, x, 0.004, 0.0205, 0.03); g.fillStyle = L1_INK; g.fill(); g.restore();
+      l1brush(g, [x - s * 0.031, -0.0075], [x, -0.0075], [x + s * 0.031, -0.0055], 0.009, 0.0095, 0.004);
+    }
+  });
+}
+function l1BrowsTex(kind) {
+  return l1mk(`brows3:${kind}`, 0.36, 0.15, 0.18, 0.075, 1300, (g) => {
+    for (const s of [-1, 1]) {
+      const i = s * 0.022, o = s * 0.134, W0 = 0.029, WM = 0.026, W1 = 0.011;
+      const b = (y0, cy, y1, w0 = W0) => l1brush(g, [i, y0], [(i + o) / 2, cy], [o, y1], w0, WM, W1);
+      if (kind === 'flat') b(0.01, -0.004, -0.004);
+      else if (kind === 'up') b(0.002, -0.026, -0.002);
+      else if (kind === 'angry') b(0.022, 0.002, -0.014, 0.028);
+    }
+  });
+}
+function l1MouthTex(kind) {
+  return l1mk(`mouth2:${kind}:M`, 0.28, 0.2, 0.14, 0.08, 1300, (g) => {
+    if (kind === 'smile') l1brush(g, [-0.03, -0.002], [0.0, 0.024], [0.036, -0.016], 0.004, 0.0115, 0.005);
+    else if (kind === 'gasp') { /* shocked open mouth: dark oval + tongue */
+      g.beginPath(); l1ell(g, 0.004, 0.014, 0.0195, 0.029); g.fillStyle = '#59222d'; g.fill(); l1InkStroke(g, 0.009);
+      g.save(); g.beginPath(); l1ell(g, 0.004, 0.014, 0.0195, 0.029); g.clip();
+      g.beginPath(); l1ell(g, 0.004, 0.040, 0.0155, 0.011); g.fillStyle = '#c25a5a'; g.fill(); g.restore();
+      g.beginPath(); l1ell(g, 0.004, 0.014, 0.0195, 0.029); l1InkStroke(g, 0.009);
+    }
+    else l1brush(g, [-0.024, 0.005], [0.004, 0.008], [0.03, -0.005], 0.004, 0.0105, 0.005);   /* 'line' */
+  });
+}
+function l1AccTex(who) {
+  const L = L1_LOOKS[who];
+  return l1mk(`acc2:${who}`, 0.44, 0.32, 0.22, 0.16, 1200, (g) => {
+    if (L.mustache) {
+      const P = () => { g.moveTo(0, 0.045); g.bezierCurveTo(-0.02, 0.03, -0.065, 0.03, -0.07, 0.065); g.quadraticCurveTo(-0.035, 0.062, 0, 0.07); g.quadraticCurveTo(0.035, 0.062, 0.07, 0.065); g.bezierCurveTo(0.065, 0.03, 0.02, 0.03, 0, 0.045); g.closePath(); };
+      g.beginPath(); P(); l1FillInk(g, L.hair, 0.007);
+      /* DET3: strand texture — the flat fill read as a pasted blob */
+      g.lineWidth = 0.0032; g.strokeStyle = 'rgba(0,0,0,0.38)';
+      for (const sx of [-0.046, -0.022, 0.022, 0.046]) { g.beginPath(); g.moveTo(sx, 0.040); g.quadraticCurveTo(sx * 1.25, 0.052, sx * 1.45, 0.064); g.stroke(); }
+      g.strokeStyle = 'rgba(255,255,255,0.20)';
+      for (const sx of [-0.030, 0.030]) { g.beginPath(); g.moveTo(sx, 0.037); g.quadraticCurveTo(sx * 1.2, 0.047, sx * 1.38, 0.056); g.stroke(); }
+    }
+  });
+}
+function l1CheekTex(amp) {
+  const q = Math.round(Math.min(1.8, Math.max(0, amp)) * 20) / 20, q1 = Math.min(q, 1), qx = Math.max(0, q - 1);
+  return l1mk(`accCheek:${q.toFixed(2)}`, 0.44, 0.32, 0.22, 0.16, 1200, (g) => {
+    for (const s of [-1, 1]) {
+      const cx = s * (0.128 + 0.006 * qx), cy = 0.060 - 0.016 * q1 - 0.007 * qx;
+      const rx = 0.028 + 0.017 * q1 + 0.015 * qx, ry = 0.016 + 0.012 * q1 + 0.011 * qx;
+      g.save(); g.translate(cx, cy); g.scale(1, ry / rx);
+      const gr = g.createRadialGradient(0, 0, 0.5, 0, 0, rx);
+      gr.addColorStop(0, `rgba(228,104,92,${0.10 + 0.30 * q1 + 0.09 * qx})`); gr.addColorStop(0.62, `rgba(230,116,100,${0.06 + 0.17 * q1 + 0.05 * qx})`); gr.addColorStop(1, 'rgba(230,116,100,0)');
+      g.fillStyle = gr; g.beginPath(); g.arc(0, 0, rx, 0, 7); g.fill(); g.restore();
+    }
+  });
+}
+function l1HatTex(who) {
+  const L = L1_LOOKS[who]; if (!L.hat) return null;
+  const rx = SK.RX, ry = SK.RY, col = L.hatCol, band = L.hatBand ?? L1_INK, by0 = -ry * 0.58, tilt = L1_SHAPES[who].tilt;
+  return l1mk(`hat:${who}:front`, rx * 3.2, ry * 2.6, rx * 1.6, ry * 1.85, 1100, (g) => {
+    const by = L.hat === 'cap' ? by0 + 0.01 : by0;
+    g.translate(0, by); g.rotate(tilt); g.translate(0, -by);
+    if (L.hat === 'cap') {
+      const C = () => { g.moveTo(-rx * 1.08, by + 0.02); g.bezierCurveTo(-rx * 1.24, by - 0.17, rx * 1.1, by - 0.21, rx * 1.14, by - 0.0); g.quadraticCurveTo(0, by + 0.05, -rx * 1.08, by + 0.02); g.closePath(); };
+      l1InkUnder(g, C, 0.6);
+      g.beginPath(); C(); g.fillStyle = col; g.fill(); l1CelBand(g, C, 0.04, 0.02, '#c8bccf');
+      g.save(); g.beginPath(); C(); g.clip(); g.lineWidth = 0.004; g.strokeStyle = 'rgba(36,23,38,.35)';
+      for (const a of [-0.6, -0.2, 0.2, 0.6]) { g.beginPath(); g.moveTo(0, by - 0.13); g.lineTo(a * rx * 1.4, by + 0.03); g.stroke(); }
+      /* DET3: dashed stitch row following the dome, like a real sewn cap */
+      g.setLineDash([0.011, 0.009]); g.lineWidth = 0.0032; g.strokeStyle = 'rgba(36,23,38,.5)';
+      g.beginPath(); g.moveTo(-rx * 0.98, by - 0.008); g.quadraticCurveTo(0, by - 0.052, rx * 1.04, by - 0.010); g.stroke(); g.setLineDash([]); g.restore();
+      g.beginPath(); C(); l1InkStroke(g);
+      g.beginPath(); g.arc(0, by - 0.13, 0.016, 0, 7); l1FillInk(g, col, 0.006);
+      g.beginPath(); g.moveTo(-rx * 0.8, by + 0.02); g.quadraticCurveTo(0, by - 0.005, rx * 0.8, by + 0.02); g.lineTo(rx * 0.66, by + 0.06); g.quadraticCurveTo(0, by + 0.09, -rx * 0.66, by + 0.06); g.closePath(); l1FillInk(g, col);
+    } else if (L.hat === 'boater') {
+      const lens = (half) => { g.beginPath(); g.moveTo(-rx * 1.34, by - 0.012); g.quadraticCurveTo(0, by - 0.032 * 1.9, rx * 1.34, by - 0.012); g.quadraticCurveTo(0, by + 0.032 * 2.1, -rx * 1.34, by - 0.012); g.closePath(); l1FillInk(g, col); };
+      lens(false);
+      const C = () => { g.moveTo(-rx * 0.74, by); g.lineTo(-rx * 0.66, by - 0.125); g.lineTo(rx * 0.66, by - 0.125); g.lineTo(rx * 0.74, by); g.closePath(); };
+      l1InkUnder(g, C, 0.6);
+      g.beginPath(); C(); g.fillStyle = col; g.fill();
+      g.save(); g.beginPath(); C(); g.clip(); g.fillStyle = band; g.fillRect(-rx, by - 0.062, rx * 2, 0.042);
+      g.lineWidth = 0.004; g.strokeStyle = 'rgba(122,59,34,.45)'; for (let x = -rx * 0.7; x < rx * 0.7; x += 0.02) { g.beginPath(); g.moveTo(x, by - 0.125); g.lineTo(x + 0.01, by - 0.062); g.stroke(); } g.restore();
+      g.beginPath(); C(); l1InkStroke(g);
+      g.beginPath(); l1ell(g, 0, by - 0.125, rx * 0.66, 0.026); l1FillInk(g, col);
+      lens(true);
+    }
+  });
+}
+/* sack silhouette (body) — port of sackPts/sackFor/bodyDims, front view */
+function l1SackPts(top, bot, S) {
+  const N = 48, h = bot - top, side = (sgn) => {
+    const pts = [];
+    for (let i = 0; i <= N; i++) {
+      const u = i / N; let w;
+      if (u < S.my) { const k = u / S.my; w = S.t + (S.m - S.t) * Math.sin(k * Math.PI / 2); }
+      else { const k = (u - S.my) / (1 - S.my); w = S.m + (S.b - S.m) * (1 - Math.cos(k * Math.PI / 2)); }
+      const rs = Math.min(S.us * h, w), rb = Math.min(S.ub * h, w);
+      if (u < S.us) w -= rs * (1 - Math.sqrt(Math.max(0, 1 - Math.pow(1 - u / S.us, 2))));
+      if (u > 1 - S.ub) w -= rb * (1 - Math.sqrt(Math.max(0, 1 - Math.pow((u - 1 + S.ub) / S.ub, 2))));
+      w = Math.max(0, w);
+      pts.push([sgn * w + S.lean * (1 - u), top + u * h]);
+    }
+    return pts;
+  };
+  const R = side(1), Lf = side(-1).reverse(), hem = [];
+  for (let i = 1; i < 8; i++) { const x = R[N][0] + (Lf[0][0] - R[N][0]) * (i / 8); hem.push([x, bot + S.hem * Math.sin(Math.PI * i / 8)]); }
+  return [...R, ...hem, ...Lf];
+}
+function l1BodyTex(who) {
+  const L = L1_LOOKS[who], wd = (L.wide ?? 1) * 0.84;
+  const wt = 0.36 * wd, wb = 0.41 * wd, top = -SK.TOP, bot = SK.BOT, W = Math.max(wt, wb) * 1.3 + 0.1, ln = L1_SHAPES[who].lean;
+  const sack = L.outfit === 'overalls'
+    ? {t: wt / 2 * 1.04, m: wb / 2 * 1.05, my: 0.45, b: wb / 2 * 0.9, us: 0.17, ub: 0.14, hem: 0.004, lean: ln, fr: 0, bk: 0}
+    : {t: wt / 2 * 0.98, m: wb / 2 * 1.02, my: 0.58, b: wb / 2 * 0.9, us: 0.26, ub: 0.16, hem: 0.004, lean: ln, fr: 0, bk: 0};
+  const pts = l1SackPts(top, bot, sack);
+  return l1mk(`body:${who}:front`, W, SK.TOP + SK.BOT + 0.1, W / 2, SK.TOP + 0.04, 900, (g) => {
+    const P = () => l1poly(g, pts);
+    l1InkUnder(g, P);
+    g.beginPath(); P(); g.fillStyle = L.main; g.fill();
+    g.save(); g.beginPath(); P(); g.clip();
+    const thin = 0.0075;
+    const lineP = (pp, w = thin, col = L1_INK) => { g.beginPath(); g.moveTo(pp[0][0], pp[0][1]); for (const p of pp.slice(1)) g.lineTo(p[0], p[1]); g.lineWidth = w; g.strokeStyle = col; g.stroke(); };
+    if (L.outfit === 'overalls') {
+      for (let x = -0.3; x < 0.3; x += 0.06) lineP([[x, top], [x, 0]], 0.006, 'rgba(208,83,47,.22)');
+      for (let y = top; y < 0; y += 0.06) lineP([[-0.3, y], [0.3, y]], 0.006, 'rgba(208,83,47,.22)');
+      g.fillStyle = L.second; g.fillRect(-0.5, -0.17, 1, bot + 0.1 + 0.17); lineP([[-0.5, -0.17], [0.5, -0.17]]);
+      const strap = (x0, y0, x1, y1) => { g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.lineWidth = 0.05; g.strokeStyle = L1_INK; g.stroke(); g.lineWidth = 0.035; g.strokeStyle = L.second; g.stroke(); };
+      strap(-0.10, top + 0.19, -0.14, top + 0.0); strap(0.10, top + 0.19, 0.14, top + 0.0);
+      g.beginPath(); g.rect(-0.12, top + 0.17, 0.24, 0.23); l1FillInk(g, L.second, thin);
+      g.beginPath(); g.rect(-0.055, top + 0.23, 0.11, 0.08); g.setLineDash([0.008, 0.007]); g.lineWidth = 0.004; g.strokeStyle = '#e8c060'; g.stroke(); g.setLineDash([]);
+      for (const x of [-0.10, 0.10]) { g.beginPath(); g.arc(x, top + 0.19, 0.014, 0, 7); l1FillInk(g, L.accent, 0.005); }
+      lineP([[0, -0.1], [0, bot]], 0.005, 'rgba(36,23,38,.45)');
+    } else { /* vest: cream shirt, mustard vest, bow tie, trousers */
+      g.fillStyle = L.second; g.fillRect(-0.5, top - 0.1, 1, 0.85);
+      g.fillStyle = L.pants; g.fillRect(-0.5, -0.075, 1, bot + 0.1 + 0.075); lineP([[-0.5, -0.075], [0.5, -0.075]]);
+      const V = () => { g.moveTo(-0.5, top + 0.06); g.lineTo(-0.07, top + 0.04); g.lineTo(0, top + 0.21); g.lineTo(0.07, top + 0.04); g.lineTo(0.5, top + 0.06); g.lineTo(0.5, -0.07); g.lineTo(0.05, -0.07); g.lineTo(0, -0.04); g.lineTo(-0.05, -0.07); g.lineTo(-0.5, -0.07); g.closePath(); };
+      g.beginPath(); V(); g.fillStyle = L.main; g.fill(); g.lineWidth = thin; g.strokeStyle = L1_INK; g.stroke();
+      g.save(); g.beginPath(); V(); g.clip(); for (let x = -0.3; x < 0.3; x += 0.022) lineP([[x, top], [x, 0]], 0.003, 'rgba(36,23,38,.12)'); g.restore();
+      /* DET3: fabric folds — soft vertical shading strokes so the vest
+         is cloth, not a flat card */
+      g.lineWidth = 0.007; g.strokeStyle = 'rgba(36,23,38,0.16)';
+      for (const fx of [-0.175, 0.175]) { g.beginPath(); g.moveTo(fx, top + 0.22); g.quadraticCurveTo(fx * 1.06, top + 0.34, fx * 0.94, -0.085); g.stroke(); }
+      g.lineWidth = 0.005; g.strokeStyle = 'rgba(255,255,255,0.13)';
+      for (const fx of [-0.145, 0.145]) { g.beginPath(); g.moveTo(fx, top + 0.24); g.quadraticCurveTo(fx * 1.05, top + 0.34, fx * 0.95, -0.085); g.stroke(); }
+      /* DET3: stitched pocket flaps on the vest front */
+      for (const px of [-0.128, 0.128]) {
+        g.beginPath(); g.rect(px - 0.046, -0.150, 0.092, 0.034); g.fillStyle = L.main; g.fill(); g.lineWidth = 0.005; g.strokeStyle = L1_INK; g.stroke();
+        g.beginPath(); g.rect(px - 0.038, -0.143, 0.076, 0.020); g.setLineDash([0.007, 0.006]); g.lineWidth = 0.0032; g.strokeStyle = 'rgba(36,23,38,.6)'; g.stroke(); g.setLineDash([]);
+      }
+      /* DET3: the sheriff wears his badge on his chest too (it was
+         only on the car doors) — gold star + shine dot */
+      if (who === 'sheriff') {
+        const bx2 = -0.128, by2 = top + 0.155;
+        g.beginPath();
+        for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, r = i % 2 ? 0.011 : 0.027; const x = bx2 + Math.cos(a) * r, y = by2 + Math.sin(a) * r; i ? g.lineTo(x, y) : g.moveTo(x, y); }
+        g.closePath(); l1FillInk(g, '#c9a227', 0.0045);
+        g.beginPath(); g.arc(bx2, by2, 0.008, 0, 7); g.fillStyle = '#5a6b46'; g.fill();
+        g.beginPath(); g.arc(bx2 - 0.008, by2 - 0.010, 0.004, 0, 7); g.fillStyle = 'rgba(255,255,255,0.85)'; g.fill();
+      }
+      for (const y of [top + 0.26, top + 0.33, top + 0.4]) { g.beginPath(); g.arc(0, y, 0.009, 0, 7); l1FillInk(g, '#f4ead6', 0.004); }
+      const bx = 0;
+      g.beginPath(); g.moveTo(bx, top + 0.045); g.lineTo(bx - 0.05, top + 0.02); g.lineTo(bx - 0.05, top + 0.075); g.closePath(); l1FillInk(g, L.accent, 0.006);
+      g.beginPath(); g.moveTo(bx, top + 0.045); g.lineTo(bx + 0.05, top + 0.02); g.lineTo(bx + 0.05, top + 0.075); g.closePath(); l1FillInk(g, L.accent, 0.006);
+      g.beginPath(); g.arc(bx, top + 0.047, 0.013, 0, 7); l1FillInk(g, L.accent, 0.005);
+      lineP([[-0.5, -0.06], [0.5, -0.06]], 0.016, '#5a3a24'); g.fillStyle = '#e8c060'; g.fillRect(-0.014, -0.069, 0.028, 0.018);
+      /* DET3: trouser crease lines + centre seam (pants were a flat block) */
+      lineP([[-0.085, -0.055], [-0.085, bot - 0.004]], 0.004, 'rgba(36,23,38,0.30)');
+      lineP([[0.085, -0.055], [0.085, bot - 0.004]], 0.004, 'rgba(36,23,38,0.30)');
+      lineP([[0, -0.055], [0, bot - 0.004]], 0.003, 'rgba(255,255,255,0.10)');
+    }
+    g.restore();
+    l1CelBand(g, P, 0.035, -0.02);
+    g.beginPath(); P(); l1InkStroke(g);
+  });
+}
+/* limbs: tapered sticks (dark) / big bare arms (FACE) — one canvas, ink grown under fill */
+const L1_LIMB_W = {leg: [0.032, 0.028], shin: [0.028, 0.023], arm: [0.027, 0.023], fore: [0.023, 0.019], bigU: [0.095, 0.08], bigF: [0.082, 0.062]};
+function l1LimbTex(kind, len, skinCol) {
+  const [w, w1] = L1_LIMB_W[kind], col = (kind === 'bigU' || kind === 'bigF') ? skinCol : L1_LIMB;
+  const Wd = w + 0.13, H = len + 0.08;
+  return l1mk(`limb:${kind}:${len.toFixed(3)}:${col}`, Wd, H, Wd / 2, 0.04, 900, (g) => {
+    const seg = (grow, ox, oy, c) => {
+      g.beginPath();
+      g.moveTo(-w / 2 - grow + ox, oy); g.lineTo(w / 2 + grow + ox, oy); g.lineTo(w1 / 2 + grow + ox, len + oy); g.lineTo(-w1 / 2 - grow + ox, len + oy); g.closePath();
+      g.fillStyle = c; g.fill();
+      g.beginPath(); g.arc(ox, oy, w / 2 + grow, 0, 7); g.fill();
+      g.beginPath(); g.arc(ox, len + oy, w1 / 2 + grow, 0, 7); g.fill();
+    };
+    seg(L1_LIMB_INK * 0.6, -L1_LIMB_INK * 0.38, L1_LIMB_INK * 0.6, L1_INK);
+    seg(L1_LIMB_INK * 0.58, L1_LIMB_INK * 0.38, -L1_LIMB_INK * 0.55, L1_INK);
+    seg(0, 0, 0, col);
+    if (kind === 'fore') { /* DET3: shirt cuff band at the wrist — the forearm was a bare stick running straight into the fist */
+      g.fillStyle = '#e8dfc8'; g.fillRect(-w1 / 2 - 0.003, len - 0.030, w1 + 0.006, 0.020);
+      g.fillStyle = L1_INK; g.fillRect(-w1 / 2 - 0.003, len - 0.0325, w1 + 0.006, 0.004); g.fillRect(-w1 / 2 - 0.003, len - 0.0125, w1 + 0.006, 0.004);
+    }
+    if (kind === 'bigU') { g.beginPath(); l1ell(g, 0.012, len * 0.45, 0.058, 0.08); g.fillStyle = col; g.fill();
+      g.save(); g.beginPath(); g.rect(-0.09, -0.05, 0.19, 0.115); g.clip(); seg(0.002, 0, 0, '#ece0c6');
+      g.beginPath(); g.moveTo(-w / 2 - 0.004, 0.055); g.quadraticCurveTo(0, 0.07, w / 2 + 0.004, 0.055); g.lineWidth = 0.008; g.strokeStyle = L1_INK; g.stroke(); g.restore(); }
+    if (kind === 'bigF') { g.beginPath(); l1ell(g, 0.006, len * 0.4, 0.048, 0.062); g.fillStyle = col; g.fill(); }
+  });
+}
+/* fist hand — kit grip hand: a ball fist centred on the grip point; finger-curl
+   grooves added so the wrap over a rim/bar reads at crop size */
+function l1HandTex(big, skinCol) {
+  const r = big ? 0.048 : 0.03, col = big ? skinCol : L1_LIMB, Wd = r * 3.4 + 0.04, H = r * 3.4 + 0.1;
+  return l1mk(`hand:fist:${big}:${col}`, Wd, H, Wd / 2, r * 1.7 + 0.02, 900, (g) => {
+    g.beginPath(); g.arc(-0.004, 0.014, r + L1_LIMB_INK * 0.6, 0, 7); g.fillStyle = L1_INK; g.fill();
+    g.beginPath(); g.arc(0.004, 0.002, r + L1_LIMB_INK * 0.58, 0, 7); g.fillStyle = L1_INK; g.fill();
+    g.beginPath(); g.arc(0, 0.008, r, 0, 7); g.fillStyle = col; g.fill(); g.lineWidth = big ? 0.011 : L1_LIMB_INK; g.strokeStyle = L1_INK; g.stroke();
+    g.lineWidth = 0.0055; g.strokeStyle = 'rgba(36,23,38,0.72)';
+    for (const dx of [-0.52, 0, 0.52]) { g.beginPath(); g.arc(dx * r, 0.008 + r * 0.18, r * 0.44, Math.PI * 0.12, Math.PI * 0.88); g.stroke(); }
+    g.beginPath(); g.arc(-r * 0.72, 0.008 - r * 0.3, r * 0.34, Math.PI * 0.9, Math.PI * 1.7); g.stroke();   /* thumb curl */
+    /* DET3: knuckle highlight so the fist reads as rounded fingers, not a ball */
+    g.lineWidth = 0.004; g.strokeStyle = 'rgba(255,255,255,0.28)';
+    g.beginPath(); g.arc(0, 0.008 - r * 0.12, r * 0.62, Math.PI * 1.15, Math.PI * 1.55); g.stroke();
+  });
+}
+function l1FootTex(col) {
+  return l1mk(`foot2:front:${col}:1`, 0.26, 0.12, 0.11, 0.05, 900, (g) => {
+    const ps = [[-0.024, -0.002], [0.024, -0.002], [0.044, 0.026], [0.03, 0.034], [-0.03, 0.034], [-0.044, 0.026]];
+    g.save(); g.translate(0.004, 0.006); g.beginPath(); l1poly(g, ps); g.fillStyle = L1_INK; g.fill(); g.restore();
+    g.beginPath(); l1poly(g, ps); l1FillInk(g, col, L1_LIMB_INK);
+    /* DET3: sole band + crossed laces — the shoe was a plain dark blob */
+    g.save(); g.beginPath(); l1poly(g, ps); g.clip();
+    g.fillStyle = 'rgba(18,10,8,0.88)'; g.fillRect(-0.05, 0.0245, 0.1, 0.013);
+    g.fillStyle = 'rgba(255,255,255,0.13)'; g.fillRect(-0.05, 0.0225, 0.1, 0.0022);
+    g.strokeStyle = 'rgba(244,234,214,0.8)'; g.lineWidth = 0.0038;
+    for (const ly of [0.001, 0.0095]) {
+      g.beginPath(); g.moveTo(-0.015, ly); g.lineTo(0.015, ly + 0.005); g.stroke();
+      g.beginPath(); g.moveTo(0.015, ly); g.lineTo(-0.015, ly + 0.005); g.stroke();
+    }
+    g.restore();
+    g.beginPath(); g.moveTo(0, -0.012); g.lineTo(0, 0.004); g.lineWidth = 0.025; g.strokeStyle = col; g.stroke();
+  });
+}
+/* ---- assembly (rig.tsx Character, front view) ---- */
+const _l1unit = new THREE.PlaneGeometry(1, 1);
+const _l1mats = new Map();
+function l1Mat(p, face) {
+  const k = p.key + (face ? ':F' : ':B');
+  if (!_l1mats.has(k)) { const m = new THREE.MeshBasicMaterial({map: p.tex, alphaTest: 0.5, side: THREE.DoubleSide, toneMapped: !face}); _l1mats.set(k, m); }
+  return _l1mats.get(k);
+}
+function l1Part(p, o = {}) {
+  const m = new THREE.Mesh(_l1unit, l1Mat(p, !!o.face));
+  m.position.set(p.w / 2 - p.ax + (o.x || 0), p.ay - p.h / 2 + (o.y || 0), o.z || 0);
+  m.scale.set(p.w, p.h, 1);
+  return m;
+}
+function l1Arm(big, skinCol, z) {
+  const ua = new THREE.Group();
+  ua.add(l1Part(l1LimbTex(big ? 'bigU' : 'arm', SK.UA, skinCol), {z}));
+  const fore = new THREE.Group(); fore.position.set(0, -SK.UA, 0); ua.add(fore);
+  fore.add(l1Part(l1LimbTex(big ? 'bigF' : 'fore', SK.FA, skinCol), {z: z + 0.001}));
+  const hand = new THREE.Group(); hand.position.set(0, -SK.FA, 0); fore.add(hand);
+  hand.add(l1Part(l1HandTex(big, skinCol), {z: z + 0.002}));
+  return {group: ua, fore, hand};
+}
+function l1Leg(L, s, lift, z, far) {
+  const th = new THREE.Group();
+  const thP = l1Part(l1LimbTex('leg', SK.T, L.skin), {z}); thP.scale.y *= (1 - lift); th.add(thP);
+  th.rotation.z = s * 0.16 * (lift > 0.5 ? 1 : 0.22);
+  const shin = new THREE.Group(); shin.position.set(0, -SK.T * (1 - lift), 0); th.add(shin);
+  shin.add(l1Part(l1LimbTex('shin', SK.S, L.skin), {z: z + 0.001}));
+  const foot = new THREE.Group(); foot.position.set(0, -SK.S, 0); shin.add(foot);
+  foot.add(l1Part(l1FootTex(L.shoe ?? '#2a1d1a'), {z: z + 0.002}));
+  return th;
+}
+/* solve one arm onto a target in the character (inner) frame — rig armIK/applyGrip core */
+function l1SolveArm(arm, s, tx, ty, bend = 1) {
+  const [a, b] = l1ik(s * tx, ty, SK.SX, SK.SY, SK.UA, SK.FA, bend);   /* rig solve(): ik always in canonical +SX frame; mirroring via s on tx + render rotation */
+  arm.group.rotation.z = s * a; arm.fore.rotation.z = s * b; arm.hand.rotation.z = 0;
+}
+function buildL1Char(who, opts = {}) {
+  const L = L1_LOOKS[who], S = opts.S ?? 1.3, big = !!L.bigArms, ex = L1_EXPR[opts.expr ?? 'neutral'];
+  const seated = !!opts.seated, hipY = seated ? 0 : (SK.T + SK.S + SK.FH);
+  const root = new THREE.Group();
+  const inner = new THREE.Group(); inner.scale.set(S, S, S); root.add(inner);
+  const hips = new THREE.Group(); hips.position.y = hipY; inner.add(hips);
+  if (!seated) { /* kit blob contact shadow */
+    const blob = new THREE.Mesh(new THREE.CircleGeometry(1, 28), new THREE.MeshBasicMaterial({color: 0x000000, transparent: true, opacity: 0.26, depthWrite: false}));
+    blob.rotation.x = -Math.PI / 2; blob.position.y = 0.006; blob.scale.set(0.27, 0.15, 1); inner.add(blob);
+  }
+  const lift = seated ? 0.82 : 0;
+  const legL = l1Leg(L, -1, lift, 0, true); legL.position.set(-SK.HX, 0, 0); hips.add(legL);
+  const legR = l1Leg(L, 1, lift, 0.0004, false); legR.position.set(SK.HX, 0, 0.0004); hips.add(legR);
+  const torso = new THREE.Group(); hips.add(torso);
+  torso.add(l1Part(l1BodyTex(who), {z: 0.012}));
+  /* V3 fix: big arms/hands take the look's OWN skin colour — passing L1_FACE
+     (near-white) made the sheriff's arms read as white bandages in shot C */
+  const armL = l1Arm(big, L.skin ?? L1_FACE, 0.02); armL.group.position.set(-SK.SX, SK.SY, 0.02); torso.add(armL.group);
+  const armR = l1Arm(big, L.skin ?? L1_FACE, 0.026); armR.group.position.set(SK.SX, SK.SY, 0.026); torso.add(armR.group);
+  const turn = opts.turn ?? 0.22, look = opts.look ?? 0.3;
+  const neck = new THREE.Group(); neck.position.set(0, SK.NECK, 0.036); torso.add(neck);
+  const headG = new THREE.Group(); headG.position.set(0, SK.HC, 0); neck.add(headG);
+  headG.add(l1Part(l1HeadTex(who), {face: true}));
+  const faceG = new THREE.Group(); faceG.position.set(0.16 * turn, 0, 0.002); faceG.scale.set(1 - 0.22 * Math.abs(turn), 1, 1); headG.add(faceG);
+  const cheekAmp = opts.expr === 'happy' ? 0.55 : 0.12;
+  faceG.add(l1Part(l1CheekTex(cheekAmp), {z: 0.0008, face: true}));
+  faceG.add(l1Part(l1EyesTex(ex.e), {x: look * 0.024, y: -0.004, z: 0.001, face: true}));
+  faceG.add(l1Part(l1BrowsTex(ex.b), {x: look * 0.014, y: 0.066, z: 0.0015, face: true}));
+  faceG.add(l1Part(l1MouthTex(ex.m), {x: look * 0.016, y: -0.112, z: 0.001, face: true}));
+  faceG.add(l1Part(l1AccTex(who), {z: 0.002, face: true}));
+  const hat = l1HatTex(who); if (hat) headG.add(l1Part(hat, {z: 0.006}));
+  headG.rotation.z = opts.headTilt ?? 0.03;
+  return {group: root, inner, hips, armL, armR, headG, who, S};
+}
+/* hero + fleet drivers: the kit `man` (flat cap, mustache, overalls, big arms), seated */
+function buildL1DriverSeated() {
+  return buildL1Char('man', {seated: true, expr: 'determined', S: 1.42, turn: 0.22, look: 0.3, headTilt: 0.02});
+}
+/* bridge spotter/flagman: the kit `youngman`, full body, both hands gripping a flag pole */
+let SPOTTER = null;
+function buildL1Spotter() {
+  const c = buildL1Char('youngman', {seated: false, expr: 'happy', S: 1.3, turn: -0.28, look: -0.45, headTilt: -0.02});
+  /* flag pole in his plane at local x +0.30 (inner frame), ground to 2.0 m */
+  const poleTex = l1mk('flagpole', 0.09, 2.06, 0.045, 0.03, 600, (g) => {
+    g.fillStyle = L1_INK; g.fillRect(-0.026, -0.006, 0.052, 2.02);
+    g.fillStyle = '#6b4423'; g.fillRect(-0.028, 0, 0.056, 2.0);
+    g.fillStyle = 'rgba(255,255,255,0.18)'; g.fillRect(-0.014, 0, 0.008, 2.0);
+  });
+  const pole = l1Part(poleTex, {x: 0.30, y: -0.395 + 1.0, z: 0.014}); c.inner.add(pole);
+  const flagTex = l1mk('flag:orange', 0.68, 0.46, 0.03, 0.23, 700, (g) => {
+    const P = () => { g.moveTo(0, -0.19); g.quadraticCurveTo(0.3, -0.26, 0.62, -0.15); g.quadraticCurveTo(0.64, 0.02, 0.6, 0.14); g.quadraticCurveTo(0.3, 0.05, 0, 0.17); g.closePath(); };
+    l1InkUnder(g, P, 0.7);
+    g.beginPath(); P(); g.fillStyle = '#d0532f'; g.fill();
+    g.save(); g.beginPath(); P(); g.clip();
+    g.fillStyle = 'rgba(255,255,255,0.16)'; g.beginPath(); g.ellipse(0.16, -0.05, 0.07, 0.16, 0.3, 0, 7); g.fill();
+    g.fillStyle = 'rgba(36,23,38,0.16)'; g.beginPath(); g.ellipse(0.42, 0.02, 0.06, 0.15, 0.3, 0, 7); g.fill();
+    g.restore();
+    g.beginPath(); P(); l1InkStroke(g, 0.011);
+    g.beginPath(); g.arc(0.3, -0.02, 0.055, 0, 7); g.fillStyle = '#f4ead6'; g.fill(); l1InkStroke(g, 0.007);
+  });
+  const flag = l1Part(flagTex, {x: 0.315, y: -0.395 + 1.76, z: 0.013}); c.inner.add(flag);
+  const fin = new THREE.Mesh(new THREE.SphereGeometry(0.035, 10, 8), new THREE.MeshBasicMaterial({color: 0xf2b234}));
+  fin.position.set(0.30, 2.02, 0.014); c.inner.add(fin);
+  /* both hands ON the pole (kit grip targets, inner/hip frame): right upper, left lower */
+  l1SolveArm(c.armR, 1, 0.30, 0.685, 1);
+  l1SolveArm(c.armL, -1, 0.30, 0.42, 1);
+  return c;
+}
+const DRIVERS = [];
+/* yaw every character to the camera (kit root behaviour), then solve the
+   drivers' arms onto the steering-wheel rim via applyGrip's parallax:
+   each rim point is slid along the camera ray onto the character plane. */
+function poseCharacters() {
+  camera.updateMatrixWorld();
+  const camPos = camera.position.clone();
+  const yawOf = (wp) => Math.atan2(camPos.x - wp.x, camPos.z - wp.z);
+  const quatYaw = (q) => Math.atan2(2 * (q.w * q.y + q.x * q.z), 1 - 2 * (q.y * q.y + q.x * q.x));
+  for (const d of DRIVERS) {
+    const grp = d.char.group;
+    grp.updateWorldMatrix(true, false);
+    const wp = new THREE.Vector3(); grp.getWorldPosition(wp);
+    const tq = new THREE.Quaternion(); d.truck.getWorldQuaternion(tq);
+    grp.rotation.y = yawOf(wp) - quatYaw(tq);
+    grp.updateWorldMatrix(true, true);
+    d.wheel.updateWorldMatrix(true, false);
+    const rimW = [68, 112].map(deg => { const a = deg * Math.PI / 180; return new THREE.Vector3(Math.cos(a) * 0.40, Math.sin(a) * 0.40, 0).applyMatrix4(d.wheel.matrixWorld); });
+    const nrm = new THREE.Vector3(0, 0, 1).applyQuaternion(grp.getWorldQuaternion(new THREE.Quaternion())).normalize();
+    const tg = rimW.map(G => {
+      const dir = G.clone().sub(camPos), den = dir.dot(nrm);
+      let P = G.clone();
+      if (Math.abs(den) > 1e-6) { const t = wp.clone().sub(camPos).dot(nrm) / den; P = camPos.clone().add(dir.multiplyScalar(t)); }
+      return d.char.inner.worldToLocal(P.clone());
+    });
+    tg.sort((a, b) => a.x - b.x);
+    l1SolveArm(d.char.armL, -1, tg[0].x, tg[0].y, 1);
+    l1SolveArm(d.char.armR, 1, tg[1].x, tg[1].y, 1);
+    grp.updateWorldMatrix(true, true);
+    if (d.num === '01') {
+      const proj = (v) => { const p = v.clone().project(camera); return [(p.x * 0.5 + 0.5) * 1080, (0.5 - p.y * 0.5) * 1920]; };
+      const hL = new THREE.Vector3(), hR = new THREE.Vector3(), hd = new THREE.Vector3();
+      d.char.armL.hand.getWorldPosition(hL); d.char.armR.hand.getWorldPosition(hR); d.char.headG.getWorldPosition(hd);
+      const sL = proj(hL), sR = proj(hR), rL = proj(rimW[0]), rR = proj(rimW[1]);
+      const gapL = Math.min(Math.hypot(sL[0] - rL[0], sL[1] - rL[1]), Math.hypot(sL[0] - rR[0], sL[1] - rR[1]));
+      const gapR = Math.min(Math.hypot(sR[0] - rL[0], sR[1] - rL[1]), Math.hypot(sR[0] - rR[0], sR[1] - rR[1]));
+      const hp = proj(hd);
+      console.log(`GRIP01 screenGapPx L=${gapL.toFixed(1)} R=${gapR.toFixed(1)} gap3d L=${hL.distanceTo(rimW[0]).toFixed(3)}/${hL.distanceTo(rimW[1]).toFixed(3)} R=${hR.distanceTo(rimW[0]).toFixed(3)}/${hR.distanceTo(rimW[1]).toFixed(3)}`);
+      console.log(`CHAR_PX driverHead ${hp[0].toFixed(0)} ${hp[1].toFixed(0)}`);
+    }
+  }
+  if (SPOTTER) {
+    const grp = SPOTTER.group;
+    grp.updateWorldMatrix(true, false);
+    const wp = new THREE.Vector3(); grp.getWorldPosition(wp);
+    grp.rotation.y = yawOf(wp);
+    grp.updateWorldMatrix(true, true);
+    const hd = new THREE.Vector3(); SPOTTER.headG.getWorldPosition(hd);
+    const p = hd.clone().project(camera);
+    console.log(`CHAR_PX spotterHead ${((p.x * 0.5 + 0.5) * 1080).toFixed(0)} ${((0.5 - p.y * 0.5) * 1920).toFixed(0)}`);
+    const fL = new THREE.Vector3(), fR = new THREE.Vector3();
+    SPOTTER.armL.hand.getWorldPosition(fL); SPOTTER.armR.hand.getWorldPosition(fR);
+    console.log(`SPOTTER hands world L(${fL.x.toFixed(2)},${fL.y.toFixed(2)},${fL.z.toFixed(2)}) R(${fR.x.toFixed(2)},${fR.y.toFixed(2)},${fR.z.toFixed(2)}) base(${wp.x.toFixed(2)},${wp.y.toFixed(2)},${wp.z.toFixed(2)})`);
+  }
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+/* ================================================================
+   THE STEERING-WHEEL SPIKE — original story, 60.48s, 1814 frames.
+   Narration = master clock (voice/words.json, 160 words, N1 voice:
+   MiniMax casper_1_25x @ speed 118, stem conformed to exactly
+   60.480s, every line inside its beat window).
+   NO baked-in captions / logos / text — the only in-frame text is
+   the crash-counter number (story prop). Caption zone = bottom
+   ~450px kept clear of faces and key action.
+   Style: flat L1 kit characters inside the lit 3D toon world
+   (same engine/look as the tree film).
+   ================================================================ */
+const FILM = {"dur": 60.48, "totalFrames": 1814, "captions": []};
+const TOTALF = FILM.totalFrames;
+/* beat frame ranges (cuts at narration-gap midpoints) */
+const B = {
+  hook:  [0, 110],     problem: [111, 266],  belts:  [267, 373],
+  brakes:[374, 536],   night:   [537, 772],  crowd:  [773, 917],
+  sign:  [918, 1099],  counter: [1100, 1197], paradox:[1198, 1466],
+  gap:   [1467, 1555], yellow:  [1556, 1660], payoff: [1661, 1813],
+};
+/* word-synced event frames (from words.json @30fps) */
+const F_SPIKE_REVEAL = 16;   /* "a spike" 0.43-0.74s */
+const F_DIE = 94;            /* "die." sting */
+const F_FITTED = 645;        /* L05 "fitted" — first spike lands */
+const F_INSANE = 845;        /* "Are you insane?" */
+const F_MONTH = 900;         /* "Give it a month." lands */
+const F_TWENTY = 1028;       /* "Twenty years" */
+const F_ZERO = 1084;         /* "zero." */
+const F_TICK1 = 1110;        /* "One" */
+const F_TICK2 = 1163;        /* "two." */
+const F_TICK30 = 1180;       /* "thirty." */
+const F_YELLOW = 1574;       /* "yellow light" */
+const F_BACK = 1775;         /* "back." — hold after */
+const _smooth01 = (x) => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); };
+const _clamp01 = (x) => Math.min(1, Math.max(0, x));
+/* keyframe track: smoothstep between keys; keys = [[f, v...], ...] */
+function track(keys, f) {
+  if (f <= keys[0][0]) return keys[0].slice(1);
+  for (let i = 0; i < keys.length - 1; i++) {
+    const a = keys[i], b = keys[i + 1];
+    if (f <= b[0]) { const u = _smooth01((f - a[0]) / (b[0] - a[0])); return a.slice(1).map((v, j) => v + (b[j + 1] - v) * u); }
+  }
+  return keys[keys.length - 1].slice(1);
+}
+/* linear track (constant-velocity segments) for the car path */
+function linTrack(keys, f) {
+  if (f <= keys[0][0]) return keys[0].slice(1);
+  for (let i = 0; i < keys.length - 1; i++) {
+    const a = keys[i], b = keys[i + 1];
+    if (f <= b[0]) { const u = (f - a[0]) / (b[0] - a[0]); return a.slice(1).map((v, j) => v + (b[j + 1] - v) * u); }
+  }
+  return keys[keys.length - 1].slice(1);
+}
+
+/* ---------------- captions: clause line, spoken word in amber (fish-nine system) ---------------- */
+const capCanvas = document.createElement('canvas'); capCanvas.width = 1024; capCanvas.height = 288;
+const capCtx = capCanvas.getContext('2d');
+const capTex = new THREE.CanvasTexture(capCanvas); capTex.colorSpace = THREE.SRGBColorSpace;
+const capScene = new THREE.Scene();
+const capCam = new THREE.OrthographicCamera(-W / 2, W / 2, H / 2, -H / 2, 0.1, 10); capCam.position.z = 5;
+const capPlane = new THREE.Mesh(new THREE.PlaneGeometry(1024, 288), new THREE.MeshBasicMaterial({map: capTex, transparent: true, depthTest: false}));
+capPlane.position.set(0, -H / 2 + 185, 0); capScene.add(capPlane);
+function drawCaption(t) {
+  const caps = FILM.captions;
+  let cur = null;
+  for (const c of caps) { if (t >= c.s && t <= c.e + 0.07) { cur = c; break; } if (c.s > t) break; }
+  capCtx.clearRect(0, 0, 1024, 288);
+  if (!cur) { capTex.needsUpdate = true; capPlane.scale.setScalar(1); return; }
+  const line = caps.filter(c => c.c === cur.c);
+  capCtx.font = '900 60px Arial, sans-serif';
+  capCtx.textAlign = 'left'; capCtx.textBaseline = 'middle'; capCtx.lineJoin = 'round';
+  const spaceW = capCtx.measureText(' ').width;
+  const rows = [[]]; let rowW = 0;
+  for (const c of line) {
+    const wpx = capCtx.measureText(c.w).width;
+    if (rows[rows.length - 1].length && rowW + spaceW + wpx > 950) { rows.push([]); rowW = 0; }
+    if (rows[rows.length - 1].length) rowW += spaceW;
+    rowW += wpx; rows[rows.length - 1].push({c, wpx});
+  }
+  const y0 = 144 - (rows.length - 1) * 42;
+  rows.forEach((row, ri) => {
+    const total = row.reduce((a, r) => a + r.wpx, 0) + spaceW * (row.length - 1);
+    let x = 512 - total / 2; const y = y0 + ri * 84;
+    for (const r of row) {
+      capCtx.lineWidth = 15; capCtx.strokeStyle = '#000';
+      capCtx.strokeText(r.c.w, x, y);
+      capCtx.fillStyle = r.c === cur ? '#ffd23a' : '#ffffff';
+      capCtx.fillText(r.c.w, x, y);
+      x += r.wpx + spaceW;
+    }
+  });
+  capTex.needsUpdate = true;
+  capPlane.scale.setScalar(1 + 0.10 * Math.exp(-(t - cur.s) * 9));
+}
+
+/* signed distance between two Box3 (negative = -penetration depth) */
+function boxPairSigned(a, b) {
+  const dx = Math.max(b.min.x - a.max.x, a.min.x - b.max.x);
+  const dy = Math.max(b.min.y - a.max.y, a.min.y - b.max.y);
+  const dz = Math.max(b.min.z - a.max.z, a.min.z - b.max.z);
+  if (dx < 0 && dy < 0 && dz < 0) return Math.max(dx, dy, dz);
+  return Math.hypot(Math.max(dx, 0), Math.max(dy, 0), Math.max(dz, 0));
+}
+
+function build() {
+
+/* local-capture scale (GH render passes no param -> full 1080x1920) */
+const _sc = parseFloat(new URLSearchParams(location.search).get('scale') || '1');
+if (_sc !== 1) renderer.setSize(Math.round(W * _sc), Math.round(H * _sc));
+
+const vehSys = createVehicleSystem(THREE, RoundedBoxGeometry, {rnd, canvasTex, steelTexture: TEX['rusty_metal_04_diff']});
+
+const lerp = (a, b, u) => a + (b - a) * u;
+const clamp01 = (x) => Math.min(1, Math.max(0, x));
+const inB = (f, r) => f >= r[0] && f <= r[1];
+const ease = (x) => { x = clamp01(x); return x * x * (3 - 2 * x); };
+
+/* ---------------- looks ----------------
+   CHIEF = look key 'sheriff' (the kit body painter draws the gold
+   badge star only for that key) restyled as a traffic chief: navy
+   uniform + navy cap + moustache + big arms. Same instance every
+   beat -> recognisable throughout. DRIVER = kit 'man'. */
+L1_LOOKS.sheriff = {skin: '#f2d6bd', hair: '#2a1f1a', hairStyle: 'part', hat: 'cap', hatCol: '#274b73', outfit: 'vest', main: '#274b73', second: '#aebfd4', accent: '#c9a227', bigArms: true, mustache: true, wide: 1.15, pants: '#1d3350', shoe: '#2a1d1a'};
+L1_SHAPES.sheriff = {...L1_SHAPES.man};
+L1_LOOKS.planter = {skin: '#f0d2b6', hair: '#2a1f1a', hairStyle: 'slick', hat: 'cap', hatCol: '#c23b2e', outfit: 'vest', main: '#2f7d7a', second: '#f4ead6', accent: '#c23b2e', pants: '#4a4238', shoe: '#3a2620'};
+L1_SHAPES.planter = {...L1_SHAPES.youngman};
+L1_LOOKS.workerA = {skin: '#e8c39a', hair: '#1d1512', hairStyle: 'part', hat: 'cap', hatCol: '#2f5d8a', outfit: 'overalls', main: '#e8e0cc', second: '#7a4a2a', accent: '#f2b234', bigArms: true, wide: 1.1, shoe: '#3a2620'};
+L1_SHAPES.workerA = {...L1_SHAPES.man};
+L1_LOOKS.workerB = {skin: '#c98d5f', hair: '#120d0b', hairStyle: 'slick', hat: 'cap', hatCol: '#b8860b', outfit: 'vest', main: '#8a4a3a', second: '#efe6d0', accent: '#2f6f73', pants: '#3d4457', shoe: '#2a1d1a'};
+L1_SHAPES.workerB = {...L1_SHAPES.youngman};
+L1_LOOKS.citizenC = {skin: '#e9c8a4', hair: '#3a2417', hairStyle: 'part', hat: 'boater', hatCol: '#7a9a52', hatBand: '#274b73', outfit: 'vest', main: '#946b2d', second: '#f4ead6', accent: '#7a2d2d', pants: '#44503c', shoe: '#3a2620'};
+L1_SHAPES.citizenC = {...L1_SHAPES.youngman};
+/* extra expressions (eyes/brows/mouth kinds all exist in the kit) */
+L1_EXPR.calm = {e: 'lid', b: 'flat', m: 'smile'};
+L1_EXPR.smug = {e: 'lid', b: 'up', m: 'smile'};
+L1_EXPR.worried = {e: 'wide', b: 'up', m: 'line'};
+L1_EXPR.angry = {e: 'lid', b: 'angry', m: 'line'};
+L1_EXPR.proud = {e: 'happy', b: 'up', m: 'smile'};
+
+/* swap a character's face expression live (faceG children:
+   0 cheek, 1 eyes, 2 brows, 3 mouth, 4 accessory) */
+function setExpr(c, key) {
+  if (c._expr === key) return; c._expr = key;
+  const ex = L1_EXPR[key]; if (!ex) return;
+  const faceG = c.headG.children.find(g => g.children.length >= 5);
+  if (!faceG) return;
+  faceG.children[1].material = l1Mat(l1EyesTex(ex.e), true);
+  faceG.children[2].material = l1Mat(l1BrowsTex(ex.b), true);
+  faceG.children[3].material = l1Mat(l1MouthTex(ex.m), true);
+}
+/* yaw a standing character toward the camera (+ capped staging offset) */
+const _cv = new THREE.Vector3();
+function yawChar(c, off = 0) {
+  c.group.getWorldPosition(_cv);
+  c.group.rotation.y = Math.atan2(camera.position.x - _cv.x, camera.position.z - _cv.z) + Math.max(-0.55, Math.min(0.55, off));
+}
+/* woven seatbelt band across a character's chest (child of torso) */
+const beltTexC = canvasTex(128, 128, (g) => {
+  g.fillStyle = '#2e3440'; g.fillRect(0, 0, 128, 128);
+  g.strokeStyle = 'rgba(255,255,255,0.20)'; g.lineWidth = 3;
+  for (let i = -128; i < 256; i += 12) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i + 128, 128); g.stroke(); g.beginPath(); g.moveTo(i + 128, 0); g.lineTo(i, 128); g.stroke(); }
+  g.fillStyle = '#c8ccd4'; g.fillRect(44, 96, 40, 26);
+}, {srgb: true});
+function addBelt(c) {
+  const torso = c.hips.children[2];
+  const belt = new THREE.Mesh(new THREE.PlaneGeometry(0.13, 0.66),
+    new THREE.MeshBasicMaterial({map: beltTexC, transparent: true, side: THREE.DoubleSide}));
+  belt.position.set(0.03, 0.26, 0.045); belt.rotation.z = -0.62;
+  torso.add(belt); belt.visible = false;
+  return belt;
+}
+/* the SPIKE — brushed-metal cone on a base disc; geometry pre-rotated
+   so the tip points along +Z of the spike group's local frame */
+/* ENH3 (2026-12-08): BRUSHED steel — the flat standard material read
+   as a faint grey sliver through the glass in the B1/B12 side
+   framings. Canvas ring-banding (fine horizontal lines = turned /
+   brushed metal) drives roughnessMap + bumpMap so the cone catches a
+   broken highlight along its shaft; metalness up, env intensity up.
+   Length/position untouched — the verified air gaps stand. */
+const spikeBrushTex = canvasTex(128, 128, (g, w, h) => {
+  g.fillStyle = '#8c8c8c'; g.fillRect(0, 0, w, h);
+  for (let y = 0; y < h; y += 2) { g.fillStyle = `rgba(${Math.random() > 0.5 ? '215,215,215' : '88,88,88'},${0.25 + Math.random() * 0.3})`; g.fillRect(0, y, w, 1); }
+});
+spikeBrushTex.wrapS = spikeBrushTex.wrapT = THREE.RepeatWrapping;
+const spikeMetal = new THREE.MeshStandardMaterial({color: 0xe9eef4, metalness: 0.92, roughness: 0.38, roughnessMap: spikeBrushTex, bumpMap: spikeBrushTex, bumpScale: 0.25, envMapIntensity: 1.6});
+const spikeBaseM = new THREE.MeshStandardMaterial({color: 0x8f959e, metalness: 0.85, roughness: 0.45, envMapIntensity: 0.7});
+function buildSpike(len = 0.30, rad = 0.048) {
+  const g = new THREE.Group();
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(rad + 0.014, rad + 0.022, 0.025, 20), spikeBaseM);
+  base.rotation.x = Math.PI / 2; g.add(base);
+  const coneGeo = new THREE.ConeGeometry(rad, len, 20); coneGeo.rotateX(Math.PI / 2); coneGeo.translate(0, 0, len / 2 + 0.01);
+  const cone = new THREE.Mesh(coneGeo, spikeMetal); cone.castShadow = true; g.add(cone);
+  const collar = new THREE.Mesh(new THREE.CylinderGeometry(rad * 0.85, rad * 0.95, 0.03, 20), spikeBaseM);
+  collar.rotation.x = Math.PI / 2; collar.position.z = 0.02; g.add(collar);
+  return g;
+}
+/* aim a spike group from a vehicle's steering wheel toward its driver */
+const _wv = new THREE.Vector3(), _sv = new THREE.Vector3(), _av = new THREE.Vector3();
+function aimSpike(spike, veh) {
+  veh.updateMatrixWorld(true);
+  veh.userData.wheel.getWorldPosition(_wv);
+  _sv.copy(veh.userData.driverSeat); _sv.y += 0.38; veh.localToWorld(_sv);   /* aim at the CHEST, not the lap — the brief's own words, and it lifts the cone into the rim opening where it reads */
+  _av.copy(_sv).sub(_wv); _av.y *= 0.85; _av.normalize();
+  spike.position.copy(_wv).addScaledVector(_av, 0.03);
+  spike.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), _av);
+}
+/* crash-counter number textures (the ONLY text allowed in frame) */
+function numTex(txt) {
+  return canvasTex(512, 320, (g, w, h) => {
+    g.clearRect(0, 0, w, h);
+    g.font = '900 230px Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.lineWidth = 26; g.strokeStyle = '#120d16'; g.lineJoin = 'round';
+    g.strokeText(txt, w / 2, h / 2 + 8);
+    g.fillStyle = '#fdf6df'; g.fillText(txt, w / 2, h / 2 + 8);
+  }, {srgb: true});
+}
+
+/* ================= ENVIRONMENT (day / night) ================= */
+const DAY_FOG = new THREE.Color(0xa7bccb), NIGHT_FOG = new THREE.Color(0x101c2e);
+const hemi = scene.children.find(o => o.isHemisphereLight);
+function applyEnv(night, sunI = null, sunCol = null) {
+  skyMat.uniforms.uNight.value = night;
+  scene.fog.color.copy(DAY_FOG).lerp(NIGHT_FOG, night);
+  sun.intensity = sunI !== null ? sunI : lerp(3.0, 0.22, night);
+  if (sunCol) sun.color.copy(sunCol); else sun.color.setHex(0xffdfae).lerp(new THREE.Color(0x8fb4e8), night);
+  fill.intensity = lerp(0.35, 0.10, night);
+  rim.intensity = lerp(0.5, 0.12, night);
+  if (hemi) hemi.intensity = lerp(0.35, 0.16, night);
+  scene.environmentIntensity = lerp(0.55, 0.10, night);
+  renderer.toneMappingExposure = lerp(1.05, 0.52, night);   /* the PMREM sky env keeps unlit/toon surfaces bright — exposure is what actually makes night read as night */
+  lampPoolMat.opacity = night * 0.34;
+  lampHeadMat.color.setHex(0x8a8d90).lerp(new THREE.Color(0xffc37a), night);
+  for (const pl of nightLights) pl.intensity = night * 60;
+}
+
+/* ================= CITY ================= */
+const ROAD_Y = 0.03;
+/* ground: pale city concrete */
+const groundMat = new THREE.MeshStandardMaterial({map: canvasTex(256, 256, (g) => {
+  g.fillStyle = '#9aa0a2'; g.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 2600; i++) { g.fillStyle = `rgba(${Math.random() > 0.5 ? '255,255,255' : '20,20,30'},${Math.random() * 0.05})`; g.fillRect(Math.random() * 256, Math.random() * 256, 2, 2); }
+  g.strokeStyle = 'rgba(40,40,48,0.35)'; g.lineWidth = 3; g.strokeRect(0, 0, 256, 256);
+}, {srgb: true, repeat: [60, 60]}), roughness: 0.96});
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(420, 420), groundMat);
+ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+
+/* roads: matte asphalt PBR + clear lane paint */
+const roadMat = pbr('asphalt_06', {rx: 2, ry: 160, env: 0.3});
+const roadMain = new THREE.Mesh(new THREE.PlaneGeometry(7.4, 340), roadMat);
+roadMain.rotation.x = -Math.PI / 2; roadMain.position.set(0, ROAD_Y, -40); roadMain.receiveShadow = true; scene.add(roadMain);
+const roadCross = new THREE.Mesh(new THREE.PlaneGeometry(340, 7.4), pbr('asphalt_06', {rx: 160, ry: 2, env: 0.3}));
+roadCross.rotation.x = -Math.PI / 2; roadCross.position.set(0, ROAD_Y + 0.001, -40); roadCross.receiveShadow = true; scene.add(roadCross);
+const paintY = new THREE.MeshStandardMaterial({color: 0xd8b93a, roughness: 0.85});
+const paintW = new THREE.MeshStandardMaterial({color: 0xe8e6df, roughness: 0.85});
+function paintDash(w, l, mat, x, z, rotY = 0) {
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, l), mat);
+  m.rotation.x = -Math.PI / 2; m.rotation.z = rotY; m.position.set(x, ROAD_Y + 0.006, z); scene.add(m); return m;
+}
+for (let z = -205; z < 125; z += 6) { if (z > -47 && z < -33) continue; paintDash(0.18, 3, paintY, 0, z); }
+for (let x = -170; x < 170; x += 6) { if (x > -6 && x < 6) continue; paintDash(0.18, 3, paintY, x, -40, Math.PI / 2); }
+paintDash(0.14, 330, paintW, -3.55, -40); paintDash(0.14, 330, paintW, 3.55, -40);
+paintDash(330, 0.14, paintW, 0, -43.55); paintDash(330, 0.14, paintW, 0, -36.45);
+/* stop line + crosswalk at the intersection (south approach) */
+paintDash(3.4, 0.5, paintW, 1.85, -35.2);
+for (let i = 0; i < 5; i++) paintDash(0.55, 2.6, paintW, -2.9 + i * 1.45, -33.6);
+/* sidewalks */
+const walkMat = new THREE.MeshStandardMaterial({map: canvasTex(256, 256, (g) => {
+  g.fillStyle = '#b9bcbe'; g.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 1800; i++) { g.fillStyle = `rgba(30,30,40,${Math.random() * 0.05})`; g.fillRect(Math.random() * 256, Math.random() * 256, 2, 2); }
+  g.strokeStyle = 'rgba(60,60,66,0.5)'; g.lineWidth = 4; g.strokeRect(0, 0, 256, 256);
+}, {srgb: true, repeat: [2, 40]}), roughness: 0.95});
+for (const sx of [-1, 1]) {
+  const sw = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.15, 300), walkMat);
+  sw.position.set(sx * 4.7, 0.075, -40); sw.receiveShadow = true; scene.add(sw);
+  const sw2 = new THREE.Mesh(new THREE.BoxGeometry(300, 0.15, 1.9), walkMat);
+  sw2.position.set(0, 0.075, -40 + sx * 4.7); sw2.receiveShadow = true; scene.add(sw2);
+}
+const WALK_Y = 0.15;
+
+/* buildings — canvas brick / concrete / stone with window grids */
+function buildingTex(kind, base, winCol) {
+  return canvasTex(512, 512, (g, w, h) => {
+    g.fillStyle = base; g.fillRect(0, 0, w, h);
+    if (kind === 'brick') {
+      g.strokeStyle = 'rgba(60,25,18,0.35)'; g.lineWidth = 2;
+      for (let y = 0; y < h; y += 16) { g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); for (let x = ((y / 16) % 2) * 32; x < w; x += 64) { g.beginPath(); g.moveTo(x, y); g.lineTo(x, y + 16); g.stroke(); } }
+    } else if (kind === 'stone') {
+      g.strokeStyle = 'rgba(70,64,54,0.4)'; g.lineWidth = 3;
+      for (let y = 0; y < h; y += 42) { g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); }
+      for (let x = 0; x < w; x += 84) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke(); }
+    } else {
+      for (let i = 0; i < 1500; i++) { g.fillStyle = `rgba(40,40,46,${Math.random() * 0.05})`; g.fillRect(Math.random() * w, Math.random() * h, 3, 3); }
+    }
+    for (let ry = 0; ry < 6; ry++) for (let rx = 0; rx < 5; rx++) {
+      const x = 34 + rx * 92, y = 30 + ry * 80;
+      g.fillStyle = '#2c3542'; g.fillRect(x, y, 56, 48);
+      g.fillStyle = winCol; g.fillRect(x + 4, y + 4, 48, 40);
+      g.fillStyle = 'rgba(255,255,255,0.25)'; g.fillRect(x + 4, y + 4, 48, 12);
+      g.strokeStyle = 'rgba(20,18,24,0.6)'; g.lineWidth = 3; g.beginPath(); g.moveTo(x + 28, y); g.lineTo(x + 28, y + 48); g.stroke();
+    }
+  }, {srgb: true});
+}
+const bMats = {
+  brick: new THREE.MeshStandardMaterial({map: buildingTex('brick', '#9a5a44', '#7d94a8'), roughness: 0.92}),
+  brick2: new THREE.MeshStandardMaterial({map: buildingTex('brick', '#8a4a3a', '#93a8b8'), roughness: 0.92}),
+  conc: new THREE.MeshStandardMaterial({map: buildingTex('conc', '#b0a894', '#7d94a8'), roughness: 0.95}),
+  conc2: new THREE.MeshStandardMaterial({map: buildingTex('conc', '#98a0a4', '#87a0b4'), roughness: 0.95}),
+  stone: new THREE.MeshStandardMaterial({map: buildingTex('stone', '#c2b498', '#8ba2b5'), roughness: 0.9}),
+};
+function building(x, z, w, h, d, mat) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+  m.position.set(x, h / 2, z); m.castShadow = true; m.receiveShadow = true; scene.add(m); return m;
+}
+/* THE OFFICE (chief's) — stone, west side, entrance facing the road */
+const office = building(-13.5, -52, 11, 13, 14, bMats.stone);
+const doorMat = new THREE.MeshStandardMaterial({color: 0x4a3423, roughness: 0.7});
+const door = box(1.7, 3.1, 0.18, doorMat, -7.9, 1.7, -52, scene);
+const canopy = box(3.4, 0.18, 2.2, new THREE.MeshStandardMaterial({color: 0x274b73, roughness: 0.6}), -7.6, 3.5, -52, scene);
+/* ENH4a (2026-12-08): the entrance steps get their own CONCRETE —
+   bMats.stone carries the office's window-grid texture, which is
+   what made the steps read as flat slabs. Cast-concrete canvas
+   (aggregate speckle + one formwork seam) + a dark nosing strip on
+   each tread edge so the three steps read as steps. */
+const stepMat = new THREE.MeshStandardMaterial({map: canvasTex(256, 256, (g, w, h) => {
+  g.fillStyle = '#8f8b84'; g.fillRect(0, 0, w, h);
+  for (let i = 0; i < 5200; i++) { const v = 105 + (Math.random() * 75) | 0; g.fillStyle = `rgba(${v},${v},${v - 6},${0.16 + Math.random() * 0.2})`; g.fillRect(Math.random() * w, Math.random() * h, 2, 2); }
+  g.strokeStyle = 'rgba(52,50,46,0.5)'; g.lineWidth = 2; g.beginPath(); g.moveTo(0, 128); g.lineTo(w, 128); g.stroke();
+  g.strokeStyle = 'rgba(255,255,255,0.10)'; g.lineWidth = 1; g.beginPath(); g.moveTo(0, 132); g.lineTo(w, 132); g.stroke();
+}), roughness: 0.95});
+const nosingMat = new THREE.MeshStandardMaterial({color: 0x3f3d38, roughness: 0.8});
+box(0.5, 0.15, 2.6, stepMat, -6.95, 0.075, -52, scene);
+box(0.5, 0.30, 2.6, stepMat, -7.45, 0.15, -52, scene);
+box(0.5, 0.45, 2.6, stepMat, -7.95, 0.225, -52, scene);
+box(0.05, 0.025, 2.6, nosingMat, -6.72, 0.145, -52, scene);
+box(0.05, 0.025, 2.6, nosingMat, -7.22, 0.295, -52, scene);
+box(0.05, 0.025, 2.6, nosingMat, -7.72, 0.445, -52, scene);
+const STEP_TOP = 0.45, STEP_X = -7.95;
+/* the chief's standing spot for office beats: at the FOOT of the steps.
+   On the top step his billboard plane crosses the office wall (x=-8.0)
+   and the door slab — measured slice in the B2/B6 stills. */
+const CHIEF_X = -6.6, CHIEF_Z = -50.6;
+/* other buildings */
+building(-13, -80, 10, 18, 12, bMats.brick);
+building(-12.5, -24, 9, 11, 11, bMats.conc);
+building(-13.5, 4, 11, 21, 12, bMats.brick2);
+building(-12, -106, 9, 15, 11, bMats.conc2);
+building(13, -68, 10, 16, 12, bMats.conc);
+building(13.5, -58, 11, 12, 10, bMats.brick);
+building(13, 10, 10, 19, 12, bMats.conc2);
+building(12.5, -98, 9, 14, 11, bMats.brick2);
+building(-17, -54, 9, 14, 10, bMats.conc);
+building(17, -54, 9, 17, 10, bMats.brick);
+building(-20, 26, 12, 16, 10, bMats.conc2);
+building(20, 26, 12, 13, 10, bMats.brick);
+/* GARAGE (east side, open front facing the road) */
+const garMat = bMats.brick2;
+const garBack = box(0.4, 5.2, 12, garMat, 17.8, 2.6, -16, scene);
+const garSide1 = box(9, 5.2, 0.4, garMat, 13.5, 2.6, -21.8, scene);
+const garSide2 = box(9, 5.2, 0.4, garMat, 13.5, 2.6, -10.2, scene);
+const garRoof = box(9.6, 0.35, 12.6, new THREE.MeshStandardMaterial({color: 0x5a5148, roughness: 0.9}), 13.5, 5.35, -16, scene);
+const garLintel = box(0.5, 1.1, 12, garMat, 9.2, 4.65, -16, scene);
+const garFloor = new THREE.Mesh(new THREE.PlaneGeometry(9.4, 12.4), new THREE.MeshStandardMaterial({color: 0x8b8d8f, roughness: 0.97}));
+garFloor.rotation.x = -Math.PI / 2; garFloor.position.set(13.4, 0.045, -16); garFloor.receiveShadow = true; scene.add(garFloor);
+
+/* traffic lights — two heads (near corner + far corner) */
+function makeLight(x, z) {
+  const g = new THREE.Group(); g.position.set(x, 0, z); scene.add(g);
+  const poleMat = new THREE.MeshStandardMaterial({color: 0x3c4147, roughness: 0.55, metalness: 0.6});
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 4.9, 10), poleMat);
+  pole.position.y = 2.45; pole.castShadow = true; g.add(pole);
+  /* ENH4b (2026-12-08): head scaled ~1.45x (0.42x1.15 -> 0.60x1.66,
+     lamps r 0.115 -> 0.17) and every lamp gets an additive HALO disc
+     that setLamp lights with it — at B11's ~22 m the old yellow read
+     as a 20 px dot; the beat's whole point is the colour change. */
+  const headM = new THREE.Mesh(new THREE.BoxGeometry(0.60, 1.66, 0.46), new THREE.MeshStandardMaterial({color: 0x1d2126, roughness: 0.5}));
+  headM.position.y = 4.35; headM.castShadow = true; g.add(headM);
+  const mk = (col, y) => {
+    const m = new THREE.Mesh(new THREE.CircleGeometry(0.17, 20), new THREE.MeshBasicMaterial({color: col}));
+    m.position.set(0, y, 0.236); g.add(m); return m;
+  };
+  const hk = (y) => {
+    const m = new THREE.Mesh(new THREE.CircleGeometry(0.27, 20), new THREE.MeshBasicMaterial({color: 0x000000, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false}));
+    m.position.set(0, y, 0.242); g.add(m); return m;
+  };
+  return {group: g, r: mk(0x3a1512, 4.97), y: mk(0x3a2f10, 4.35), g: mk(0x12351a, 3.73), hr: hk(4.97), hy: hk(4.35), hg: hk(3.73)};
+}
+const TLfar = makeLight(-5.3, -44.6);            /* faces +Z traffic (B11 hero) */
+const TLnear = makeLight(5.3, -35.4); TLnear.group.rotation.y = Math.PI; /* faces -Z */
+function setLamp(tl, which) {
+  tl.r.material.color.setHex(which === 'r' ? 0xff2d20 : 0x3a1512);
+  tl.y.material.color.setHex(which === 'y' ? 0xffb020 : 0x3a2f10);
+  tl.g.material.color.setHex(which === 'g' ? 0x2fe05a : 0x12351a);
+  /* ENH4b: halo follows the lit lamp */
+  tl.hr.material.color.setHex(which === 'r' ? 0xff2d20 : 0x000000); tl.hr.material.opacity = which === 'r' ? 0.38 : 0;
+  tl.hy.material.color.setHex(which === 'y' ? 0xffb020 : 0x000000); tl.hy.material.opacity = which === 'y' ? 0.38 : 0;
+  tl.hg.material.color.setHex(which === 'g' ? 0x2fe05a : 0x000000); tl.hg.material.opacity = which === 'g' ? 0.38 : 0;
+}
+/* streetlamps + warm pools + two real night lights */
+const lampPoolMat = new THREE.MeshBasicMaterial({color: 0xffb36b, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false});
+const lampHeadMat = new THREE.MeshBasicMaterial({color: 0x8a8d90});
+const lampPoleMat = new THREE.MeshStandardMaterial({color: 0x43484e, roughness: 0.6, metalness: 0.5});
+for (const [lx, lz] of [[-4.9, -64], [4.9, -64], [-4.9, -28], [4.9, -28], [-4.9, -100], [4.9, -100], [-4.9, 8], [4.9, 8], [-4.9, -46], [4.9, -46]]) {
+  const p = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.075, 4.6, 8), lampPoleMat);
+  p.position.set(lx, 2.3, lz); p.castShadow = true; scene.add(p);
+  const hd = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 8), lampHeadMat);
+  hd.position.set(lx, 4.65, lz); scene.add(hd);
+  const pool = new THREE.Mesh(new THREE.CircleGeometry(2.7, 24), lampPoolMat);
+  pool.rotation.x = -Math.PI / 2; pool.position.set(lx, ROAD_Y + 0.012, lz); scene.add(pool);
+}
+const nightLights = [];
+for (let i = 0; i < 2; i++) {
+  const pl = new THREE.PointLight(0xffb36b, 0, 22, 1.7);
+  scene.add(pl); nightLights.push(pl);
+}
+/* small city trees on the sidewalks */
+const barkMatC = pbr('bark_brown_02', {rx: 1, ry: 2, env: 0.3});
+for (const [tx, tz, ts] of [[-5.6, -70, 0.5], [5.6, -58, 0.55], [-5.6, -6, 0.48], [5.6, 16, 0.52], [-5.6, -88, 0.55]]) {
+  const tr = makeTree(THREE, {type: 'broadleaf', scale: ts, seed: 7 + tx, barkMaterial: barkMatC});
+  tr.position.set(tx, WALK_Y, tz); scene.add(tr);
+}
+
+/* ============ CRASH-COUNTER SIGN (above the office entrance) ============ */
+const signG = new THREE.Group(); signG.position.set(0, 0, 0); scene.add(signG);
+const counterBoard = buildBoard(THREE, {width: 3.6, height: 2.1, centreY: 7.3, draw: (g, w, h) => {
+  g.fillStyle = '#22303e'; g.fillRect(0, 0, w, h);
+  g.strokeStyle = '#c9a227'; g.lineWidth = 10; g.strokeRect(14, 14, w - 28, h - 28);
+  g.fillStyle = 'rgba(255,255,255,0.10)'; g.fillRect(24, 24, w - 48, 60);
+}});
+counterBoard.position.set(-6.9, 0, -52); counterBoard.rotation.y = Math.PI / 2;
+signG.add(counterBoard);
+const NUMTEX = {'0': numTex('0'), '1': numTex('1'), '2': numTex('2'), '30': numTex('30')};
+const numPlane = new THREE.Mesh(new THREE.PlaneGeometry(2.5, 1.55),
+  new THREE.MeshBasicMaterial({map: NUMTEX['0'], transparent: true}));
+numPlane.position.set(-6.82, 7.3, -52); numPlane.rotation.y = Math.PI / 2; signG.add(numPlane);
+function setNumber(txt) { numPlane.material.map = NUMTEX[txt]; }
+
+/* ================= VEHICLES ================= */
+function groundedY(veh, label) { groundVehicle(THREE, veh, ROAD_Y, label); return veh.position.y; }
+function mkVeh(opts, x, z, rotY) {
+  opts.openRoof = true;   /* legacy flag — CAR REBUILD: the sedan roof is always built now and the seated driver is correctly scaled (S=0.75), so this no longer opens anything */
+  const v = vehSys.buildVehicle(opts); v.position.set(x, 0, z); v.rotation.y = rotY; scene.add(v);
+  v.position.y = groundedY(v, opts.type + (opts.color || ''));
+  return v;
+}
+const heroCar  = mkVeh({type: 'car', color: 0x9e2b23}, 1.85, -30.0, 0);          /* the driver's car (B1/B10/B12) */
+const HERO_GLASS = [], HERO_PILLARS = [];
+heroCar.traverse(o => { if (o.name === 'glassHouse') HERO_GLASS.push(o); if (o.name === 'pillar') HERO_PILLARS.push(o); });
+/* INTERIOR AUDIT NOTE (measured, left as-is): the kit's stock
+   driverSeat sits 0.69 m behind the wheel hub; shoulder-to-hub is
+   0.83 m and the nearest rim point is >= 0.43 m from either shoulder,
+   while the S=0.75 arm reach is 0.31 m — so NO seated driver in this
+   kit can physically touch the ring from any camera (best rim target
+   0.79-1.08 inner units vs 0.415 reach). A +0.14 seat-forward test
+   made the parallax targets WORSE (1.39-1.66). gripSearch therefore
+   puts both fists at full extension toward the ring (fist-to-ring
+   167-359 px at B12, 203-431 px at B1) — the physical maximum inside
+   the locked kit proportions. Closing the last gap needs a kit-level
+   change (wheel column ~0.25 m closer, or longer arms) = Abid's call.
+   ENH1 RESOLUTION (2026-12-08, Abid: "aur enhance karo"): he took
+   the kit-level option — the sedan hub moved 0.25 m closer in
+   vehicle.js (0.55 -> 0.30) with a fitted column, and the grip
+   CLOSED: pixel audit on the beats' own cameras now measures
+   fist-box-to-rim 0 px at B1 f90/f94/f100 and B12 f1700 (both
+   fists, rim passing through the fist box). Spike lengths shrank
+   0.25 m in step so the tips never moved: re-probed gaps +0.059
+   (f40), +0.022 (f94), +0.095 (f1510), +0.099/+0.100 (B12) —
+   identical to the audit's verified values. The glasshouse was
+   also deepened (roof +0.10, waist 0.99 -> 0.90): the FULL face
+   (eyes + moustache + mouth) now reads through the side glass in
+   B1/B12, and crown clearance re-probed at +0.102..+0.118 m on
+   every seated pair (was +0.005..+0.021). */
+/* CAR REBUILD: heroInterior is now a NO-OP. The interior beats used
+   to hide the glasshouse + pillars entirely (the hidden-glass
+   cheat). The sedan now has real glass panes, so B1/B12 shoot the
+   driver THROUGH the driver-side pane with pillars in frame —
+   exactly what a human eye at that spot would see. */
+function heroInterior(on) { }
+const taxiA    = mkVeh({type: 'car', color: 0xf2b234}, 1.85, 6, 0);              /* brakes taxi (B4b) / late braker (B9b) */
+const taxiAW   = mkVeh({type: 'car', color: 0xf2b234, crumple: true}, 1.85, 6, 0);
+const taxiB    = mkVeh({type: 'car', color: 0xf2b234}, 2.9, -14, 0);             /* parked B5 / B11 */
+const taxiC    = mkVeh({type: 'car', color: 0xf2b234}, 6.4, -16, Math.PI);       /* garage taxi (B4a) */
+const carBlue  = mkVeh({type: 'car', color: 0x33506e}, -24, -38.2, -Math.PI / 2);
+const carBlueW = mkVeh({type: 'car', color: 0x33506e, crumple: true}, -24, -38.2, -Math.PI / 2);
+const carGreen = mkVeh({type: 'car', color: 0x3f6b4f}, -1.85, -16, 0);
+const carGreenW = mkVeh({type: 'car', color: 0x3f6b4f, crumple: true}, -1.85, -16, 0);
+const carWhite = mkVeh({type: 'car', color: 0xe8e4da}, 3.0, -21, 0);
+const carTeal  = mkVeh({type: 'car', color: 0x2f7d7a}, 2.9, -34, 0);
+const carRed2  = mkVeh({type: 'car', color: 0xb3541e}, 2.9, -44, 0);
+/* plain taxi roof light boxes (no text) */
+for (const t of [taxiA, taxiAW, taxiB, taxiC]) {
+  const rb = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.13, 0.3), new THREE.MeshStandardMaterial({color: 0xfdf6df, roughness: 0.4}));
+  rb.position.set(0, 1.70, 0.1); t.add(rb);   /* sits ON the roof panel — ENH2: 1.70 after the second +0.10 roof raise (was 1.60) */
+}
+const ALLVEH = [heroCar, taxiA, taxiAW, taxiB, taxiC, carBlue, carBlueW, carGreen, carGreenW, carWhite, carTeal, carRed2];
+/* wheel-mounted spikes that follow hero vehicles.
+   HERO spike is deliberately oversized (rad 0.105 vs the standard
+   0.062): in the hook still the standard spike read as a thin silver
+   sliver behind the rim. Only the hero car's radius changes — every
+   other car's spike stays at the standard size so the night installs
+   (B5) and the B10/B12 payoff stay consistent. (Lengths: see the
+   ENH1 note on the spikeHero line — both shrank 0.25 m with the hub
+   move so the tips, and their verified air gaps, did not move.) */
+function vehSpike(veh, len = 0.30, rad = 0.062) { const s = buildSpike(len, rad); scene.add(s); return {veh, mesh: s}; }
+const spikeHero = vehSpike(heroCar, 0.315, 0.105), spikeWhite = vehSpike(carWhite), spikeTaxiB = vehSpike(taxiB),   /* INTERIOR AUDIT: hero len 0.70 -> 0.565 — raycast measured the 0.70 tip BURIED in the chest (surface gap -0.076 m at B1 f40, -0.036 m at B12 f1700); at 0.565 the verified gaps are +0.059 (f40), +0.022 (f94, his forward lurch — tightest frame in the film, still clear), +0.095-0.10 (B10/B12). The default 0.55 spikes measured +0.110-0.113 clear — untouched.
+   ENH1 (2026-12-08): the steering hub moved 0.25 m closer (vehicle.js), and aimSpike anchors the spike AT the wheel — so every spike length shrank by the same 0.25 m (hero 0.565 -> 0.315, standard 0.55 -> 0.30) to hold the tip positions, and therefore the verified air gaps, exactly where the audit measured them. Gaps re-probed after the move. */
+      spikeTeal = vehSpike(carTeal), spikeGreen = vehSpike(carGreen), spikeRed2 = vehSpike(carRed2);
+const ALLSPIKES = [spikeHero, spikeWhite, spikeTaxiB, spikeTeal, spikeGreen, spikeRed2];
+
+/* ================= CHARACTERS ================= */
+const chief = buildL1Char('sheriff', {expr: 'determined', S: 1.38, turn: 0.15, look: 0.2, headTilt: 0.02});
+scene.add(chief.group);
+const driver = buildL1Char('man', {seated: true, expr: 'neutral', S: 0.75, turn: 0.22, look: 0.3, headTilt: 0.02});
+scene.add(driver.group);
+const drvWhite = buildL1Char('youngman', {seated: true, expr: 'neutral', S: 0.75, turn: 0.1, look: 0.2});
+scene.add(drvWhite.group);
+const drvTaxi = buildL1Char('workerB', {seated: true, expr: 'neutral', S: 0.75, turn: 0.1, look: 0.2});
+scene.add(drvTaxi.group);
+const drvBlue = buildL1Char('workerA', {seated: true, expr: 'smug', S: 0.75, turn: 0.1, look: 0.2});
+scene.add(drvBlue.group);
+const drvGreen = buildL1Char('planter', {seated: true, expr: 'neutral', S: 0.75, turn: 0.1, look: 0.2});
+scene.add(drvGreen.group);
+const drvTeal = buildL1Char('citizenC', {seated: true, expr: 'neutral', S: 0.75, turn: 0.1, look: 0.2});
+scene.add(drvTeal.group);
+const beltDriver = addBelt(driver), beltWhite = addBelt(drvWhite), beltBlue = addBelt(drvBlue);
+/* standing citizens (crowd / workers / walkers) */
+function mkCitizen(who, expr, S = 1.32) { const c = buildL1Char(who, {expr, S, turn: 0.15, look: 0.2}); scene.add(c.group); return c; }
+const crowd = [mkCitizen('workerA', 'angry'), mkCitizen('workerB', 'angry'), mkCitizen('planter', 'worried'),
+               mkCitizen('youngman', 'angry'), mkCitizen('citizenC', 'worried'), mkCitizen('man', 'angry')];
+const worker1 = mkCitizen('workerA', 'neutral'), worker2 = mkCitizen('workerB', 'neutral');
+const walker1 = mkCitizen('planter', 'neutral', 1.3), walker2 = mkCitizen('citizenC', 'neutral', 1.3);
+const ALLCHARS = [chief, driver, drvWhite, drvTaxi, drvBlue, drvGreen, drvTeal, worker1, worker2, walker1, walker2, ...crowd];
+
+/* phone prop (the distraction) — small dark slab */
+const phone = new THREE.Mesh(new RoundedBoxGeometry(0.10, 0.17, 0.02, 2, 0.008),
+  new THREE.MeshStandardMaterial({color: 0x14181f, roughness: 0.35, metalness: 0.3}));
+phone.castShadow = true; scene.add(phone);
+/* brake disc prop (shiny new part for B4a) */
+const discG = new THREE.Group();
+const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.21, 0.04, 24),
+  new THREE.MeshStandardMaterial({color: 0xd6d9de, metalness: 0.9, roughness: 0.22, envMapIntensity: 1.1}));
+disc.castShadow = true; discG.add(disc);
+const caliper = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.16, 0.07), new THREE.MeshStandardMaterial({color: 0xc23b2e, roughness: 0.45}));
+caliper.position.set(0.15, 0.05, 0); discG.add(caliper); scene.add(discG);
+/* chief's crate of spikes (B5) */
+const crate = new THREE.Group();
+const crateBox = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.30, 0.38), new THREE.MeshStandardMaterial({color: 0x7a5a34, roughness: 0.85}));
+crateBox.position.y = 0.15; crateBox.castShadow = true; crate.add(crateBox);
+for (let i = 0; i < 3; i++) { const s = buildSpike(0.24); s.position.set(-0.15 + i * 0.15, 0.30, 0); s.rotation.x = -Math.PI / 2.3; crate.add(s); }
+scene.add(crate);
+/* the spike in the chief's hand (B5) */
+const handSpike = buildSpike(0.26); scene.add(handSpike);
+
+/* dust puffs for the brief stylised bumps */
+const puffTexC = canvasTex(128, 128, (g) => {
+  const gr = g.createRadialGradient(64, 64, 4, 64, 64, 62);
+  gr.addColorStop(0, 'rgba(216,204,182,0.85)'); gr.addColorStop(1, 'rgba(216,204,182,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+}, {srgb: true});
+const puffs = [];
+for (let i = 0; i < 8; i++) {
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({map: puffTexC, transparent: true, opacity: 0, depthWrite: false}));
+  sp.userData = {t0: -1, x: 0, y: 0, z: 0}; scene.add(sp); puffs.push(sp);
+}
+function puffBurst(f, x, y, z) { let n = 0; for (const p of puffs) { if (p.userData.t0 < 0 || f - p.userData.t0 > 16) { p.userData = {t0: f, x: x + (n - 2) * 0.35, y: y + (n % 2) * 0.2, z: z + ((n * 7) % 3 - 1) * 0.3}; if (++n >= 5) break; } } }
+function posePuffs(f) {
+  for (const p of puffs) {
+    const a = f - p.userData.t0;
+    if (p.userData.t0 < 0 || a > 16) { p.material.opacity = 0; continue; }
+    const u = a / 16, s = 0.5 + u * 1.7;
+    p.position.set(p.userData.x, p.userData.y + u * 0.5, p.userData.z);
+    p.scale.set(s, s * 0.7, 1); p.material.opacity = 0.75 * (1 - u);
+  }
+}
+/* speed streaks (B9a) */
+const streaks = [];
+const streakMat = new THREE.MeshBasicMaterial({color: 0xffffff, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false});
+for (let i = 0; i < 10; i++) {   /* ENH4c: 6 -> 10 streaks, longer (2.6 -> 3.6 m) */
+  const st = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 0.055), streakMat);
+  st.scale.x = 0.8 + ((i * 29) % 10) / 12;
+  scene.add(st); streaks.push(st);
+}
+/* screech marks (B9b) */
+const screechMat = new THREE.MeshBasicMaterial({color: 0x17181c, transparent: true, opacity: 0, depthWrite: false});
+const screech = [];
+for (const dx of [-0.62, 0.62]) {
+  const sm = new THREE.Mesh(new THREE.PlaneGeometry(0.24, 7.5), screechMat);
+  sm.rotation.x = -Math.PI / 2; sm.position.set(1.85 + dx, ROAD_Y + 0.008, -21.2); scene.add(sm); screech.push(sm);
+}
+
+/* ============ driver posing: seat + grip parallax (kit method) ============ */
+/* CAR REBUILD seated fit (measured in-page, S=1.42 baseline):
+   head top was 2.506 car-local vs roof line 1.42 — the driver
+   towered 1.09 m THROUGH the roof, which is why every car had to
+   be an open tub. Seated drivers are now S=0.75 (vehicle.js seat
+   re-solved: cushion 0.50, hip 0.601) and settle SEAT_DROP into
+   the cushion foam. Result (measured): hip 0.531, head top 1.411
+   (roof underside ~1.425), chin 0.779 (beltline 0.99). */
+const SEAT_DROP = 0.07;
+function seatChar(c, veh) {
+  veh.updateMatrixWorld(true);
+  _sv.copy(veh.userData.driverSeat); veh.localToWorld(_sv);
+  c.group.position.copy(_sv);
+  c.group.position.y -= SEAT_DROP;
+}
+const _rimW = new THREE.Vector3(), _nrm = new THREE.Vector3(), _wp = new THREE.Vector3(), _dir = new THREE.Vector3();
+/* solve one driver's arms onto the rim (mode 'both') or free-pose them
+   (mode 'free': caller sets arm targets in inner coords afterwards) */
+function gripSolve(c, veh) {
+  seatChar(c, veh);
+  c.group.updateWorldMatrix(true, false);
+  c.group.getWorldPosition(_wp);
+  const tq = new THREE.Quaternion(); veh.getWorldQuaternion(tq);
+  const vehYaw = Math.atan2(2 * (tq.w * tq.y + tq.x * tq.z), 1 - 2 * (tq.y * tq.y + tq.x * tq.x));
+  c.group.rotation.y = Math.atan2(camera.position.x - _wp.x, camera.position.z - _wp.z) - vehYaw;
+  c.group.updateWorldMatrix(true, true);
+  const wheel = veh.userData.wheel; wheel.updateWorldMatrix(true, false);
+  const camPos = camera.position;
+  _nrm.set(0, 0, 1).applyQuaternion(c.group.getWorldQuaternion(new THREE.Quaternion())).normalize();
+  const pts = [68, 112].map(deg => {
+    const a = deg * Math.PI / 180;
+    _rimW.set(Math.cos(a) * 0.40, Math.sin(a) * 0.40, 0).applyMatrix4(wheel.matrixWorld);
+    _dir.copy(_rimW).sub(camPos);
+    const den = _dir.dot(_nrm);
+    let P = _rimW.clone();
+    if (Math.abs(den) > 1e-6) { const t = _wp.clone().sub(camPos).dot(_nrm) / den; P = camPos.clone().add(_dir.multiplyScalar(t)); }
+    return c.inner.worldToLocal(P);
+  });
+  pts.sort((a, b) => a.x - b.x);
+  l1SolveArm(c.armL, -1, pts[0].x, pts[0].y, 1);
+  l1SolveArm(c.armR, 1, pts[1].x, pts[1].y, 1);
+  c.group.updateWorldMatrix(true, true);
+}
+/* INTERIOR AUDIT: camera-aware grip SEARCH for the two hero interior
+   beats (B1 grip phase, B12). gripSolve's locked [68,112] top-arc
+   targets sit ~1.0 m (facing-plane distance) from the S=0.75 driver's
+   shoulders — pixel audit measured fist-to-ring gaps of 228-454 px,
+   the hands floating at his chest, nowhere near the wheel on screen.
+   gripSearch keeps gripSolve's exact construction (seat, billboard
+   yaw, parallax projection of a rim point onto the facing plane
+   through the group origin, then the arm solve) but SEARCHES the
+   ring per arm for the point whose projected target lies closest to
+   that arm's shoulder — a reachable target, so the fist lands ON the
+   ring's projection (gap ~0 px from the beat camera). preShifted=true
+   skips the seat (caller already seated + applied lean offsets, so
+   the solve is not wiped by them). */
+const _shW = new THREE.Vector3();
+function gripSearch(c, veh, preShifted = false) {
+  if (!preShifted) seatChar(c, veh);
+  c.group.updateWorldMatrix(true, false);
+  c.group.getWorldPosition(_wp);
+  const tq = new THREE.Quaternion(); veh.getWorldQuaternion(tq);
+  const vehYaw = Math.atan2(2 * (tq.w * tq.y + tq.x * tq.z), 1 - 2 * (tq.y * tq.y + tq.x * tq.x));
+  c.group.rotation.y = Math.atan2(camera.position.x - _wp.x, camera.position.z - _wp.z) - vehYaw;
+  c.group.updateWorldMatrix(true, true);
+  const wheel = veh.userData.wheel; wheel.updateWorldMatrix(true, false);
+  const camPos = camera.position;
+  _nrm.set(0, 0, 1).applyQuaternion(c.group.getWorldQuaternion(new THREE.Quaternion())).normalize();
+  const sh = {};
+  for (const [k, arm] of [['L', c.armL], ['R', c.armR]]) {
+    arm.group.getWorldPosition(_shW);
+    sh[k] = c.inner.worldToLocal(_shW.clone());
+  }
+  const cand = [];
+  for (let deg = 0; deg < 360; deg += 4) {
+    const a = deg * Math.PI / 180;
+    _rimW.set(Math.cos(a) * 0.40, Math.sin(a) * 0.40, 0).applyMatrix4(wheel.matrixWorld);
+    _dir.copy(_rimW).sub(camPos);
+    const den = _dir.dot(_nrm);
+    if (Math.abs(den) < 1e-6) continue;
+    const t = _wp.clone().sub(camPos).dot(_nrm) / den;
+    if (t < 0.7 || t > 1.8) continue;
+    const P = camPos.clone().add(_dir.multiplyScalar(t));
+    cand.push({deg, p: c.inner.worldToLocal(P)});
+  }
+  const used = [];
+  const pick = (s) => {
+    let best = null, bd = 1e9;
+    for (const cd of cand) {
+      if (used.some(u => Math.min(Math.abs(u - cd.deg), 360 - Math.abs(u - cd.deg)) < 25)) continue;
+      const d = Math.hypot(cd.p.x - s.x, cd.p.y - s.y);
+      if (d < bd) { bd = d; best = cd; }
+    }
+    if (best) used.push(best.deg);
+    return best;
+  };
+  const bL = pick(sh.L), bR = pick(sh.R);
+  if (bL) l1SolveArm(c.armL, -1, bL.p.x, bL.p.y, 1);
+  if (bR) l1SolveArm(c.armR, 1, bR.p.x, bR.p.y, 1);
+  c.group.updateWorldMatrix(true, true);
+}
+/* hide every dynamic object; each beat re-enables its own cast */
+const DYN = [...ALLVEH, ...ALLCHARS.map(c => c.group), ...ALLSPIKES.map(s => s.mesh),
+             phone, discG, crate, handSpike, numPlane, counterBoard];
+function hideAll() { for (const o of DYN) o.visible = false; }
+function show(...objs) { for (const o of objs) o.visible = true; }
+
+/* ================= CAMERA / FRAME PLUMBING ================= */
+const LOOK = new THREE.Vector3(0, 1, -20);
+function camTrack(f, posKeys, lookKeys, sway = 0.02) {
+  const p = track(posKeys, f), l = track(lookKeys, f);
+  camera.position.set(p[0] + Math.sin(f * 0.11) * sway, p[1] + Math.sin(f * 0.13 + 1) * sway * 0.7, p[2]);
+  LOOK.set(l[0], l[1], l[2]);
+  camera.lookAt(LOOK);
+  sun.target.position.copy(LOOK);
+  sun.position.copy(LOOK).addScaledVector(SUN_DIR, 900);
+}
+function resetChar(c) {
+  c.hips.children[2].rotation.x = 0;
+  c.headG.rotation.set(0, 0, 0.03);
+  c._expr = null;
+}
+function walkAnim(c, f, amp = 1) {
+  const ph = f * 0.30;
+  c.hips.position.y = (SK.T + SK.S + SK.FH) + Math.abs(Math.sin(ph)) * 0.035 * amp;
+  c.hips.children[0].rotation.z = Math.sin(ph) * 0.17 * amp;
+  c.hips.children[1].rotation.z = -Math.sin(ph) * 0.17 * amp;
+}
+function standChar(c, x, y, z, f, off = 0) {
+  c.group.position.set(x, y, z); yawChar(c, off);
+}
+const VEHY = new Map(ALLVEH.map(v => [v, v.position.y]));
+function placeVeh(v, x, z, rotY) { v.position.set(x, VEHY.get(v), z); v.rotation.set(0, rotY, 0); }
+/* glint sprite for the spike tip sting */
+const glint = new THREE.Sprite(new THREE.SpriteMaterial({map: puffTexC, color: 0xfff2b0, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false}));
+scene.add(glint);
+function poseGlint(f, veh, t0, t1) {
+  if (f < t0 || f > t1) { glint.material.opacity = 0; return; }
+  veh.userData.wheel.getWorldPosition(_wv);
+  _sv.copy(veh.userData.driverSeat); veh.localToWorld(_sv);
+  _av.copy(_sv).sub(_wv).normalize();
+  glint.position.copy(_wv).addScaledVector(_av, 0.36);   /* ENH1: was 0.57 — the glint rides the spike shaft, and the shaft is 0.25 m shorter after the hub move */
+  const u = (f - t0) / (t1 - t0), s = 0.25 + Math.sin(u * Math.PI) * 0.55;
+  glint.scale.set(s, s, 1); glint.material.opacity = Math.sin(u * Math.PI) * 0.9;
+}
+
+/* ================= BEAT 1 — HOOK (interior, spike reveal) ================= */
+function poseB1(f) {
+  show(heroCar, driver.group, spikeHero.mesh, phone);
+  heroInterior(true);   /* kit interior window: glass + pillars hidden (tree B8 method) */
+  placeVeh(heroCar, 1.85, -30.0, 0);
+  setLamp(TLfar, 'g');
+  seatChar(driver, heroCar);
+  /* billboard yaw (same construction as gripSolve, arms free) */
+  driver.group.updateWorldMatrix(true, false);
+  driver.group.getWorldPosition(_wp);
+  driver.group.rotation.y = Math.atan2(camera.position.x - _wp.x, camera.position.z - _wp.z);
+  if (f < F_SPIKE_REVEAL + 6) {
+    setExpr(driver, 'neutral');
+    driver.headG.rotation.z = 0.13;                       /* daydreaming, head tipped */
+    l1SolveArm(driver.armL, -1, -0.17, 0.16, 1);          /* one loose hand low on the wheel */
+    l1SolveArm(driver.armR, 1, 0.30, 0.00, 1);            /* other hand down on the phone */
+    driver.armR.hand.getWorldPosition(phone.position);
+    phone.position.y -= 0.03; phone.rotation.set(0.3, driver.group.rotation.y, 0.15);
+  } else if (f < 62) {
+    setExpr(driver, 'shock');                             /* the reveal lands */
+    driver.headG.rotation.z = 0.03;
+    const rec = ease((f - 22) / 9) * 0.055;
+    driver.group.position.z += rec;                       /* recoil away from the spike */
+    l1SolveArm(driver.armL, -1, -0.30, 0.52, 1);          /* both hands fly up */
+    l1SolveArm(driver.armR, 1, 0.31, 0.55, 1);
+    phone.position.set(1.60, 0.82, -29.55); phone.rotation.set(-1.2, 0.4, 0);  /* dropped on the passenger seat */
+  } else {
+    setExpr(driver, 'shock');
+    gripSearch(driver, heroCar);                          /* INTERIOR AUDIT: searched grip — hands creep back ONTO the wheel (gripSolve's top-arc targets were ~1 m out of reach) */
+    driver.headG.rotation.z = 0.02;
+  }
+  aimSpike(spikeHero.mesh, heroCar);
+  poseGlint(f, heroCar, 19, 27); poseGlint(f, heroCar, F_DIE - 4, F_DIE + 5);
+  /* camera: passenger-side profile family (the sedan's dash occludes
+     the hub from every front angle — measured). Starts tight on the
+     rim (spike out of frame right), pulls wider for the reveal on
+     "a spike", then drifts to his face; a punch-in lands "die." */
+  const u = ease((f - 28) / 20);   /* CAR REBUILD: face returns by f48 (was f58) — at the true seated scale the long mid-lerp pushed his face to the frame edge */
+  /* CAR REBUILD camera-integrity: the old keys sat at y 1.5-1.6
+     looking down over the (then absent) roof at the oversized
+     driver. Two measured failures followed: 1.0-1.2 m out put
+     the lens 0.3 m from the door skin (polygon soup); y 1.33
+     still projected the near door top (0.99) up to ~1.13 at his
+     plane, hiding everything below his brow. Final: LEVEL with
+     his eyes (y 1.13), ~0.95 m off the body, z -0.60 so the
+     A-pillar clears the hub — the classic through-the-window
+     read: full head + neck over the beltline, wheel foreground. */
+  const camL = track([[0, 1.86, 1.14, -0.55], [22, 1.82, 1.13, -0.62], [62, 1.78, 1.13, -0.64], [110, 1.75, 1.13, -0.62]], f);
+  const cp = heroCar.localToWorld(new THREE.Vector3(camL[0], camL[1], camL[2]));
+  heroCar.userData.wheel.getWorldPosition(_wv);
+  driver.headG.getWorldPosition(_sv);
+  /* look: his dreamy face first; on "a spike" (f13-22) tilt down to
+     the hub; then drift back up to the face for the irony line */
+  let lk;
+  if (f < 24) lk = _sv.clone().lerp(_wv, ease((f - 13) / 11));
+  else lk = _wv.clone().lerp(_sv, u);
+  lk.y += 0.02;
+  if (f >= F_DIE - 4 && f <= F_DIE + 5) cp.lerp(lk, 0.10 * Math.sin((f - F_DIE + 4) / 9 * Math.PI));
+  camera.position.copy(cp);
+  LOOK.copy(lk); camera.lookAt(LOOK);
+  sun.target.position.copy(LOOK); sun.position.copy(LOOK).addScaledVector(SUN_DIR, 900);
+}
+
+/* ================= BEAT 2 — THE PROBLEM (chaotic city) ================= */
+function poseB2(f) {
+  show(carWhite, carGreen, taxiB, carTeal, chief.group, drvWhite.group, drvGreen.group, drvTaxi.group, drvTeal.group, walker1.group, walker2.group);
+  setLamp(TLfar, 'g'); setLamp(TLnear, 'r');
+  placeVeh(carWhite, track([[111, -34], [185, -3.4], [215, -3.4], [266, 9]], f)[0], -38.2, -Math.PI / 2);
+  placeVeh(carGreen, -1.85, track([[111, -6], [185, -34.42], [266, -34.42]], f)[0], 0);   /* measured: at -34.6 the corner boxes overlap 0.08m; -34.42 leaves a 0.30m near-miss gap */
+  placeVeh(taxiB, track([[111, 32], [266, 11]], f)[0], -41.8, Math.PI / 2);
+  placeVeh(carTeal, 1.85, track([[111, -72], [200, -54], [266, -54]], f)[0], 0);
+  gripSolve(drvWhite, carWhite); gripSolve(drvGreen, carGreen);
+  gripSolve(drvTaxi, taxiB); gripSolve(drvTeal, carTeal);
+  if (f > 185) { setExpr(drvWhite, 'worried'); setExpr(drvGreen, 'worried'); }
+  /* the chief on his office steps, surveying the mess (z -50.9: in
+     front of the entrance pillar, which occludes him at -52) */
+  standChar(chief, CHIEF_X, WALK_Y, CHIEF_Z, f, -0.25);
+  if (f < 243) {
+    setExpr(chief, 'angry');
+    l1SolveArm(chief.armL, -1, 0.17, 0.30, 1);            /* arms crossed */
+    l1SolveArm(chief.armR, 1, -0.17, 0.30, 1);
+    if (f > 203) chief.headG.rotation.z = 0.03 + Math.sin((f - 203) * 0.22) * 0.05;  /* frustrated head-shake */
+  } else {
+    setExpr(chief, 'determined');                          /* searching for an idea */
+    l1SolveArm(chief.armL, -1, 0.17, 0.30, 1);
+    l1SolveArm(chief.armR, 1, 0.10, 0.50, 1);              /* hand to chin */
+    chief.headG.rotation.z = 0.05;
+  }
+  standChar(walker1, -5.6, WALK_Y, -20 - ((f * 0.045) % 14), f, 0); walkAnim(walker1, f);
+  standChar(walker2, 5.6, WALK_Y, -62 + ((f * 0.04) % 12), f, 0); walkAnim(walker2, f + 40);
+  camTrack(f, [[111, 13.5, 13, -6], [190, 11, 8.5, -24], [232, 0.5, 2.6, -42.5], [266, -3.6, 2.2, -46.8]],
+              [[111, 0, 0.5, -40], [232, -6.5, 1.3, -49.5], [266, CHIEF_X, 1.45, CHIEF_Z]], 0.03);
+}
+
+/* ================= BEAT 3 — FAILED FIX 1: BELTS ================= */
+function poseB3(f) {
+  if (f < 318) {
+    show(carWhite, drvWhite.group, chief.group, beltWhite);
+    placeVeh(carWhite, 3.0, -21, 0);
+    gripSolve(drvWhite, carWhite);
+    beltWhite.visible = f >= 296;
+    if (f >= 296) beltWhite.scale.set(1, ease((f - 296) / 10), 1);
+    if (f >= 288 && f < 312) l1SolveArm(drvWhite.armR, 1, 0.02, 0.30, 1);   /* he pulls the belt across */
+    setExpr(drvWhite, f < 296 ? 'neutral' : 'smug');
+    standChar(chief, 4.9, ROAD_Y, -18.2, f, 0.35);         /* NE of the car: beside the driver, not in front of him */
+    setExpr(chief, 'determined');
+    l1SolveArm(chief.armR, 1, 0.37, 0.33, 1);              /* pointing at the driver's chest: buckle up */
+    l1SolveArm(chief.armL, -1, -0.08, -0.02, 1);
+    camTrack(f, [[267, 7.8, 2.0, -15.2], [317, 7.0, 1.8, -17.0]], [[267, 3.44, 1.05, -20.9], [317, 3.44, 1.05, -20.9]]);
+  } else {
+    show(carBlue, carBlueW, carGreen, carGreenW, chief.group, drvBlue.group, drvGreen.group);
+    const bx = track([[318, -26], [345, -4.6], [373, -4.6]], f)[0];
+    const gz = track([[318, -13], [345, -35.6], [373, -35.6]], f)[0];
+    placeVeh(carBlue, bx, -38.2, -Math.PI / 2);
+    placeVeh(carGreen, -1.85, gz, 0);
+    placeVeh(carBlueW, bx, -38.2, -Math.PI / 2 + 0.05);
+    placeVeh(carGreenW, -1.85, gz, -0.04);
+    const hit = f >= 345;
+    carBlue.visible = !hit; carGreen.visible = !hit;
+    carBlueW.visible = hit; carGreenW.visible = hit;
+    if (f === 345) puffBurst(f, -2.6, 0.65, -37.9);
+    gripSolve(drvBlue, hit ? carBlueW : carBlue);
+    gripSolve(drvGreen, hit ? carGreenW : carGreen);
+    if (hit) {
+      setExpr(drvBlue, 'worried'); setExpr(drvGreen, 'worried');
+      const wob = Math.sin((f - 345) * 0.5) * 0.06 * Math.max(0, 1 - (f - 345) / 22);
+      drvBlue.headG.rotation.z = 0.03 + wob; drvGreen.headG.rotation.z = 0.03 - wob;
+    }
+    standChar(chief, 5.7, WALK_Y, -34.4, f, -0.4);
+    setExpr(chief, f < 350 ? 'determined' : 'angry');
+    if (f >= 350) l1SolveArm(chief.armR, 1, 0.15, 0.60, 1);   /* facepalm */
+    else l1SolveArm(chief.armR, 1, 0.30, 0.25, 1);
+    l1SolveArm(chief.armL, -1, -0.10, 0.0, 1);
+    camTrack(f, [[318, 10.8, 3.6, -27], [373, 9.4, 3.0, -30]], [[318, -1.5, 0.7, -38.5], [373, -1.5, 0.7, -38.5]]);
+  }
+}
+
+/* ================= BEAT 4 — FAILED FIX 2: BRAKES ================= */
+function poseB4(f) {
+  if (f < 453) {
+    show(taxiC, chief.group, worker1.group, discG);
+    placeVeh(taxiC, 6.4, -16, Math.PI);
+    /* find taxiC's front-left wheel (camera side) */
+    let W4 = null, bd = 1e9;
+    for (const w of taxiC.userData.wheels) { w.mesh.getWorldPosition(_wv); const d = _wv.distanceTo(new THREE.Vector3(5.3, 0.4, -13.6)); if (d < bd) { bd = d; W4 = _wv.clone(); } }
+    standChar(worker1, 6.15, ROAD_Y, -13.3, f, 0.3);       /* far side of the wheel from the camera: disc crosses IN FRONT of him to the hub */
+    setExpr(worker1, 'neutral');
+    if (f >= 410) worker1.hips.children[2].rotation.x = 0.42 * ease((f - 410) / 12);   /* bent over the hub while he works */
+    standChar(chief, 4.6, ROAD_Y, -17.3, f, 0.3);
+    setExpr(chief, 'determined');
+    l1SolveArm(chief.armR, 1, 0.37, 0.30, 1);              /* pointing at the new part */
+    l1SolveArm(chief.armL, -1, -0.08, -0.02, 1);
+    if (f < 416) {
+      discG.position.set(5.95, 0.78, -13.5); discG.rotation.set(1.1, 0.4, 0);
+      l1SolveArm(worker1.armR, 1, 0.24, 0.02, 1);
+      l1SolveArm(worker1.armL, -1, -0.20, 0.02, 1);
+    } else {
+      const u = ease((f - 416) / 22);
+      discG.position.lerpVectors(new THREE.Vector3(5.95, 0.78, -13.5), W4.clone().add(new THREE.Vector3(-0.30, 0, 0)), u);
+      discG.rotation.set(1.1 * (1 - u), 0.4 * (1 - u), (Math.PI / 2) * u);
+      l1SolveArm(worker1.armR, 1, 0.30 * u + 0.24 * (1 - u), 0.10, 1);
+      l1SolveArm(worker1.armL, -1, -0.22, 0.06, 1);
+      if (f > 440) worker1.headG.rotation.z = 0.03 + Math.sin((f - 440) * 0.6) * 0.02;  /* tightening */
+    }
+    camTrack(f, [[374, 2.2, 1.2, -11.2], [452, 2.9, 1.1, -12.4]], [[374, 5.5, 0.45, -14.5], [452, 5.5, 0.45, -14.5]]);   /* frame the HUB from the west; worker on the far side */
+  } else {
+    show(taxiA, taxiAW, carGreen, drvTaxi.group, chief.group);
+    placeVeh(carGreen, 1.85, -14.5, 0);
+    const tz = track([[453, 7], [490, -1.2], [522, -9.9], [536, -9.75]], f)[0];
+    placeVeh(taxiA, 1.85, tz, 0);
+    placeVeh(taxiAW, 1.85, tz, 0);
+    const hit = f >= 522;
+    taxiA.visible = !hit; taxiAW.visible = hit;
+    if (f === 522) puffBurst(f, 1.85, 0.55, -12.1);
+    gripSolve(drvTaxi, hit ? taxiAW : taxiA);
+    setExpr(drvTaxi, f < 505 ? 'smug' : (hit ? 'shock' : 'worried'));
+    standChar(chief, -4.9, WALK_Y, -7.5, f, 0.45);
+    setExpr(chief, hit ? 'angry' : 'determined');
+    if (hit) l1SolveArm(chief.armR, 1, 0.15, 0.60, 1);    /* facepalm again */
+    else l1SolveArm(chief.armR, 1, 0.28, 0.22, 1);
+    l1SolveArm(chief.armL, -1, -0.10, 0.0, 1);
+    camTrack(f, [[453, -6.6, 2.1, 1.5], [536, -5.8, 1.8, -4.5]], [[453, 1.85, 0.7, -8], [536, 1.85, 0.7, -11]]);
+  }
+}
+
+/* ================= BEAT 5 — THE EXTREME PLAN (night installs) ================= */
+const B5_CARS = [
+  {veh: null, spk: null, z: -14, w0: 562, w1: 598, land: 586},   /* taxiB */
+  {veh: null, spk: null, z: -24, w0: 620, w1: 662, land: 645},   /* carWhite — "fitted" */
+  {veh: null, spk: null, z: -34, w0: 682, w1: 724, land: 706},   /* carTeal — uneasy driver */
+  {veh: null, spk: null, z: -44, w0: 742, w1: 770, land: 754},   /* carRed2 */
+];
+function poseB5(f) {
+  B5_CARS[0].veh = taxiB; B5_CARS[0].spk = spikeTaxiB;
+  B5_CARS[1].veh = carWhite; B5_CARS[1].spk = spikeWhite;
+  B5_CARS[2].veh = carTeal; B5_CARS[2].spk = spikeTeal;
+  B5_CARS[3].veh = carRed2; B5_CARS[3].spk = spikeRed2;
+  show(taxiB, carWhite, carTeal, carRed2, chief.group, crate, handSpike, drvTeal.group,
+       spikeTaxiB.mesh, spikeWhite.mesh, spikeTeal.mesh, spikeRed2.mesh);
+  const night = f < 748 ? ease((f - 537) / 18) : 1 - ease((f - 748) / 24) * 0.85;
+  applyEnv(night);
+  for (const c of B5_CARS) placeVeh(c.veh, 2.9, c.z, 0);
+  /* chief itinerary: walk segments between work windows */
+  const stops = [[537, -8.5], [562, -12.6], [598, -12.6], [620, -22.6], [662, -22.6], [682, -32.6], [724, -32.6], [742, -42.6], [772, -42.6]];
+  const cz = track(stops, f)[0];
+  const working = B5_CARS.find(c => f >= c.w0 && f <= c.w1);
+  const workU = working ? Math.sin(Math.min(1, (f - working.w0) / (working.w1 - working.w0)) * Math.PI) : 0;
+  standChar(chief, 4.02, ROAD_Y, cz, f, working ? 0.5 : 0.1);
+  if (!working) walkAnim(chief, f);
+  chief.hips.children[2].rotation.x = 0.20 * workU;          /* bending in through the window */
+  chief.headG.rotation.z = 0.03 + 0.05 * workU;
+  setExpr(chief, 'determined');
+  l1SolveArm(chief.armL, -1, -0.12, -0.02 + 0.1 * workU, 1);
+  l1SolveArm(chief.armR, 1, 0.30 + 0.08 * workU, 0.05 + 0.30 * workU, 1);  /* the mounting reach */
+  crate.position.set(4.75, ROAD_Y, cz + 0.85);
+  /* hand spike: carried while walking, offered up while working,
+     gone (mounted) once the car's own spike lands */
+  const landed = working && f >= working.land;
+  handSpike.visible = !landed;
+  if (!landed) {
+    chief.armR.hand.getWorldPosition(handSpike.position);
+    handSpike.position.z -= 0.10; handSpike.rotation.set(0.4, chief.group.rotation.y, 0);
+  }
+  for (const c of B5_CARS) {
+    const s = f < c.land - 6 ? 0.001 : ease((f - (c.land - 6)) / 6);
+    c.spk.mesh.scale.setScalar(Math.max(0.001, s));
+    if (s > 0.01) aimSpike(c.spk.mesh, c.veh);
+  }
+  /* the uneasy driver in car 3 */
+  if (f >= 682) {
+    seatChar(drvTeal, carTeal);
+    drvTeal.group.getWorldPosition(_wp);
+    drvTeal.group.rotation.y = Math.atan2(camera.position.x - _wp.x, camera.position.z - _wp.z);
+    if (f >= 694) {
+      setExpr(drvTeal, 'worried');
+      l1SolveArm(drvTeal.armL, -1, -0.31, 0.58, 1);         /* hands up: don't! */
+      l1SolveArm(drvTeal.armR, 1, 0.31, 0.58, 1);
+      drvTeal.headG.rotation.z = 0.03 + Math.sin((f - 694) * 0.4) * 0.02;
+    } else gripSolve(drvTeal, carTeal);
+  }
+  nightLights[0].position.set(4.0, 3.6, cz);
+  nightLights[1].position.set(2.9, 2.6, working ? working.z : cz - 6);
+  camTrack(f, [[537, 7.6, 2.6, -2], [562, 7.6, 2.6, -6], [598, 7.6, 2.6, -6], [620, 7.6, 2.6, -16], [662, 7.6, 2.6, -16], [682, 7.6, 2.6, -26], [724, 7.6, 2.6, -26], [742, 7.6, 2.6, -36], [772, 7.6, 2.6, -36]],
+              [[537, 3.4, 0.8, -10.6], [562, 3.4, 0.8, -12.6], [598, 3.4, 0.8, -12.6], [620, 3.4, 0.8, -22.6], [662, 3.4, 0.8, -22.6], [682, 3.4, 0.8, -32.6], [724, 3.4, 0.8, -32.6], [742, 3.4, 0.8, -42.6], [772, 3.4, 0.8, -42.6]], 0.012);   /* keys locked to the work windows — the old keys ran ahead of the chief and framed him out */
+}
+
+/* ================= BEAT 6 — THE CONFRONTATION (morning, office) ================= */
+const CROWD_POS = [[-6.3, -48.6], [-5.15, -51.6], [-5.7, -54.0], [-4.55, -50.0], [-4.85, -54.8], [-6.15, -47.6]];
+function poseB6(f) {
+  show(chief.group, ...crowd.map(c => c.group));
+  const dawn = 1 - ease((f - 773) / 50);
+  applyEnv(0, null, new THREE.Color(0xffb37a).lerp(new THREE.Color(0xffdfae), 1 - dawn));
+  standChar(chief, CHIEF_X, WALK_Y, CHIEF_Z, f, -0.15);   /* at the foot of the steps, clear of wall + door slab */
+  crowd.forEach((c, i) => {
+    const [cx, cz] = CROWD_POS[i];
+    standChar(c, cx, cx < -5.65 ? 0 : ROAD_Y, cz, f, i % 2 ? 0.35 : -0.3);
+    const freeze = f >= F_INSANE - 6 && f < 873 ? 0 : 1;
+    c.hips.position.y = c._hipY + Math.abs(Math.sin(f * 0.30 + i * 1.7)) * 0.018 * freeze;  /* angry murmur bob */
+    if (f < 873) {
+      if (i === 1) l1SolveArm(c.armR, 1, f < 800 ? 0.30 : 0.40, f < 800 ? 0.30 : 0.46, 1);  /* the pointer */
+      else if (i % 2) l1SolveArm(c.armR, 1, 0.27, 0.52, 1);                                  /* shaken fists */
+      else l1SolveArm(c.armR, 1, 0.22, 0.05, 1);
+      l1SolveArm(c.armL, -1, i % 3 ? -0.24 : -0.10, 0.10, 1);
+      setExpr(c, f >= F_INSANE && i % 2 ? 'shock' : 'angry');
+    } else {
+      l1SolveArm(c.armR, 1, 0.16, -0.02, 1);                 /* arms come down */
+      l1SolveArm(c.armL, -1, -0.14, -0.02, 1);
+      setExpr(c, i % 2 ? 'worried' : 'neutral');
+    }
+  });
+  if (f < F_INSANE) {
+    setExpr(chief, 'determined');
+    l1SolveArm(chief.armL, -1, 0.17, 0.30, 1);
+    l1SolveArm(chief.armR, 1, -0.17, 0.30, 1);               /* arms crossed, unmoved */
+  } else if (f < 880) {
+    setExpr(chief, 'determined');
+    l1SolveArm(chief.armL, -1, 0.17, 0.30, 1);
+    l1SolveArm(chief.armR, 1, -0.17, 0.30, 1);
+    chief.headG.rotation.z = 0.02;
+  } else {
+    setExpr(chief, 'calm');                                    /* the smile */
+    l1SolveArm(chief.armL, -1, -0.10, 0.02, 1);
+    const press = 0.20 - 0.05 * Math.sin(Math.min(1, (f - 880) / 30) * Math.PI);
+    l1SolveArm(chief.armR, 1, 0.31, press, 1);                 /* palm-down: give it a month */
+    if (f >= 894 && f <= 912) chief.headG.rotation.z = 0.03 + Math.sin((f - 894) / 18 * Math.PI) * 0.045;  /* the nod */
+  }
+  camTrack(f, [[773, -2.2, 3.2, -44.8], [860, -2.4, 3.4, -45.6], [917, -2.6, 3.5, -46.2]],
+              [[773, CHIEF_X, 1.45, CHIEF_Z], [917, CHIEF_X, 1.5, CHIEF_Z]], 0.012);   /* high enough to see the chief OVER the crowd's heads */
+}
+
+/* ================= BEAT 7 — TIME AND RESULT (the sign) ================= */
+function poseB7(f) {
+  show(counterBoard, numPlane, chief.group, worker1.group, worker2.group, walker1.group, carRed2);
+  setNumber('0');
+  signG.position.y = f < 975 ? -2.6 * (1 - ease((f - 918) / 57)) : 0;
+  const raising = f < 985;
+  standChar(worker1, -6.35, 0, -55.3, f, 0.2);
+  standChar(worker2, -6.35, 0, -48.7, f, -0.2);
+  if (raising) {
+    l1SolveArm(worker1.armR, 1, 0.05, 0.74, 1); l1SolveArm(worker1.armL, -1, -0.10, 0.70, 1);
+    l1SolveArm(worker2.armR, 1, 0.10, 0.72, 1); l1SolveArm(worker2.armL, -1, -0.05, 0.74, 1);
+    setExpr(worker1, 'determined'); setExpr(worker2, 'determined');
+  } else {
+    worker1.group.position.z = -55.3 + Math.min(26, (f - 985) * 0.55); walkAnim(worker1, f);
+    worker2.group.position.z = -48.7 + Math.min(20, (f - 985) * 0.5); walkAnim(worker2, f + 30);
+    if (f > 1040) { worker1.group.visible = false; worker2.group.visible = false; }
+  }
+  standChar(chief, -5.5, WALK_Y, -52, f, 0.15);
+  setExpr(chief, f < F_TWENTY ? 'determined' : 'proud');
+  l1SolveArm(chief.armL, -1, 0.17, 0.30, 1);
+  l1SolveArm(chief.armR, 1, -0.17, 0.30, 1);                 /* arms crossed, watching it hold */
+  chief.hips.children[2].rotation.x = -0.05;
+  /* time passing: light cycles + fast life */
+  if (f >= 985 && f < 1078) {
+    const cyc = Math.sin((f - 985) / 93 * Math.PI * 3);
+    applyEnv(Math.max(0, cyc) * 0.30, 3.0 - Math.max(0, cyc) * 1.1);
+    standChar(walker1, -5.6, WALK_Y, -28 - ((f * 0.55) % 44), f, 0); walkAnim(walker1, f * 2);
+    placeVeh(carRed2, -64 + ((f * 1.9) % 128), -41.8, Math.PI / 2);
+  } else {
+    standChar(walker1, -5.6, WALK_Y, -66, f, 0);
+  }
+  camTrack(f, [[918, -0.5, 1.5, -43.5], [985, -1.8, 3.4, -45.5], [1075, -3.6, 5.8, -47.5], [1099, -4.3, 6.6, -48.6]],
+              [[918, -6.9, 3.2, -52], [985, -6.9, 6.6, -52], [1099, -6.82, 7.3, -52]], 0.008);
+}
+
+/* ================= BEAT 8 — THE COUNTER STARTS ================= */
+function poseB8(f) {
+  show(counterBoard, numPlane, chief.group, crowd[0].group, crowd[2].group, crowd[4].group);
+  signG.position.y = 0;
+  const ticks = [[F_TICK1, '1'], [F_TICK2, '2'], [F_TICK30, '30']];
+  let cur = '0', flipU = -1;
+  for (const [tf, txt] of ticks) { if (f >= tf) { cur = txt; flipU = (f - tf) / 9; } }
+  setNumber(cur);
+  if (flipU >= 0 && flipU < 1) {
+    numPlane.scale.set(1 + 0.10 * Math.sin(flipU * Math.PI), Math.max(0.06, Math.abs(Math.cos(flipU * Math.PI))), 1);
+    counterBoard.rotation.z = 0.008 * Math.sin(f * 2.4) * (1 - flipU);
+  } else { numPlane.scale.set(1, 1, 1); counterBoard.rotation.z = 0; }
+  standChar(chief, -5.5, WALK_Y, -50.6, f, 0.15);
+  setExpr(chief, f >= F_TICK30 + 6 ? 'proud' : 'calm');
+  l1SolveArm(chief.armL, -1, 0.17, 0.30, 1); l1SolveArm(chief.armR, 1, -0.17, 0.30, 1);
+  const below = [[crowd[0], -5.9, -49.3], [crowd[2], -5.7, -54.0], [crowd[4], -4.85, -54.8]];
+  for (const [c, cx, cz] of below) {
+    standChar(c, cx, cx < -5.65 ? 0 : ROAD_Y, cz, f, -0.2);
+    setExpr(c, 'happy');
+    if (f >= F_TICK30) l1SolveArm(c.armR, 1, 0.30, 0.62, 1);   /* pointing up at the 30 */
+    else l1SolveArm(c.armR, 1, 0.18, 0.10, 1);
+    l1SolveArm(c.armL, -1, -0.12, 0.05, 1);
+  }
+  camTrack(f, [[1100, -4.4, 4.2, -45.6], [1197, -4.9, 5.2, -47.2]], [[1100, -6.82, 7.3, -52], [1197, -6.82, 7.3, -52]], 0.006);
+}
+
+/* ================= BEAT 9 — THE SAFETY PARADOX ================= */
+function poseB9(f) {
+  if (f < 1332) {
+    show(carBlue, drvBlue.group, beltBlue);
+    placeVeh(carBlue, 1.85, 30 - (f - 1198) * 0.72, 0);
+    gripSolve(drvBlue, carBlue);
+    l1SolveArm(drvBlue.armL, -1, 0.02, 0.56, 1);             /* one hand lounging on top */
+    drvBlue.group.position.z += 0.06;                        /* leaned right back */
+    drvBlue.hips.children[2].rotation.x = -0.07;
+    setExpr(drvBlue, 'smug');
+    beltBlue.visible = true;
+    const cz = carBlue.position.z;
+    streaks.forEach((st, i) => {   /* ENH4c (final, measured): car-anchored AIRFLOW streaks. Two earlier schemes failed a hide/show pixel diff at f1265: the stock f*3.1 phase-scroll showed ~190 streak px in frame, and world-fixed stations showed ~11 px (this chase framing only windows ~+-5 m of z at the car). Final scheme: 10 streaks spaced 2.6 m apart in a 26 m cycle around the car, flowing front-to-back (+z, the car's travel is -z) at 1.9 m/frame, hugging both flanks (near side unoccluded) — several streaks are beside the car in EVERY frame, streaming continuously. Opacity 0.45 -> 0.62. */
+      const off = (((i * 2.6 + f * 1.9) % 26) + 26) % 26 - 13;
+      st.position.set(i % 2 ? 3.25 : 0.45, 0.35 + (i % 4) * 0.24, cz + off);
+      st.rotation.y = Math.PI / 2;
+    });
+    streakMat.opacity = 0.62;
+    camTrack(f, [[1198, -6.4, 1.7, 33], [1331, -6.4, 1.7, -63]], [[1198, 1.85, 0.9, 30], [1331, 1.85, 0.9, -66]], 0.01);
+    camera.position.z = carBlue.position.z + 3.2; LOOK.z = carBlue.position.z; camera.lookAt(LOOK);
+    sun.target.position.copy(LOOK); sun.position.copy(LOOK).addScaledVector(SUN_DIR, 900);
+  } else {
+    show(taxiA, carGreen, drvTaxi.group, walker2.group);
+    placeVeh(carGreen, 1.85, -28.5, 0);
+    const tz = track([[1332, -4], [1408, -16.5], [1448, -24.38], [1466, -24.38]], f)[0];
+    placeVeh(taxiA, 1.85, tz, 0);
+    const brake = ease((f - 1408) / 40);
+    taxiA.rotation.x = -0.035 * brake * (f > 1452 ? 0.4 : 1);
+    screechMat.opacity = brake * 0.5;
+    gripSolve(drvTaxi, taxiA);
+    setExpr(drvTaxi, f < 1410 ? 'smug' : (f < 1448 ? 'worried' : 'neutral'));
+    if (f >= 1450) drvTaxi.headG.rotation.z = 0.03 + Math.sin((f - 1450) * 0.3) * 0.03;
+    const wx = 4.6 - Math.max(0, Math.min(1, (f - 1332) / 88)) * 8.6;
+    standChar(walker2, wx, ROAD_Y, -33.4, f, 0);
+    if (f < 1420) walkAnim(walker2, f); else setExpr(walker2, 'worried');
+    camTrack(f, [[1332, 7.2, 1.6, -31], [1466, 6.6, 1.5, -28.5]], [[1332, 1.85, 0.8, -22], [1466, 1.85, 0.8, -25]], 0.01);
+  }
+}
+
+/* ================= BEAT 10 — THE SPIKE CHANGES BEHAVIOUR ================= */
+function poseB10(f) {
+  show(heroCar, carWhite, spikeHero.mesh, spikeWhite.mesh, driver.group, drvWhite.group);
+  const hz = -2 - (f - 1467) * 0.36;
+  placeVeh(heroCar, 1.85, hz, 0);
+  placeVeh(carWhite, 1.85, hz + 10.5, 0);                     /* the big, respectful gap */
+  gripSolve(driver, heroCar); gripSolve(drvWhite, carWhite);
+  setExpr(driver, 'calm'); setExpr(drvWhite, 'neutral');
+  aimSpike(spikeHero.mesh, heroCar); aimSpike(spikeWhite.mesh, carWhite);
+  camTrack(f, [[1467, 7.6, 4.6, 15], [1555, 7.6, 4.6, -17]], [[1467, 1.2, 0.6, 0], [1555, 1.2, 0.6, -32]], 0.01);
+  camera.position.z = hz + 17; LOOK.z = hz + 2; camera.lookAt(LOOK);
+  sun.target.position.copy(LOOK); sun.position.copy(LOOK).addScaledVector(SUN_DIR, 900);
+}
+
+/* ================= BEAT 11 — SAFER DRIVING (yellow light) ================= */
+function poseB11(f) {
+  show(carTeal, taxiB, spikeTeal.mesh, spikeTaxiB.mesh, drvTeal.group, drvGreen.group);
+  setLamp(TLfar, f < F_YELLOW ? 'g' : 'y');
+  placeVeh(carTeal, -1.85, track([[1556, -10], [1652, -32.28], [1660, -32.28]], f)[0], 0);
+  placeVeh(taxiB, 1.85, track([[1556, -13], [1652, -32.28], [1660, -32.28]], f)[0], 0);
+  gripSolve(drvTeal, carTeal); gripSolve(drvGreen, taxiB);
+  setExpr(drvTeal, 'calm'); setExpr(drvGreen, 'calm');
+  aimSpike(spikeTeal.mesh, carTeal); aimSpike(spikeTaxiB.mesh, taxiB);
+  if (f > 1652) drvGreen.headG.rotation.z = 0.03 + Math.sin((f - 1652) / 8 * Math.PI) * 0.03;  /* a small satisfied nod */
+  camTrack(f, [[1556, 6.2, 2.3, -23], [1660, 5.6, 2.1, -25]], [[1556, -3.0, 2.1, -40], [1660, -3.0, 2.1, -40]], 0.01);   /* ENH4b: look nudged up/left so the enlarged far light sits nearer frame centre */
+}
+
+/* ================= BEAT 12 — THE PAYOFF (interior) ================= */
+function poseB12(f) {
+  show(heroCar, driver.group, spikeHero.mesh, phone);
+  heroInterior(true);
+  placeVeh(heroCar, 1.85, -30.0, 0);
+  setLamp(TLfar, 'r');
+  /* INTERIOR AUDIT: seat + lean offsets FIRST, then the searched grip
+     solve — solving before the offsets (the old order) shifted the
+     fists off their targets, and gripSolve's top-arc targets were
+     unreachable anyway (228-454 px fist-to-ring gap on audit). */
+  seatChar(driver, heroCar);
+  driver.group.position.z += 0.035;                          /* sitting well back from the spike */
+  driver.hips.children[2].rotation.x = -0.055;               /* leaned back, upright and careful */
+  driver.headG.rotation.x = -0.06;
+  if (f >= F_BACK) driver.hips.position.y = driver._hipY - 0.008 + Math.sin(Math.min(1, (f - F_BACK) / 20) * Math.PI) * 0.004;  /* the exhale */
+  gripSearch(driver, heroCar, true);
+  setExpr(driver, f < F_BACK ? 'calm' : 'proud');
+  aimSpike(spikeHero.mesh, heroCar);
+  const pp = heroCar.localToWorld(new THREE.Vector3(-0.38, 0.74, 0.28));
+  phone.position.copy(pp); phone.rotation.set(-Math.PI / 2, 0, 0.25);   /* phone down, forgotten */
+  /* bookend of B1 from the DRIVER's side (B1 was passenger side):
+     wheel + spike in profile against his torso, his careful face above.
+     CAR REBUILD: same fix as B1 — level with his eyes (y 1.13),
+     ~0.95 m off the body, through the pane. */
+  const camL = track([[1661, 1.88, 1.14, -0.72], [1750, 1.84, 1.13, -0.70], [1813, 1.81, 1.13, -0.68]], f);   /* INTERIOR AUDIT: +0.06 wider — the face box ran 124 px off the left edge mid-beat */
+  const cp = heroCar.localToWorld(new THREE.Vector3(camL[0], camL[1], camL[2]));
+  heroCar.userData.wheel.getWorldPosition(_wv);
+  driver.headG.getWorldPosition(_sv);
+  const lk = _wv.clone().lerp(_sv, ease((f - 1661) / 42) * 0.78);   /* CAR REBUILD: head-biased (was 0.62) — at the true seated scale the low bias cropped his face at the frame edge; hub + spike still read in the lower frame. INTERIOR AUDIT: drift /55 -> /42 so the face is centred by the payoff frame */
+  camera.position.copy(cp);
+  LOOK.copy(lk); camera.lookAt(LOOK);
+  sun.target.position.copy(LOOK); sun.position.copy(LOOK).addScaledVector(SUN_DIR, 900);
+}
+
+/* ================= FRAME ASSEMBLY ================= */
+if (ALLCHARS[0]._hipY === undefined) for (const c of ALLCHARS) { c._hipY = c.hips.position.y; c._legLz = c.hips.children[0].rotation.z; c._legRz = c.hips.children[1].rotation.z; }
+function poseFrame(f) {
+  hideAll();
+  heroInterior(false);
+  beltDriver.visible = beltWhite.visible = beltBlue.visible = false;
+  streakMat.opacity = 0; screechMat.opacity = 0;
+  glint.material.opacity = 0;
+  setLamp(TLfar, 'g'); setLamp(TLnear, 'r');
+  applyEnv(0);
+  signG.position.y = -3;                                     /* sign hidden until its beat */
+  for (const c of ALLCHARS) {
+    c.hips.position.y = c._hipY;
+    c.hips.children[0].rotation.z = c._legLz;
+    c.hips.children[1].rotation.z = c._legRz;
+    resetChar(c);
+  }
+  /* two passes: pass 1 positions the world + camera; pass 2 re-runs
+     with the correct camera so billboard yaws and the grip parallax
+     solve are exact even for a single-frame capture (all beat poses
+     are pure functions of f, so the second run is idempotent) */
+  const beat = inB(f, B.hook) ? poseB1 : inB(f, B.problem) ? poseB2 : inB(f, B.belts) ? poseB3 :
+    inB(f, B.brakes) ? poseB4 : inB(f, B.night) ? poseB5 : inB(f, B.crowd) ? poseB6 :
+    inB(f, B.sign) ? poseB7 : inB(f, B.counter) ? poseB8 : inB(f, B.paradox) ? poseB9 :
+    inB(f, B.gap) ? poseB10 : inB(f, B.yellow) ? poseB11 : poseB12;
+  beat(f); beat(f);
+  posePuffs(f);
+}
+window.renderFrame = (f) => {
+  poseFrame(f);
+  renderer.render(scene, camera);
+};
+
+/* ================= CAR REBUILD — HUMAN-EYE PROOF VIEWS =================
+   Five staged views of the rebuilt hero sedan at natural eye
+   heights with the project lens. (c) is the real B1 frame 40 —
+   the spike beat with glass + pillars now in frame. */
+window.renderView = (name) => {
+  if (name === 'c') { window.renderFrame(40); return; }
+  hideAll();
+  beltDriver.visible = beltWhite.visible = beltBlue.visible = false;
+  streakMat.opacity = 0; screechMat.opacity = 0; glint.material.opacity = 0;
+  setLamp(TLfar, 'g'); setLamp(TLnear, 'r'); applyEnv(0); signG.position.y = -3;
+  for (const c of ALLCHARS) {
+    c.hips.position.y = c._hipY;
+    c.hips.children[0].rotation.z = c._legLz;
+    c.hips.children[1].rotation.z = c._legRz;
+    resetChar(c);
+  }
+  show(heroCar, driver.group, spikeHero.mesh);
+  placeVeh(heroCar, 1.85, -30.0, 0);
+  const C = {x: 1.85, z: -30.0};
+  const look = (x, y, z) => { LOOK.set(x, y, z); camera.lookAt(LOOK); sun.target.position.copy(LOOK); sun.position.copy(LOOK).addScaledVector(SUN_DIR, 900); };
+  if (name === 'a') {            /* exterior front 3/4, driver side, head-centred: his head sits exactly at the B-pillar line (outer z +0.14), so shallow/rear angles hide the face behind the pillar; from the front-side quarter his yawed face reads through the front pane + windshield edge (the view_b geometry, swung forward) */
+    camera.position.set(C.x + 2.6, 1.18, C.z - 1.9);
+    gripSolve(driver, heroCar);
+    setExpr(driver, 'calm');
+    driver.headG.getWorldPosition(_sv);
+    look(_sv.x, _sv.y, _sv.z);
+  } else if (name === 'b') {     /* exterior side: driver through the side glass, camera forward of the B-pillar line */
+    camera.position.set(C.x + 4.6, 1.35, C.z - 0.9);
+    gripSolve(driver, heroCar);
+    setExpr(driver, 'calm');
+    look(C.x + 0.1, 1.05, C.z + 0.05);
+  } else if (name === 'd') {     /* headlight close-up */
+    camera.position.set(C.x + 1.45, 0.95, C.z - 3.6);
+    seatChar(driver, heroCar);
+    look(C.x + 0.60, 0.76, C.z - 2.33);
+  } else if (name === 'e') {     /* the S12 payoff, THROUGH the windshield — head-centred, driver-side front quarter (same B-pillar geometry as (a)); wheel + both gripped hands stay in the lower foreground */
+    camera.position.set(C.x + 2.1, 1.16, C.z - 1.5);
+    gripSolve(driver, heroCar);
+    driver.group.position.z += 0.035;                /* B12's own lean-back offsets */
+    driver.hips.children[2].rotation.x = -0.055;
+    driver.headG.rotation.x = -0.06;
+    setExpr(driver, 'proud');
+    aimSpike(spikeHero.mesh, heroCar);
+    driver.headG.getWorldPosition(_sv);
+    look(_sv.x, _sv.y, _sv.z);
+  }
+  if (name !== 'e') aimSpike(spikeHero.mesh, heroCar);
+  renderer.render(scene, camera);
+};
+window.__dbg = {scene, camera, renderer, heroCar, driver, chief, THREE, spikeHero, spikeWhite,
+  veh: {taxiA, taxiAW, taxiB, taxiC, carBlue, carBlueW, carGreen, carGreenW, carWhite, carTeal, carRed2},
+  chars: {driver, drvWhite, drvTaxi, drvBlue, drvGreen, drvTeal, chief},
+  belts: {beltDriver, beltWhite, beltBlue},
+  spikes: {spikeHero, spikeWhite, spikeTaxiB, spikeTeal, spikeGreen, spikeRed2}};
+window.ready = true;
+
+} /* end build() */
+
+</script></body></html>
