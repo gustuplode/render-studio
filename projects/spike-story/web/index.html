@@ -564,6 +564,40 @@ function l1Part(p, o = {}) {
   m.scale.set(p.w, p.h, 1);
   return m;
 }
+/* HUMAN-INTERIOR (2026-12-08): back panels. The kit's parts are flat
+   DoubleSide planes, so from behind (rear glass, rear seat, passenger
+   side) the FACE texture showed mirrored on the back of the head and
+   the outfit on the back of the torso. A silhouette panel 4 mm behind
+   each part — the part's own alpha filled with hair / hat / average
+   outfit colour — makes the back of the character read as the back
+   of a head / body. Front views are unchanged (the front plane wins). */
+const _silCache = new Map();
+function l1SilTex(p, col) {
+  const k = p.key + '|sil|' + col;
+  if (_silCache.has(k)) return _silCache.get(k);
+  const src = p.tex.image, cv = document.createElement('canvas');
+  cv.width = src.width; cv.height = src.height;
+  const g = cv.getContext('2d');
+  g.drawImage(src, 0, 0); g.globalCompositeOperation = 'source-in';
+  g.fillStyle = col; g.fillRect(0, 0, cv.width, cv.height);
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  _silCache.set(k, t); return t;
+}
+function l1AvgCol(p) {
+  const k = p.key + '|avg';
+  if (_silCache.has(k)) return _silCache.get(k);
+  const src = p.tex.image, cv = document.createElement('canvas');
+  const W = 48, H = Math.max(8, Math.round(48 * src.height / src.width));
+  cv.width = W; cv.height = H;
+  const g = cv.getContext('2d'); g.drawImage(src, 0, 0, W, H);
+  const d = g.getImageData(0, 0, W, H).data; let r = 0, gg = 0, b = 0, n = 0;
+  for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 128) { r += d[i]; gg += d[i + 1]; b += d[i + 2]; n++; }
+  const col = n ? `rgb(${Math.round(r / n)},${Math.round(gg / n)},${Math.round(b / n)})` : '#444444';
+  _silCache.set(k, col); return col;
+}
+function l1BackPanel(p, col, z) {
+  return l1Part({key: p.key + 'bk' + col, tex: l1SilTex(p, col), w: p.w, h: p.h, ax: p.ax, ay: p.ay}, {z});
+}
 function l1Arm(big, skinCol, z) {
   const ua = new THREE.Group();
   ua.add(l1Part(l1LimbTex(big ? 'bigU' : 'arm', SK.UA, skinCol), {z}));
@@ -602,7 +636,9 @@ function buildL1Char(who, opts = {}) {
   const legL = l1Leg(L, -1, lift, 0, true); legL.position.set(-SK.HX, 0, 0); hips.add(legL);
   const legR = l1Leg(L, 1, lift, 0.0004, false); legR.position.set(SK.HX, 0, 0.0004); hips.add(legR);
   const torso = new THREE.Group(); hips.add(torso);
-  torso.add(l1Part(l1BodyTex(who), {z: 0.012}));
+  const bodyP = l1BodyTex(who);
+  torso.add(l1Part(bodyP, {z: 0.012}));
+  torso.add(l1BackPanel(bodyP, l1AvgCol(bodyP), 0.008));   /* HUMAN-INTERIOR: back of the torso */
   /* V3 fix: big arms/hands take the look's OWN skin colour — passing L1_FACE
      (near-white) made the sheriff's arms read as white bandages in shot C */
   const armL = l1Arm(big, L.skin ?? L1_FACE, 0.02); armL.group.position.set(-SK.SX, SK.SY, 0.02); torso.add(armL.group);
@@ -610,7 +646,9 @@ function buildL1Char(who, opts = {}) {
   const turn = opts.turn ?? 0.22, look = opts.look ?? 0.3;
   const neck = new THREE.Group(); neck.position.set(0, SK.NECK, 0.036); torso.add(neck);
   const headG = new THREE.Group(); headG.position.set(0, SK.HC, 0); neck.add(headG);
-  headG.add(l1Part(l1HeadTex(who), {face: true}));
+  const headP = l1HeadTex(who);
+  headG.add(l1Part(headP, {face: true}));
+  headG.add(l1BackPanel(headP, L.hair ?? '#2a1f1a', -0.004));   /* HUMAN-INTERIOR: back of the head = hair, not a mirrored face */
   const faceG = new THREE.Group(); faceG.position.set(0.16 * turn, 0, 0.002); faceG.scale.set(1 - 0.22 * Math.abs(turn), 1, 1); headG.add(faceG);
   const cheekAmp = opts.expr === 'happy' ? 0.55 : 0.12;
   faceG.add(l1Part(l1CheekTex(cheekAmp), {z: 0.0008, face: true}));
@@ -618,7 +656,7 @@ function buildL1Char(who, opts = {}) {
   faceG.add(l1Part(l1BrowsTex(ex.b), {x: look * 0.014, y: 0.066, z: 0.0015, face: true}));
   faceG.add(l1Part(l1MouthTex(ex.m), {x: look * 0.016, y: -0.112, z: 0.001, face: true}));
   faceG.add(l1Part(l1AccTex(who), {z: 0.002, face: true}));
-  const hat = l1HatTex(who); if (hat) headG.add(l1Part(hat, {z: 0.006}));
+  const hat = l1HatTex(who); if (hat) { headG.add(l1Part(hat, {z: 0.006})); headG.add(l1BackPanel(hat, L.hatCol ?? '#333333', -0.005)); }
   headG.rotation.z = opts.headTilt ?? 0.03;
   return {group: root, inner, hips, armL, armR, headG, who, S};
 }
@@ -874,6 +912,7 @@ L1_EXPR.proud = {e: 'happy', b: 'up', m: 'smile'};
 /* swap a character's face expression live (faceG children:
    0 cheek, 1 eyes, 2 brows, 3 mouth, 4 accessory) */
 function setExpr(c, key) {
+  if (c.isBody) { setBodyExpr(c, key); return; }
   if (c._expr === key) return; c._expr = key;
   const ex = L1_EXPR[key]; if (!ex) return;
   const faceG = c.headG.children.find(g => g.children.length >= 5);
@@ -901,7 +940,20 @@ function addBelt(c) {
     new THREE.MeshBasicMaterial({map: beltTexC, transparent: true, side: THREE.DoubleSide}));
   belt.position.set(0.03, 0.26, 0.045); belt.rotation.z = -0.62;
   torso.add(belt); belt.visible = false;
-  return belt;
+  /* HUMAN-INTERIOR (2026-12-08): lap segment — the sash alone read as
+     a sash; a real 3-point belt also runs across the lap. Same woven
+     canvas, cropped to the plain-strap band (no buckle patch). Shown
+     and hidden together with the sash via the group below. */
+  const lapTex = beltTexC.clone(); lapTex.needsUpdate = true;
+  lapTex.repeat.set(1, 0.3); lapTex.offset.set(0, 0.55);
+  const lap = new THREE.Mesh(new THREE.PlaneGeometry(0.36, 0.085),
+    new THREE.MeshBasicMaterial({map: lapTex, transparent: true, side: THREE.DoubleSide}));
+  lap.position.set(0.0, -0.17, 0.048); lap.rotation.set(-0.12, 0, 0.05);
+  torso.add(lap); lap.visible = false;
+  return { sash: belt, lap,
+    set visible(v) { belt.visible = v; lap.visible = v; },
+    get visible() { return belt.visible; },
+    scale: { set(x, y, z) { belt.scale.set(x, y, z); lap.scale.set(x, y, z); } } };   /* B3 grows the belt in via scale.set — proxy it to both segments */
 }
 /* the SPIKE — brushed-metal cone on a base disc; geometry pre-rotated
    so the tip points along +Z of the spike group's local frame */
@@ -933,7 +985,12 @@ const _wv = new THREE.Vector3(), _sv = new THREE.Vector3(), _av = new THREE.Vect
 function aimSpike(spike, veh) {
   veh.updateMatrixWorld(true);
   veh.userData.wheel.getWorldPosition(_wv);
-  _sv.copy(veh.userData.driverSeat); _sv.y += 0.38; veh.localToWorld(_sv);   /* aim at the CHEST, not the lap — the brief's own words, and it lifts the cone into the rim opening where it reads */
+  /* HUMAN-BODY aim: the proof's solved chest point (inner frame).
+     The old driverSeat+0.38 target sat higher and closer, and with
+     the jointed head in place its steeper ray clipped the jaw —
+     this shallower line passes just under the chin onto the chest,
+     exactly as the passed proof framed it. */
+  _sv.set(-0.10, 1.00, 0.44); veh.userData.inner.localToWorld(_sv);
   _av.copy(_sv).sub(_wv); _av.y *= 0.85; _av.normalize();
   spike.position.copy(_wv).addScaledVector(_av, 0.03);
   spike.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), _av);
@@ -1234,28 +1291,320 @@ const ALLVEH = [heroCar, taxiA, taxiAW, taxiB, taxiC, carBlue, carBlueW, carGree
    (B5) and the B10/B12 payoff stay consistent. (Lengths: see the
    ENH1 note on the spikeHero line — both shrank 0.25 m with the hub
    move so the tips, and their verified air gaps, did not move.) */
-function vehSpike(veh, len = 0.30, rad = 0.062) { const s = buildSpike(len, rad); scene.add(s); return {veh, mesh: s}; }
-const spikeHero = vehSpike(heroCar, 0.315, 0.105), spikeWhite = vehSpike(carWhite), spikeTaxiB = vehSpike(taxiB),   /* INTERIOR AUDIT: hero len 0.70 -> 0.565 — raycast measured the 0.70 tip BURIED in the chest (surface gap -0.076 m at B1 f40, -0.036 m at B12 f1700); at 0.565 the verified gaps are +0.059 (f40), +0.022 (f94, his forward lurch — tightest frame in the film, still clear), +0.095-0.10 (B10/B12). The default 0.55 spikes measured +0.110-0.113 clear — untouched.
-   ENH1 (2026-12-08): the steering hub moved 0.25 m closer (vehicle.js), and aimSpike anchors the spike AT the wheel — so every spike length shrank by the same 0.25 m (hero 0.565 -> 0.315, standard 0.55 -> 0.30) to hold the tip positions, and therefore the verified air gaps, exactly where the audit measured them. Gaps re-probed after the move. */
+function vehSpike(veh, len = 0.133, rad = 0.062) { const s = buildSpike(len, rad); scene.add(s); return {veh, mesh: s}; }
+const spikeHero = vehSpike(heroCar, 0.133, 0.105), spikeWhite = vehSpike(carWhite), spikeTaxiB = vehSpike(taxiB),   /* HUMAN-BODY (2026-12-08): lengths RE-SOLVED by raycast against the JOINTED chest (aim = the proof's chest point, see aimSpike): chest surface 0.173 m from the spike origin at standard posture in EVERY sedan -> len 0.133 leaves a +0.030 m tip gap at B1 f94 / B10 / B11; posture changes grow it (recoil f40 +0.085, B12 lean-back +0.088) — one physical spike per car, gaps follow the body, as they should. (History: INTERIOR AUDIT len 0.565 with the old hub/seat; ENH1 0.315 after the hub moved 0.25 closer — both superseded by the hub's final proof position + the jointed torso.) */
       spikeTeal = vehSpike(carTeal), spikeGreen = vehSpike(carGreen), spikeRed2 = vehSpike(carRed2);
 const ALLSPIKES = [spikeHero, spikeWhite, spikeTaxiB, spikeTeal, spikeGreen, spikeRed2];
+
+/* ================= HUMAN-FIRST JOINTED BODY (seated drivers) =================
+   Ported from the PASSED proof (web/proof_human.html; Abid pass
+   2026-12-08 21:50 "Human body pass — film ke beats me lagao").
+   A true 3D jointed driver built from human articulation in the
+   sedan's INNER frame (+x front, +y up, driver z +0.44): two-bone
+   IK arms/legs, every joint angle inside human ranges, contacts ~0
+   (proof audit). The body root takes the car's inner transform each
+   frame (seatBody), so ONE solve serves every sedan — the CAR
+   adapted to the human (floor 0.22, organ pedals, hub 0.227/1.09),
+   never the other way round. Standing characters stay on the L1
+   rig; this system is seated drivers only. */
+const HB = {
+  R: 0.1396,                                            /* seat recline 8 deg */
+  P0: new THREE.Vector3(-0.064, 0.627, 0.44),           /* pelvis centre (inner) */
+  UA: 0.26, FA: 0.27, TH: 0.35, SN: 0.35,
+  HUB: new THREE.Vector3(0.227, 1.09, 0.44),
+  WUP: new THREE.Vector3(0.5725, 0.8200, 0), WLAT: new THREE.Vector3(0, 0, 1), WAX: new THREE.Vector3(0.8200, -0.5725, 0),
+  RIMR: 0.40,
+};
+function hbIk2(root, target, L1, L2, pole) {
+  const d = target.clone().sub(root);
+  const dist = THREE.MathUtils.clamp(d.length(), Math.abs(L1 - L2) + 1e-4, L1 + L2 - 1e-4);
+  const dir = d.normalize();
+  const a = (L1 * L1 - L2 * L2 + dist * dist) / (2 * dist);
+  const h = Math.sqrt(Math.max(0, L1 * L1 - a * a));
+  const pv = pole.clone().addScaledVector(dir, -pole.dot(dir));
+  if (pv.lengthSq() < 1e-8) pv.set(0, 0, 1); else pv.normalize();
+  return root.clone().addScaledVector(dir, a).addScaledVector(pv, h);
+}
+function hbSeg(a, b, r, mat, parent) {
+  const d = new THREE.Vector3().subVectors(b, a), len = d.length();
+  const m = new THREE.Mesh(new THREE.CapsuleGeometry(r, len, 4, 10), mat);
+  m.position.copy(a).addScaledVector(d, 0.5);
+  m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize());
+  m.castShadow = true; parent.add(m); return m;
+}
+function hbBall(p, r, mat, parent) {
+  const m = new THREE.Mesh(new THREE.SphereGeometry(r, 14, 10), mat);
+  m.position.copy(p); m.castShadow = true; parent.add(m); return m;
+}
+function hbDynSeg(r, mat, parent) {
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 1, 10), mat);
+  m.castShadow = true; parent.add(m); return m;
+}
+const _hd = new THREE.Vector3();
+function hbSetSeg(m, a, b) {
+  _hd.subVectors(b, a);
+  const len = Math.max(0.01, _hd.length());
+  m.position.copy(a).addScaledVector(_hd, 0.5);
+  m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), _hd.normalize());
+  m.scale.set(1, len, 1);
+}
+function hbFlatSeg(a, b, w, t, mat, parent) {
+  const d = new THREE.Vector3().subVectors(b, a), len = d.length();
+  const m = new THREE.Mesh(new THREE.BoxGeometry(len, t, w), mat);
+  m.position.copy(a).addScaledVector(d, 0.5);
+  m.quaternion.setFromUnitVectors(new THREE.Vector3(1, 0, 0), d.normalize());
+  m.castShadow = true; parent.add(m); return m;
+}
+function hbMats(look) {
+  const std = (col, r = 0.8) => new THREE.MeshStandardMaterial({color: col, roughness: r, envMapIntensity: 0.35});
+  return {
+    face: std(0xfdf9f6, 0.55), ink: std(0x241726, 0.6), white: std(0xffffff, 0.4),
+    skin: std(look.skin, 0.65), hair: std(look.hair, 0.7),
+    hat: std(look.hatCol, 0.72), hatBand: std(look.hatBand || look.accent, 0.72),
+    shirt: std(look.main, 0.8), sleeve: std(look.outfit === 'vest' ? look.second : look.main, 0.8),
+    legs: std(look.outfit === 'overalls' ? look.second : (look.pants || '#384a6b'), 0.85),
+    bib: std(look.second, 0.8), accent: std(look.accent, 0.5),
+    shoe: std(look.shoe, 0.55), belt: std(0x2c2c30, 0.7),
+    shell: new THREE.MeshBasicMaterial({color: 0x241726, side: THREE.BackSide}),
+  };
+}
+function buildBody(lookKey) {
+  const look = L1_LOOKS[lookKey], M = hbMats(look);
+  const g = new THREE.Group();
+  const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
+  const c = {isBody: true, look, group: g, _expr: null, _lean: 0, _back: 0,
+             _headYaw: 0, _headPitch: 0, _headRoll: 0, _joints: {}, _legJoints: {},
+             _S0: HB.P0.clone(), _HC: HB.P0.clone()};
+  const P0 = HB.P0;
+  /* pelvis + legs — the proof's static seated solve: feet ON the
+     organ pedals, heels ON the lowered floor, pelvis ON the cushion */
+  const pelvis = new THREE.Mesh(new RoundedBoxGeometry(0.24, 0.20, 0.34, 4, 0.05), M.legs);
+  pelvis.position.copy(P0); pelvis.rotation.z = 0.06; pelvis.castShadow = true; g.add(pelvis); c.pelvisMesh = pelvis;
+  for (const s of [1, -1]) {
+    const HJ = P0.clone().add(V3(0, -0.005, s * 0.095));
+    const ANK = V3(0.400, 0.321, s > 0 ? 0.52 : 0.37);
+    const KN = hbIk2(HJ, ANK, HB.TH, HB.SN, V3(1.0, -0.18, s * 0.10));
+    hbSeg(HJ, KN, 0.080, M.legs, g); hbBall(KN, 0.072, M.legs, g);
+    hbSeg(KN, ANK, 0.060, M.legs, g); hbBall(ANK, 0.050, M.legs, g);
+    const fDir = V3(0.7373, 0.6756, 0), fUp = V3(-0.6756, 0.7373, 0);
+    const HEEL = ANK.clone().addScaledVector(fDir, -0.055).addScaledVector(fUp, -0.085);
+    const shoeG = new THREE.Group(); shoeG.position.copy(HEEL);
+    shoeG.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(fDir, fUp, V3(0, 0, 1)));
+    const shoe = new THREE.Mesh(new RoundedBoxGeometry(0.245, 0.075, 0.095, 3, 0.03), M.shoe);
+    shoe.position.set(0.1225, 0.0375, 0); shoe.castShadow = true; shoeG.add(shoe); g.add(shoeG);
+    c._legJoints[s] = {HJ, KN, ANK, HEEL, TOE: HEEL.clone().addScaledVector(fDir, 0.25)};
+  }
+  /* upper group (leans about P0): torso + shoulder line + bib */
+  const up = new THREE.Group(); up.position.copy(P0); g.add(up); c.upper = up;
+  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.145, 0.42, 6, 14), M.shirt);
+  torso.position.set(0, 0.21, 0); torso.castShadow = true; up.add(torso); c.torsoMesh = torso;
+  const tShell = new THREE.Mesh(new THREE.CapsuleGeometry(0.153, 0.42, 6, 14), M.shell);
+  tShell.position.set(0, 0.21, 0); up.add(tShell);
+  hbBall(V3(0, 0.42, 0), 0.10, M.shirt, up);
+  hbSeg(V3(0, 0.42, -0.20), V3(0, 0.42, 0.20), 0.082, M.shirt, up);
+  if (look.outfit === 'overalls') {
+    const bib = new THREE.Mesh(new RoundedBoxGeometry(0.05, 0.30, 0.27, 3, 0.02), M.bib);
+    bib.position.set(0.128, 0.26, 0); bib.castShadow = true; up.add(bib);
+    for (const s of [1, -1]) { const st = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.16, 0.055), M.bib); st.position.set(0.115, 0.44, s * 0.085); up.add(st); }
+    const buck = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.045, 0.07), M.accent);
+    buck.position.set(0.156, 0.135, 0); up.add(buck);
+  }
+  /* 3-point belt (sash + lap), pivot at P0 so B3a's scale grow-in
+     rises from the lap; hidden unless a beat shows it */
+  const beltG = new THREE.Group(); beltG.position.copy(P0); g.add(beltG); c.beltG = beltG;
+  const cd0 = V3(Math.cos(HB.R), Math.sin(HB.R), 0), td0 = V3(-Math.sin(HB.R), Math.cos(HB.R), 0);
+  const S0n = P0.clone().addScaledVector(td0, 0.42);
+  hbFlatSeg(S0n.clone().add(V3(0, -0.01, 0.17)).addScaledVector(cd0, 0.150).sub(P0),
+            P0.clone().add(V3(0, 0.03, -0.11)).addScaledVector(cd0, 0.138).sub(P0), 0.055, 0.012, M.belt, beltG);
+  hbFlatSeg(P0.clone().add(V3(0, 0.045, 0.155)).addScaledVector(cd0, 0.128).sub(P0),
+            P0.clone().add(V3(0, 0.045, -0.155)).addScaledVector(cd0, 0.128).sub(P0), 0.055, 0.012, M.belt, beltG);
+  beltG.visible = false;
+  c.belt = { set visible(v) { beltG.visible = v; }, get visible() { return beltG.visible; },
+             scale: { set(x, y, z) { beltG.scale.set(x, y, z); } } };
+  /* neck (re-solved with lean) + head */
+  c.neck = hbDynSeg(0.055, M.face, g);
+  const headG = new THREE.Group(); g.add(headG); c.headG = headG;
+  const hair = new THREE.Mesh(new THREE.SphereGeometry(0.303, 26, 20), M.hair);
+  hair.scale.set(0.93, 0.965, 1.045); hair.position.set(-0.030, -0.002, 0); hair.castShadow = true; headG.add(hair);   /* pulled back/shrunk vs the proof: at film framing the near-coincident hair/skull surfaces z-fought into a sawtooth hairline; now 33 mm clear at the face, 27 mm cover at the back */
+  const skull = new THREE.Mesh(new THREE.SphereGeometry(0.30, 30, 22), M.face);
+  skull.scale.set(0.95, 0.97, 1.05); skull.castShadow = true; skull.receiveShadow = true; headG.add(skull); c.skullMesh = skull;
+  const hShell = new THREE.Mesh(new THREE.SphereGeometry(0.30, 30, 22), M.shell);
+  hShell.scale.set(0.95 * 1.045, 0.97 * 1.045, 1.05 * 1.045); headG.add(hShell);
+  const surf = (dy, dz) => 0.285 * Math.sqrt(Math.max(0.05, 1 - (dy / 0.291) ** 2 - (dz / 0.315) ** 2));
+  const feat = (mesh, dy, dz, proud = 0.004, parent = headG) => { mesh.position.set(surf(dy, dz) + proud, dy, dz); parent.add(mesh); return mesh; };
+  const eyes = {}, brows = {}, mouths = {};
+  for (const kind of ['lid', 'wide', 'happy']) {
+    const grp = new THREE.Group(); headG.add(grp); eyes[kind] = grp;
+    for (const zs of [-0.104, 0.104]) {
+      if (kind === 'happy') {
+        const arc = new THREE.Mesh(new THREE.TorusGeometry(0.034, 0.0085, 6, 14, Math.PI), M.ink);
+        arc.rotation.y = Math.PI / 2; feat(arc, 0.030, zs, 0.003, grp);
+      } else {
+        const ew = new THREE.Mesh(new THREE.CircleGeometry(kind === 'wide' ? 0.058 : 0.050, 20), M.white);
+        ew.rotation.y = Math.PI / 2; feat(ew, 0.030, zs, 0.004, grp);
+        const pu = new THREE.Mesh(new THREE.CircleGeometry(kind === 'wide' ? 0.016 : 0.023, 14), M.ink);
+        pu.rotation.y = Math.PI / 2; feat(pu, 0.030, zs, 0.007, grp);
+        if (kind === 'lid') { const lid = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.030, 0.106), M.face); feat(lid, 0.058, zs, 0.006, grp); }
+      }
+    }
+  }
+  for (const kind of ['flat', 'up', 'angry']) {
+    const grp = new THREE.Group(); headG.add(grp); brows[kind] = grp;
+    for (const zs of [-0.104, 0.104]) {
+      const br = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.020, 0.105), M.ink);
+      if (kind === 'flat') { br.rotation.x = zs > 0 ? -0.12 : 0.12; feat(br, 0.118, zs, 0.002, grp); }
+      else if (kind === 'up') { br.rotation.x = zs > 0 ? -0.05 : 0.05; feat(br, 0.136, zs, 0.002, grp); }
+      else { br.rotation.x = zs > 0 ? 0.55 : -0.55; feat(br, 0.110, zs, 0.002, grp); }
+    }
+  }
+  {
+    const line = new THREE.Group(); headG.add(line); mouths.line = line;
+    const lm = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.011, 0.085), M.ink); feat(lm, -0.118, 0, 0.003, line);
+    const smile = new THREE.Group(); headG.add(smile); mouths.smile = smile;
+    const smGeo = new THREE.TorusGeometry(0.034, 0.0075, 6, 14, Math.PI); smGeo.rotateZ(Math.PI);
+    const sm = new THREE.Mesh(smGeo, M.ink); sm.rotation.y = Math.PI / 2; feat(sm, -0.118, 0, 0.002, smile);
+    const gasp = new THREE.Group(); headG.add(gasp); mouths.gasp = gasp;
+    const gm = new THREE.Mesh(new THREE.CircleGeometry(0.021, 14), M.ink);
+    gm.rotation.y = Math.PI / 2; gm.scale.set(1, 1.45, 1); feat(gm, -0.124, 0, 0.003, gasp);
+  }
+  if (look.mustache) for (const zs of [-0.104, 0.104]) {
+    const mo = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.030, 0.105), M.hair);
+    mo.rotation.x = zs > 0 ? 0.38 : -0.38; feat(mo, -0.058, zs * 0.46, 0.002);
+  }
+  if (look.hat === 'boater') {
+    const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.335, 0.335, 0.016, 24), M.hat);
+    brim.position.set(-0.006, 0.20, 0); brim.castShadow = true; headG.add(brim);
+    const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.19, 0.105, 20), M.hat);
+    crown.position.set(-0.006, 0.252, 0); crown.castShadow = true; headG.add(crown);
+    const band = new THREE.Mesh(new THREE.CylinderGeometry(0.196, 0.196, 0.045, 20), M.hatBand);
+    band.position.set(-0.006, 0.222, 0); headG.add(band);
+  } else {
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(0.312, 26, 14, 0, Math.PI * 2, 0, 1.18), M.hat);
+    dome.scale.set(0.97, 0.78, 1.06); dome.position.set(-0.006, 0.075, 0); dome.castShadow = true; headG.add(dome);
+    const brim = new THREE.Mesh(new RoundedBoxGeometry(0.17, 0.016, 0.23, 2, 0.007), M.hat);
+    brim.position.set(0.235, 0.055, 0); brim.rotation.z = -0.10; headG.add(brim);
+    hbBall(V3(-0.006, 0.315, 0), 0.028, M.hat, headG);
+  }
+  c.exprParts = {eyes, brows, mouths};
+  /* arms — dynamic two-bone chains, re-solved per pose. The fist
+     group rides the wheel's own basis (constant across sedans), so
+     the finger wrap is the proof's exact wrap at any grip point. */
+  for (const s of [1, -1]) {
+    const arm = {};
+    arm.upper = hbDynSeg(0.068, M.sleeve, g);
+    arm.elbow = hbBall(V3(0, -9, 0), 0.060, M.sleeve, g);
+    arm.fore = hbDynSeg(0.052, M.skin, g);
+    arm.wrist = hbBall(V3(0, -9, 0), 0.048, M.skin, g);
+    arm.fistG = new THREE.Group();
+    arm.fistG.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(HB.WUP, HB.WLAT, HB.WAX));
+    g.add(arm.fistG);
+    hbBall(V3(0, 0, -0.015), 0.056, M.skin, arm.fistG);
+    const tor = new THREE.Mesh(new THREE.TorusGeometry(0.050, 0.0235, 10, 18, 4.35), M.skin);
+    tor.rotation.set(0.22 * s, 0, -0.72); tor.castShadow = true; arm.fistG.add(tor);
+    hbSeg(V3(0.012, 0, 0.040), V3(0, -s * 0.030, 0.048), 0.020, M.skin, arm.fistG);
+    arm.hand = arm.fistG;
+    if (s > 0) c.armL = arm; else c.armR = arm;
+  }
+  return c;
+}
+function hbTorsoDir(lean) { const a = HB.R + lean; return new THREE.Vector3(-Math.sin(a), Math.cos(a), 0); }
+function applyBodyPose(c) {
+  const td = hbTorsoDir(c._lean);
+  const S0 = HB.P0.clone().addScaledVector(td, 0.42); c._S0 = S0;
+  c.upper.rotation.z = HB.R + c._lean;
+  const NB = S0.clone().addScaledVector(td, 0.035);
+  const hd = new THREE.Vector3(0.06, 0.998, 0).applyAxisAngle(new THREE.Vector3(0, 0, 1), c._lean);
+  const HC = NB.clone().addScaledVector(hd, 0.055); c._HC = HC;
+  c.headG.position.copy(HC);
+  c.headG.quaternion.setFromAxisAngle(new THREE.Vector3(0, 0, 1), c._lean)
+    .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), c._headYaw))
+    .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), c._headPitch))
+    .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), c._headRoll));
+  hbSetSeg(c.neck, NB.clone().addScaledVector(td, -0.03), HC.clone().addScaledVector(hd, -0.15));
+}
+const _hv = new THREE.Vector3();
+function seatBody(c, veh) {
+  const inn = veh.userData.inner;
+  inn.updateWorldMatrix(true, false);
+  inn.getWorldPosition(c.group.position);
+  inn.getWorldQuaternion(c.group.quaternion);
+  if (c._back) { _hv.set(1, 0, 0).applyQuaternion(c.group.quaternion); c.group.position.addScaledVector(_hv, -c._back); }
+  c.group.updateMatrixWorld(true);
+  applyBodyPose(c);
+}
+function solveBodyArm(c, s, F, pole) {
+  const arm = s > 0 ? c.armL : c.armR;
+  const SH = c._S0.clone(); SH.z += s * 0.20;
+  /* shoulder protraction: a real shoulder girdle rolls forward up
+     to ~0.07 m for a far reach (the B9a top-of-wheel lounge) */
+  const d0 = F.clone().sub(SH), dist0 = d0.length();
+  if (dist0 > 0.50) SH.addScaledVector(d0.normalize(), Math.min(0.07, dist0 - 0.50));
+  const EL = hbIk2(SH, F, HB.UA, HB.FA, pole);
+  const WR = F.clone().addScaledVector(F.clone().sub(EL).normalize(), -0.055);
+  hbSetSeg(arm.upper, SH, EL); arm.elbow.position.copy(EL);
+  hbSetSeg(arm.fore, EL, WR); arm.wrist.position.copy(WR);
+  arm.fistG.position.copy(F.clone().addScaledVector(HB.WAX, 0.015));
+  c._joints[s] = {SH, EL, F};
+  return EL;
+}
+/* both hands wrapping the rim at 9-and-3 — the proof's grip */
+function gripBody(c, veh, opts = {}) {
+  if (!opts.seated) seatBody(c, veh); else applyBodyPose(c);
+  for (const s of [1, -1]) {
+    const G = HB.HUB.clone().addScaledVector(HB.WLAT, s * HB.RIMR);
+    const F = G.clone().addScaledVector(HB.WAX, -0.015);
+    solveBodyArm(c, s, F, new THREE.Vector3(-0.30, -1.0, s * 0.42));
+    (s > 0 ? c.armL : c.armR).fistG.position.copy(G);
+  }
+}
+/* one hand at an arbitrary rim point (up/lat offsets from the hub) */
+function rimArm(c, s, upAmt, latAmt) {
+  const G = HB.HUB.clone().addScaledVector(HB.WUP, upAmt).addScaledVector(HB.WLAT, latAmt);
+  const F = G.clone().addScaledVector(HB.WAX, -0.015);
+  solveBodyArm(c, s, F, new THREE.Vector3(-0.30, -1.0, s * 0.42));
+  (s > 0 ? c.armL : c.armR).fistG.position.copy(G);
+}
+/* one hand at a free inner-frame target (lap, hands-up, belt pull) */
+function freeArm(c, s, target, pole) {
+  solveBodyArm(c, s, target.clone(), pole || new THREE.Vector3(-0.30, -1.0, s * 0.42));
+}
+const _fc = new THREE.Vector3();
+/* turn the HEAD (not the whole body) toward the camera, clamped to
+   a human neck's comfortable yaw — replaces the L1 billboard yaw */
+function faceCamera(c, veh) {
+  const inn = veh.userData.inner;
+  _fc.copy(camera.position); inn.worldToLocal(_fc);
+  const d = _fc.sub(c._HC);
+  c._headYaw = THREE.MathUtils.clamp(Math.atan2(-d.z, d.x), -0.6, 0.6);
+  applyBodyPose(c);
+}
+function setBodyExpr(c, key) {
+  if (c._expr === key) return; c._expr = key;
+  const ex = L1_EXPR[key]; if (!ex) return;
+  for (const k in c.exprParts.eyes) c.exprParts.eyes[k].visible = k === ex.e;
+  for (const k in c.exprParts.brows) c.exprParts.brows[k].visible = k === ex.b;
+  for (const k in c.exprParts.mouths) c.exprParts.mouths[k].visible = k === ex.m;
+}
+function resetBody(c) {
+  c._lean = 0; c._back = 0; c._headYaw = 0; c._headPitch = 0; c._headRoll = 0; c._expr = null;
+}
+/* head roll/pitch that dispatch L1 vs body (beats keep one idiom) */
+function rollH(c, v) { if (c.isBody) { c._headRoll = v; applyBodyPose(c); } else c.headG.rotation.z = v; }
+function pitchH(c, v) { if (c.isBody) { c._headPitch = -v; applyBodyPose(c); } else c.headG.rotation.x = v; }
 
 /* ================= CHARACTERS ================= */
 const chief = buildL1Char('sheriff', {expr: 'determined', S: 1.38, turn: 0.15, look: 0.2, headTilt: 0.02});
 scene.add(chief.group);
-const driver = buildL1Char('man', {seated: true, expr: 'neutral', S: 0.75, turn: 0.22, look: 0.3, headTilt: 0.02});
-scene.add(driver.group);
-const drvWhite = buildL1Char('youngman', {seated: true, expr: 'neutral', S: 0.75, turn: 0.1, look: 0.2});
-scene.add(drvWhite.group);
-const drvTaxi = buildL1Char('workerB', {seated: true, expr: 'neutral', S: 0.75, turn: 0.1, look: 0.2});
-scene.add(drvTaxi.group);
-const drvBlue = buildL1Char('workerA', {seated: true, expr: 'smug', S: 0.75, turn: 0.1, look: 0.2});
-scene.add(drvBlue.group);
-const drvGreen = buildL1Char('planter', {seated: true, expr: 'neutral', S: 0.75, turn: 0.1, look: 0.2});
-scene.add(drvGreen.group);
-const drvTeal = buildL1Char('citizenC', {seated: true, expr: 'neutral', S: 0.75, turn: 0.1, look: 0.2});
-scene.add(drvTeal.group);
-const beltDriver = addBelt(driver), beltWhite = addBelt(drvWhite), beltBlue = addBelt(drvBlue);
+/* HUMAN-BODY: every SEATED driver is the jointed body now (same
+   looks as before — man / youngman / workerB / workerA / planter /
+   citizenC). Standing cast (chief, crowd, workers) stays L1. */
+const driver = buildBody('man'); scene.add(driver.group);
+const drvWhite = buildBody('youngman'); scene.add(drvWhite.group);
+const drvTaxi = buildBody('workerB'); scene.add(drvTaxi.group);
+const drvBlue = buildBody('workerA'); scene.add(drvBlue.group);
+const drvGreen = buildBody('planter'); scene.add(drvGreen.group);
+const drvTeal = buildBody('citizenC'); scene.add(drvTeal.group);
+const beltDriver = driver.belt, beltWhite = drvWhite.belt, beltBlue = drvBlue.belt;
 /* standing citizens (crowd / workers / walkers) */
 function mkCitizen(who, expr, S = 1.32) { const c = buildL1Char(who, {expr, S, turn: 0.15, look: 0.2}); scene.add(c.group); return c; }
 const crowd = [mkCitizen('workerA', 'angry'), mkCitizen('workerB', 'angry'), mkCitizen('planter', 'worried'),
@@ -1460,9 +1809,9 @@ scene.add(glint);
 function poseGlint(f, veh, t0, t1) {
   if (f < t0 || f > t1) { glint.material.opacity = 0; return; }
   veh.userData.wheel.getWorldPosition(_wv);
-  _sv.copy(veh.userData.driverSeat); veh.localToWorld(_sv);
+  _sv.set(-0.10, 1.00, 0.44); veh.userData.inner.localToWorld(_sv);   /* HUMAN-BODY: same chest point as aimSpike */
   _av.copy(_sv).sub(_wv).normalize();
-  glint.position.copy(_wv).addScaledVector(_av, 0.36);   /* ENH1: was 0.57 — the glint rides the spike shaft, and the shaft is 0.25 m shorter after the hub move */
+  glint.position.copy(_wv).addScaledVector(_av, 0.20);   /* HUMAN-BODY: rides the (re-solved, shorter) spike shaft near its tip */
   const u = (f - t0) / (t1 - t0), s = 0.25 + Math.sin(u * Math.PI) * 0.55;
   glint.scale.set(s, s, 1); glint.material.opacity = Math.sin(u * Math.PI) * 0.9;
 }
@@ -1473,30 +1822,35 @@ function poseB1(f) {
   heroInterior(true);   /* kit interior window: glass + pillars hidden (tree B8 method) */
   placeVeh(heroCar, 1.85, -30.0, 0);
   setLamp(TLfar, 'g');
-  seatChar(driver, heroCar);
-  /* billboard yaw (same construction as gripSolve, arms free) */
-  driver.group.updateWorldMatrix(true, false);
-  driver.group.getWorldPosition(_wp);
-  driver.group.rotation.y = Math.atan2(camera.position.x - _wp.x, camera.position.z - _wp.z);
+  /* HUMAN-BODY B1: the head turns to camera on the neck (clamped
+     yaw) instead of the old whole-body billboard; arms are true
+     inner-frame solves — loose low grip, phone in the lap, hands
+     up, then a real 9-and-3 wrap (no search: the fist IS on the rim
+     in 3D, from any camera). */
   if (f < F_SPIKE_REVEAL + 6) {
+    seatBody(driver, heroCar);
+    faceCamera(driver, heroCar);
     setExpr(driver, 'neutral');
-    driver.headG.rotation.z = 0.13;                       /* daydreaming, head tipped */
-    l1SolveArm(driver.armL, -1, -0.17, 0.16, 1);          /* one loose hand low on the wheel */
-    l1SolveArm(driver.armR, 1, 0.30, 0.00, 1);            /* other hand down on the phone */
+    rollH(driver, 0.13);                                  /* daydreaming, head tipped */
+    rimArm(driver, 1, -0.30, 0.26);                       /* one loose hand low on the wheel (~7:30) */
+    freeArm(driver, -1, new THREE.Vector3(0.16, 0.66, 0.20));   /* other hand down on the phone, in his lap */
     driver.armR.hand.getWorldPosition(phone.position);
-    phone.position.y -= 0.03; phone.rotation.set(0.3, driver.group.rotation.y, 0.15);
+    phone.position.y -= 0.03; phone.rotation.set(0.3, 0, 0.15);
   } else if (f < 62) {
+    driver._back = ease((f - 22) / 9) * 0.055;            /* recoil away from the spike */
+    seatBody(driver, heroCar);
+    faceCamera(driver, heroCar);
     setExpr(driver, 'shock');                             /* the reveal lands */
-    driver.headG.rotation.z = 0.03;
-    const rec = ease((f - 22) / 9) * 0.055;
-    driver.group.position.z += rec;                       /* recoil away from the spike */
-    l1SolveArm(driver.armL, -1, -0.30, 0.52, 1);          /* both hands fly up */
-    l1SolveArm(driver.armR, 1, 0.31, 0.55, 1);
-    phone.position.set(1.60, 0.82, -29.55); phone.rotation.set(-1.2, 0.4, 0);  /* dropped on the passenger seat */
+    rollH(driver, 0.03);
+    freeArm(driver, 1, new THREE.Vector3(-0.10, 1.42, 0.71), new THREE.Vector3(-0.25, -0.5, 0.9));   /* both hands fly up */
+    freeArm(driver, -1, new THREE.Vector3(-0.10, 1.42, 0.17), new THREE.Vector3(-0.25, -0.5, -0.9));
+    phone.position.set(1.41, 0.52, -29.98); phone.rotation.set(-1.2, 0.4, 0);  /* dropped on the passenger seat — HUMAN-INTERIOR fix: the old spot floated 0.33 m above the rear bench BEHIND the passenger backrest; this is ON the passenger cushion (top 0.50) */
   } else {
+    seatBody(driver, heroCar);
+    faceCamera(driver, heroCar);
     setExpr(driver, 'shock');
-    gripSearch(driver, heroCar);                          /* INTERIOR AUDIT: searched grip — hands creep back ONTO the wheel (gripSolve's top-arc targets were ~1 m out of reach) */
-    driver.headG.rotation.z = 0.02;
+    gripBody(driver, heroCar, {seated: true});            /* hands creep back ONTO the wheel */
+    rollH(driver, 0.02);
   }
   aimSpike(spikeHero.mesh, heroCar);
   poseGlint(f, heroCar, 19, 27); poseGlint(f, heroCar, F_DIE - 4, F_DIE + 5);
@@ -1538,8 +1892,8 @@ function poseB2(f) {
   placeVeh(carGreen, -1.85, track([[111, -6], [185, -34.42], [266, -34.42]], f)[0], 0);   /* measured: at -34.6 the corner boxes overlap 0.08m; -34.42 leaves a 0.30m near-miss gap */
   placeVeh(taxiB, track([[111, 32], [266, 11]], f)[0], -41.8, Math.PI / 2);
   placeVeh(carTeal, 1.85, track([[111, -72], [200, -54], [266, -54]], f)[0], 0);
-  gripSolve(drvWhite, carWhite); gripSolve(drvGreen, carGreen);
-  gripSolve(drvTaxi, taxiB); gripSolve(drvTeal, carTeal);
+  gripBody(drvWhite, carWhite); gripBody(drvGreen, carGreen);
+  gripBody(drvTaxi, taxiB); gripBody(drvTeal, carTeal);
   if (f > 185) { setExpr(drvWhite, 'worried'); setExpr(drvGreen, 'worried'); }
   /* the chief on his office steps, surveying the mess (z -50.9: in
      front of the entrance pillar, which occludes him at -52) */
@@ -1566,10 +1920,10 @@ function poseB3(f) {
   if (f < 318) {
     show(carWhite, drvWhite.group, chief.group, beltWhite);
     placeVeh(carWhite, 3.0, -21, 0);
-    gripSolve(drvWhite, carWhite);
+    gripBody(drvWhite, carWhite);
     beltWhite.visible = f >= 296;
     if (f >= 296) beltWhite.scale.set(1, ease((f - 296) / 10), 1);
-    if (f >= 288 && f < 312) l1SolveArm(drvWhite.armR, 1, 0.02, 0.30, 1);   /* he pulls the belt across */
+    if (f >= 288 && f < 312) freeArm(drvWhite, -1, new THREE.Vector3(0.027, 1.064, 0.54), new THREE.Vector3(-0.30, -1.0, -0.30));   /* he pulls the belt across — right hand to the opposite shoulder strap */
     setExpr(drvWhite, f < 296 ? 'neutral' : 'smug');
     standChar(chief, 4.9, ROAD_Y, -18.2, f, 0.35);         /* NE of the car: beside the driver, not in front of him */
     setExpr(chief, 'determined');
@@ -1588,12 +1942,12 @@ function poseB3(f) {
     carBlue.visible = !hit; carGreen.visible = !hit;
     carBlueW.visible = hit; carGreenW.visible = hit;
     if (f === 345) puffBurst(f, -2.6, 0.65, -37.9);
-    gripSolve(drvBlue, hit ? carBlueW : carBlue);
-    gripSolve(drvGreen, hit ? carGreenW : carGreen);
+    gripBody(drvBlue, hit ? carBlueW : carBlue);
+    gripBody(drvGreen, hit ? carGreenW : carGreen);
     if (hit) {
       setExpr(drvBlue, 'worried'); setExpr(drvGreen, 'worried');
       const wob = Math.sin((f - 345) * 0.5) * 0.06 * Math.max(0, 1 - (f - 345) / 22);
-      drvBlue.headG.rotation.z = 0.03 + wob; drvGreen.headG.rotation.z = 0.03 - wob;
+      rollH(drvBlue, 0.03 + wob); rollH(drvGreen, 0.03 - wob);
     }
     standChar(chief, 5.7, WALK_Y, -34.4, f, -0.4);
     setExpr(chief, f < 350 ? 'determined' : 'angry');
@@ -1641,7 +1995,7 @@ function poseB4(f) {
     const hit = f >= 522;
     taxiA.visible = !hit; taxiAW.visible = hit;
     if (f === 522) puffBurst(f, 1.85, 0.55, -12.1);
-    gripSolve(drvTaxi, hit ? taxiAW : taxiA);
+    gripBody(drvTaxi, hit ? taxiAW : taxiA);
     setExpr(drvTaxi, f < 505 ? 'smug' : (hit ? 'shock' : 'worried'));
     standChar(chief, -4.9, WALK_Y, -7.5, f, 0.45);
     setExpr(chief, hit ? 'angry' : 'determined');
@@ -1697,15 +2051,14 @@ function poseB5(f) {
   }
   /* the uneasy driver in car 3 */
   if (f >= 682) {
-    seatChar(drvTeal, carTeal);
-    drvTeal.group.getWorldPosition(_wp);
-    drvTeal.group.rotation.y = Math.atan2(camera.position.x - _wp.x, camera.position.z - _wp.z);
     if (f >= 694) {
+      seatBody(drvTeal, carTeal);
+      faceCamera(drvTeal, carTeal);
       setExpr(drvTeal, 'worried');
-      l1SolveArm(drvTeal.armL, -1, -0.31, 0.58, 1);         /* hands up: don't! */
-      l1SolveArm(drvTeal.armR, 1, 0.31, 0.58, 1);
-      drvTeal.headG.rotation.z = 0.03 + Math.sin((f - 694) * 0.4) * 0.02;
-    } else gripSolve(drvTeal, carTeal);
+      freeArm(drvTeal, 1, new THREE.Vector3(-0.10, 1.42, 0.71), new THREE.Vector3(-0.25, -0.5, 0.9));   /* hands up: don't! */
+      freeArm(drvTeal, -1, new THREE.Vector3(-0.10, 1.42, 0.17), new THREE.Vector3(-0.25, -0.5, -0.9));
+      rollH(drvTeal, 0.03 + Math.sin((f - 694) * 0.4) * 0.02);
+    } else gripBody(drvTeal, carTeal);
   }
   nightLights[0].position.set(4.0, 3.6, cz);
   nightLights[1].position.set(2.9, 2.6, working ? working.z : cz - 6);
@@ -1823,10 +2176,9 @@ function poseB9(f) {
   if (f < 1332) {
     show(carBlue, drvBlue.group, beltBlue);
     placeVeh(carBlue, 1.85, 30 - (f - 1198) * 0.72, 0);
-    gripSolve(drvBlue, carBlue);
-    l1SolveArm(drvBlue.armL, -1, 0.02, 0.56, 1);             /* one hand lounging on top */
-    drvBlue.group.position.z += 0.06;                        /* leaned right back */
-    drvBlue.hips.children[2].rotation.x = -0.07;
+    drvBlue._back = 0.03; drvBlue._lean = 0.03;              /* settled back in the seat */
+    gripBody(drvBlue, carBlue);
+    rimArm(drvBlue, 1, 0.26, 0.30);                         /* one hand lounging at ~11 o'clock — a true 12 o'clock drape is beyond a real arm's reach from this seat (0.59 m vs 0.53 m arm); the solver protracts the shoulder girdle to drape it here, the way a person actually does it */
     setExpr(drvBlue, 'smug');
     beltBlue.visible = true;
     const cz = carBlue.position.z;
@@ -1847,9 +2199,9 @@ function poseB9(f) {
     const brake = ease((f - 1408) / 40);
     taxiA.rotation.x = -0.035 * brake * (f > 1452 ? 0.4 : 1);
     screechMat.opacity = brake * 0.5;
-    gripSolve(drvTaxi, taxiA);
+    gripBody(drvTaxi, taxiA);
     setExpr(drvTaxi, f < 1410 ? 'smug' : (f < 1448 ? 'worried' : 'neutral'));
-    if (f >= 1450) drvTaxi.headG.rotation.z = 0.03 + Math.sin((f - 1450) * 0.3) * 0.03;
+    if (f >= 1450) rollH(drvTaxi, 0.03 + Math.sin((f - 1450) * 0.3) * 0.03);
     const wx = 4.6 - Math.max(0, Math.min(1, (f - 1332) / 88)) * 8.6;
     standChar(walker2, wx, ROAD_Y, -33.4, f, 0);
     if (f < 1420) walkAnim(walker2, f); else setExpr(walker2, 'worried');
@@ -1863,7 +2215,7 @@ function poseB10(f) {
   const hz = -2 - (f - 1467) * 0.36;
   placeVeh(heroCar, 1.85, hz, 0);
   placeVeh(carWhite, 1.85, hz + 10.5, 0);                     /* the big, respectful gap */
-  gripSolve(driver, heroCar); gripSolve(drvWhite, carWhite);
+  gripBody(driver, heroCar); gripBody(drvWhite, carWhite);
   setExpr(driver, 'calm'); setExpr(drvWhite, 'neutral');
   aimSpike(spikeHero.mesh, heroCar); aimSpike(spikeWhite.mesh, carWhite);
   camTrack(f, [[1467, 7.6, 4.6, 15], [1555, 7.6, 4.6, -17]], [[1467, 1.2, 0.6, 0], [1555, 1.2, 0.6, -32]], 0.01);
@@ -1877,10 +2229,10 @@ function poseB11(f) {
   setLamp(TLfar, f < F_YELLOW ? 'g' : 'y');
   placeVeh(carTeal, -1.85, track([[1556, -10], [1652, -32.28], [1660, -32.28]], f)[0], 0);
   placeVeh(taxiB, 1.85, track([[1556, -13], [1652, -32.28], [1660, -32.28]], f)[0], 0);
-  gripSolve(drvTeal, carTeal); gripSolve(drvGreen, taxiB);
+  gripBody(drvTeal, carTeal); gripBody(drvGreen, taxiB);
   setExpr(drvTeal, 'calm'); setExpr(drvGreen, 'calm');
   aimSpike(spikeTeal.mesh, carTeal); aimSpike(spikeTaxiB.mesh, taxiB);
-  if (f > 1652) drvGreen.headG.rotation.z = 0.03 + Math.sin((f - 1652) / 8 * Math.PI) * 0.03;  /* a small satisfied nod */
+  if (f > 1652) pitchH(drvGreen, Math.sin((f - 1652) / 8 * Math.PI) * 0.05);  /* a small satisfied nod — a real pitch now, not the billboard roll the L1 rig used */
   camTrack(f, [[1556, 6.2, 2.3, -23], [1660, 5.6, 2.1, -25]], [[1556, -3.0, 2.1, -40], [1660, -3.0, 2.1, -40]], 0.01);   /* ENH4b: look nudged up/left so the enlarged far light sits nearer frame centre */
 }
 
@@ -1890,16 +2242,16 @@ function poseB12(f) {
   heroInterior(true);
   placeVeh(heroCar, 1.85, -30.0, 0);
   setLamp(TLfar, 'r');
-  /* INTERIOR AUDIT: seat + lean offsets FIRST, then the searched grip
-     solve — solving before the offsets (the old order) shifted the
-     fists off their targets, and gripSolve's top-arc targets were
-     unreachable anyway (228-454 px fist-to-ring gap on audit). */
-  seatChar(driver, heroCar);
-  driver.group.position.z += 0.035;                          /* sitting well back from the spike */
-  driver.hips.children[2].rotation.x = -0.055;               /* leaned back, upright and careful */
-  driver.headG.rotation.x = -0.06;
-  if (f >= F_BACK) driver.hips.position.y = driver._hipY - 0.008 + Math.sin(Math.min(1, (f - F_BACK) / 20) * Math.PI) * 0.004;  /* the exhale */
-  gripSearch(driver, heroCar, true);
+  /* HUMAN-BODY B12: lean/back offsets are body parameters consumed
+     by seatBody BEFORE the grip solve (the interior audit's order
+     lesson, kept) — then a true 3D 9-and-3 wrap. */
+  driver._back = 0.035;                                      /* sitting well back from the spike */
+  driver._lean = 0.055;                                      /* leaned back, upright and careful */
+  seatBody(driver, heroCar);
+  if (f >= F_BACK) driver.group.position.y += -0.008 + Math.sin(Math.min(1, (f - F_BACK) / 20) * Math.PI) * 0.004;  /* the exhale */
+  gripBody(driver, heroCar, {seated: true});
+  pitchH(driver, -0.06);
+  faceCamera(driver, heroCar);   /* HUMAN-BODY: the payoff needs his face — the head turns toward the driver-side camera (the L1 billboard used to do this for free) */
   setExpr(driver, f < F_BACK ? 'calm' : 'proud');
   aimSpike(spikeHero.mesh, heroCar);
   const pp = heroCar.localToWorld(new THREE.Vector3(-0.38, 0.74, 0.28));
@@ -1919,7 +2271,7 @@ function poseB12(f) {
 }
 
 /* ================= FRAME ASSEMBLY ================= */
-if (ALLCHARS[0]._hipY === undefined) for (const c of ALLCHARS) { c._hipY = c.hips.position.y; c._legLz = c.hips.children[0].rotation.z; c._legRz = c.hips.children[1].rotation.z; }
+if (ALLCHARS[0]._hipY === undefined) for (const c of ALLCHARS) { if (c.isBody) { c._hipY = 0; c._legLz = 0; c._legRz = 0; continue; } c._hipY = c.hips.position.y; c._legLz = c.hips.children[0].rotation.z; c._legRz = c.hips.children[1].rotation.z; }
 function poseFrame(f) {
   hideAll();
   heroInterior(false);
@@ -1930,6 +2282,7 @@ function poseFrame(f) {
   applyEnv(0);
   signG.position.y = -3;                                     /* sign hidden until its beat */
   for (const c of ALLCHARS) {
+    if (c.isBody) { resetBody(c); continue; }
     c.hips.position.y = c._hipY;
     c.hips.children[0].rotation.z = c._legLz;
     c.hips.children[1].rotation.z = c._legRz;
@@ -1962,6 +2315,7 @@ window.renderView = (name) => {
   streakMat.opacity = 0; screechMat.opacity = 0; glint.material.opacity = 0;
   setLamp(TLfar, 'g'); setLamp(TLnear, 'r'); applyEnv(0); signG.position.y = -3;
   for (const c of ALLCHARS) {
+    if (c.isBody) { resetBody(c); continue; }
     c.hips.position.y = c._hipY;
     c.hips.children[0].rotation.z = c._legLz;
     c.hips.children[1].rotation.z = c._legRz;
@@ -1973,25 +2327,24 @@ window.renderView = (name) => {
   const look = (x, y, z) => { LOOK.set(x, y, z); camera.lookAt(LOOK); sun.target.position.copy(LOOK); sun.position.copy(LOOK).addScaledVector(SUN_DIR, 900); };
   if (name === 'a') {            /* exterior front 3/4, driver side, head-centred: his head sits exactly at the B-pillar line (outer z +0.14), so shallow/rear angles hide the face behind the pillar; from the front-side quarter his yawed face reads through the front pane + windshield edge (the view_b geometry, swung forward) */
     camera.position.set(C.x + 2.6, 1.18, C.z - 1.9);
-    gripSolve(driver, heroCar);
+    gripBody(driver, heroCar);
     setExpr(driver, 'calm');
     driver.headG.getWorldPosition(_sv);
     look(_sv.x, _sv.y, _sv.z);
   } else if (name === 'b') {     /* exterior side: driver through the side glass, camera forward of the B-pillar line */
     camera.position.set(C.x + 4.6, 1.35, C.z - 0.9);
-    gripSolve(driver, heroCar);
+    gripBody(driver, heroCar);
     setExpr(driver, 'calm');
     look(C.x + 0.1, 1.05, C.z + 0.05);
   } else if (name === 'd') {     /* headlight close-up */
     camera.position.set(C.x + 1.45, 0.95, C.z - 3.6);
-    seatChar(driver, heroCar);
+    seatBody(driver, heroCar);
     look(C.x + 0.60, 0.76, C.z - 2.33);
   } else if (name === 'e') {     /* the S12 payoff, THROUGH the windshield — head-centred, driver-side front quarter (same B-pillar geometry as (a)); wheel + both gripped hands stay in the lower foreground */
     camera.position.set(C.x + 2.1, 1.16, C.z - 1.5);
-    gripSolve(driver, heroCar);
-    driver.group.position.z += 0.035;                /* B12's own lean-back offsets */
-    driver.hips.children[2].rotation.x = -0.055;
-    driver.headG.rotation.x = -0.06;
+    driver._back = 0.035; driver._lean = 0.055;      /* B12's own lean-back offsets */
+    gripBody(driver, heroCar);
+    pitchH(driver, -0.06);
     setExpr(driver, 'proud');
     aimSpike(spikeHero.mesh, heroCar);
     driver.headG.getWorldPosition(_sv);

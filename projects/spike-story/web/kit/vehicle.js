@@ -198,7 +198,14 @@ export function createVehicleSystem(THREE, RoundedBoxGeometry, deps = {}) {
        now a real wheel: 3 spokes + hub + horn pad, grouped under the
        same tilt transform (the torus keeps its own matrixWorld, so the
        grip solver's rim maths is unchanged) */
-    const sw = new THREE.Group(); sw.position.set(x, y, z); sw.rotation.y = Math.PI / 2; sw.rotation.x = 0.5; t.add(sw);
+    const sw = new THREE.Group(); sw.position.set(x, y, z); sw.rotation.y = Math.PI / 2; sw.rotation.x = 0.5;
+    /* HUMAN-INTERIOR (2026-12-08): optional col.tilt wraps the wheel in
+       a tilt group at the hub — the stock wheel plane was dead vertical
+       (axis exactly +X) while its column raked ~32 deg, so the shaft met
+       the wheel off-perpendicular. The sedan passes tilt so the wheel
+       plane is perpendicular to its column, top leaning to the dash. */
+    if (col && col.tilt) { const tg = new THREE.Group(); tg.position.set(x, y, z); tg.rotation.z = col.tilt; sw.position.set(0, 0, 0); tg.add(sw); t.add(tg); }
+    else t.add(sw);
     const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.40, 0.05, 8, 20), darkMetal);
     wheel.name = 'steerWheel'; sw.add(wheel);
     for (const sa of [Math.PI / 2, Math.PI / 2 + 2.094, Math.PI / 2 + 4.189]) {
@@ -495,8 +502,8 @@ export function createVehicleSystem(THREE, RoundedBoxGeometry, deps = {}) {
        CAR REBUILD: boxes lowered so the cabin floor pan top is 0.33 —
        the correctly-scaled seated driver's feet rest on it (was 0.41,
        which only worked with the oversized S=1.42 driver). */
-    box(3.6, 0.14, 1.45, darkMetal, 0, 0.26, 0, t, false);
-    box(2.7, 0.10, 1.66, darkMetal, 0, 0.24, 0, t, false);
+    box(3.6, 0.14, 1.45, darkMetal, 0, 0.135, 0, t, false);   /* HUMAN-BODY: underbody drops with the floor pan (-0.125) */
+    box(2.7, 0.10, 1.66, darkMetal, 0, 0.115, 0, t, false);
     const exhP = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 2.4, 8), steelUsed); exhP.rotation.z = Math.PI / 2; exhP.position.set(-0.5, 0.24, -0.52); t.add(exhP);
     const exhTip = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.22, 10), chromeMat); exhTip.rotation.z = Math.PI / 2; exhTip.position.set(-2.28, 0.24, -0.52); t.add(exhTip);
 
@@ -616,40 +623,80 @@ export function createVehicleSystem(THREE, RoundedBoxGeometry, deps = {}) {
        rest on it), transmission tunnel, door inner panels with
        armrests + chrome pulls — the cabin is a real place now, not
        a shell around a block. */
-    box(2.55, 0.015, 1.50, carpetMat, -0.12, 0.337, 0, t, false).name = 'floor';
-    box(1.90, 0.10, 0.24, carpetMat, -0.10, 0.39, 0, t, false).name = 'floor';
+    /* HUMAN-BODY (2026-12-08): floor pan top 0.345 -> 0.22 — the
+       jointed driver's solved heel sits at 0.2217, so the CAR's floor
+       dropped to meet the human foot (the kit floor was 0.125 too
+       high for a real leg: hip 96 deg / knee 104 deg only close with
+       the foot down here). Tunnel + gear lever drop with it. */
+    box(2.55, 0.015, 1.50, carpetMat, -0.12, 0.212, 0, t, false).name = 'floor';
+    box(1.90, 0.10, 0.24, carpetMat, -0.10, 0.265, 0, t, false).name = 'floor';
     for (const zs of [-0.775, 0.775]) {
       box(1.95, 0.30, 0.03, dashMatS, -0.08, 0.71, zs, t, false).name = 'doorPanel';   /* ENH2: top dropped to 0.86, under the lowered waist */
       box(0.70, 0.05, 0.07, dashMatS, 0.02, 0.80, zs - Math.sign(zs) * 0.03, t, false).name = 'doorPanel';
       box(0.20, 0.035, 0.02, chromeMat, 0.38, 0.83, zs - Math.sign(zs) * 0.035, t, false).name = 'doorPanel';
     }
-    const dashM = box(0.36, 0.24, 1.42, dashMatS, 0.60, 0.97, 0, t, false); dashM.name = 'dash';
+    const dashM = box(0.36, 0.24, 1.42, dashMatS, 0.60, 0.915, 0, t, false); dashM.name = 'dash';   /* HUMAN-INTERIOR: slab -0.055 — top 1.035 now sits BELOW the driver's eye line (~1.05) */
     /* KIT v4 DASH DETAIL: the v2 raised centre block (0.10x0.16x0.5)
        read as a plain dark brick sitting on the car in the V7
        sheriff frame. Replaced by a real instrument cluster in front
        of the DRIVER (z 0.44): cluster hood + two gauge pods (dark
        rim, lit face) tilted at the driver + chrome dash-top trim.
        All named 'dash' so shots/audits can find them. */
-    const dashHood = rbox(0.16, 0.09, 0.42, 0.03, cabInMat, 0.58, 1.115, 0.44, t); dashHood.name = 'dash'; dashHood.castShadow = false;
+    const dashHood = rbox(0.16, 0.09, 0.42, 0.03, cabInMat, 0.58, 1.06, 0.44, t); dashHood.name = 'dash'; dashHood.castShadow = false;
     for (const gz of [0.35, 0.53]) {
       const rimG = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.048, 0.025, 14), darkMetal);
-      rimG.rotation.z = Math.PI / 2 - 0.42; rimG.position.set(0.545, 1.10, gz); rimG.name = 'dash'; t.add(rimG);
+      rimG.rotation.z = Math.PI / 2 - 0.42; rimG.position.set(0.545, 1.045, gz); rimG.name = 'dash'; t.add(rimG);
       const faceG = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.038, 0.028, 14), domeMat);
-      faceG.rotation.z = Math.PI / 2 - 0.42; faceG.position.set(0.541, 1.10, gz); faceG.name = 'dash'; faceG.castShadow = false; t.add(faceG);
+      faceG.rotation.z = Math.PI / 2 - 0.42; faceG.position.set(0.541, 1.045, gz); faceG.name = 'dash'; faceG.castShadow = false; t.add(faceG);
     }
-    const dashTrim = box(0.03, 0.025, 1.42, chromeMat, 0.775, 1.075, 0, t, false); dashTrim.name = 'dash';
+    const dashTrim = box(0.03, 0.025, 1.42, chromeMat, 0.775, 1.02, 0, t, false); dashTrim.name = 'dash';
     /* CAR REBUILD seats: cushion top 0.50 (was 0.648 — sized for the
        oversized S=1.42 driver). Woven fabric, seat-base risers,
        headrests. Seat solve for the S=0.75 seated driver:
        hip = 0.50 + 0.135*0.75 = 0.601 (see driverSeat below). */
     for (const zs of [-0.44, 0.44]) {
-      box(0.52, 0.15, 0.52, darkMetal, 0.02, 0.415, zs, t, false);
-      box(0.54, 0.28, 0.54, seatFabMat, 0.02, 0.36, zs, t, false);
-      const bk = box(0.15, 0.58, 0.54, seatFabMat, -0.29, 0.63, zs, t, false); bk.rotation.z = 0.14;
-      const hr = box(0.10, 0.17, 0.30, seatFabMat, -0.365, 0.99, zs, t, false); hr.rotation.z = 0.14;
+      const dy = zs > 0 ? 0.02 : 0;   /* HUMAN-BODY: DRIVER seat only +0.02 — cushion top 0.52 meets the jointed pelvis (gap 0.000 in the proof audit) */
+      box(0.52, 0.15, 0.52, darkMetal, 0.02, 0.415 + dy, zs, t, false);
+      box(0.54, 0.28, 0.54, seatFabMat, 0.02, 0.36 + dy, zs, t, false);
+      const bk = box(0.15, 0.58, 0.54, seatFabMat, -0.29, 0.63 + dy, zs, t, false); bk.rotation.z = 0.14;
+      const hr = box(0.10, 0.17, 0.30, seatFabMat, -0.345, 1.045 + dy, zs, t, false); hr.rotation.z = 0.14;   /* HUMAN-INTERIOR: raised/shifted — centre now at the head's ear height, ~0.10 behind the head plane (was 0.11 low + 0.12 back) */
     }
     box(0.52, 0.30, 1.42, seatFabMat, -0.78, 0.35, 0, t, false);
     const bbk = box(0.14, 0.55, 1.42, seatFabMat, -1.05, 0.62, 0, t, false); bbk.rotation.z = 0.12;
+    /* HUMAN-INTERIOR pass (2026-12-08): the parts a human eye expects
+       from the rear glass, the rear seat and the driver's own POV —
+       rear headrests, pedals, gear lever, rear-view mirror, visors. */
+    for (const zs of [-0.36, 0.36]) { const rh = box(0.09, 0.16, 0.26, seatFabMat, -1.10, 1.00, zs, t, false); rh.rotation.z = 0.12; rh.name = 'rearHeadrest'; }
+    /* HUMAN-BODY pedals (2026-12-08): organ pedals solved FROM the
+       jointed driver's toe positions (the passed proof) — pad centres
+       (0.5861, 0.3286, z) tilted -0.62, arms from the dash underside,
+       hinge blocks on the lowered floor. The old block pads sat
+       0.17 m above where a real foot lands; the toes now touch the
+       pads (proof audit: toe->pad +0.0009 m). Accelerator z 0.37
+       (narrow), brake z 0.52 (wide) — the proof's solved assignment. */
+    const pedalSeg = (a, b, r) => {
+      const d = new THREE.Vector3().subVectors(b, a), len = d.length();
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 8), darkMetal);
+      m.position.copy(a).addScaledVector(d, 0.5);
+      m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize());
+      m.name = 'pedal'; t.add(m); return m;
+    };
+    for (const [pz, pw] of [[0.52, 0.13], [0.37, 0.07]]) {
+      const pc = new THREE.Vector3(0.5861, 0.3286, pz);
+      const pad = box(0.045, 0.24, pw, darkMetal, pc.x, pc.y, pz, t, false); pad.rotation.z = -0.62; pad.name = 'pedal';
+      pedalSeg(new THREE.Vector3(0.66, 0.80, pz), pc.clone().add(new THREE.Vector3(-0.03, 0.09, 0)), 0.016);
+      box(0.08, 0.033, pw, darkMetal, 0.520, 0.236, pz, t, false).name = 'pedal';
+    }
+    /* gear lever on the transmission tunnel (HUMAN-BODY: -0.125 with the tunnel) */
+    box(0.16, 0.07, 0.16, cabInMat, 0.02, 0.35, 0.14, t, false).name = 'gearLever';
+    const lev = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.13, 8), chromeMat); lev.position.set(0.0, 0.44, 0.14); lev.rotation.z = 0.25; lev.name = 'gearLever'; t.add(lev);
+    const knob = new THREE.Mesh(new THREE.SphereGeometry(0.032, 10, 8), darkMetal); knob.position.set(-0.016, 0.507, 0.14); knob.name = 'gearLever'; t.add(knob);
+    /* rear-view mirror: header top-centre, glass facing the driver */
+    const mstem = box(0.14, 0.025, 0.03, dashMatS, 0.405, 1.475, 0.14, t, false); mstem.rotation.z = 0.45; mstem.name = 'rearViewMirror';
+    box(0.045, 0.115, 0.30, dashMatS, 0.355, 1.395, 0.14, t, false).name = 'rearViewMirror';
+    const mface = new THREE.Mesh(new THREE.PlaneGeometry(0.26, 0.085), chromeMat); mface.position.set(0.331, 1.395, 0.14); mface.rotation.y = -Math.PI / 2; mface.name = 'rearViewMirror'; t.add(mface);
+    /* sun visors over both front seats */
+    for (const zs of [-0.44, 0.44]) { const vis = box(0.15, 0.018, 0.34, cabInMat, 0.335, 1.462, zs, t, false); vis.rotation.z = -0.42; vis.name = 'sunVisor'; }
 
     /* door seams + handles + dirt (lower sills only) */
     for (const zs of [-0.898, 0.898]) {
@@ -780,16 +827,27 @@ export function createVehicleSystem(THREE, RoundedBoxGeometry, deps = {}) {
        the dash (0.55, 0.58) up to the relocated hub (0.27, 1.02).
        Spike lengths in build.js shrank by the same 0.25 m so the
        verified tip air gaps are unchanged. */
-    const wheel = steeringWheel(t, 0.30, 0.97, 0.44, {x: 0.41, y: 0.795, rz: 0.56, len: 0.52});
+    /* HUMAN-BODY hub (2026-12-08): the proof's solved hub (0.227,
+       1.09) reconciled with the HI tilt — SAME tilt (-0.61, so the
+       wheel plane stays perpendicular to its column and the proof's
+       rim basis wUp/wLat/wAx holds verbatim), hub moved to the
+       proof's position, and the column is now the proof's fitted
+       shaft (0.54, 0.92) -> (0.242, 1.082) + shroud, terminating in
+       the dash. One geometry, both passes satisfied. The wheel is
+       also spun -0.55 about its axis so a spoke GAP faces the
+       driver's face (proof). Spike lengths in build.js are
+       re-solved against the jointed chest for this hub. */
+    const wheel = steeringWheel(t, 0.227, 1.09, 0.44, {x: 0.391, y: 1.001, rz: 1.072, len: 0.34, tilt: -0.61});
+    wheel.parent.rotation.z = -0.55;
     t.userData.wheel = wheel;
-    /* CAR REBUILD seat solve (S=0.75 seated driver): hip y = cushion
-       top 0.50 + pelvis 0.135*0.75 = 0.601; hip x = -0.14 keeps the
-       driver's back ~0.07 in front of the backrest face. Placement
-       applies a further 0.07 seat drop (build.js SEAT_DROP) so the
-       crown clears the roof — measured there. */
-    t.userData.driverSeat = new THREE.Vector3(-0.14, 0.601, 0.44);
-    t.userData.seatCushionTop = 0.50;
-    t.userData.floorPanTop = 0.345;
+    rbox(0.20, 0.13, 0.20, 0.04, darkMetal, 0.50, 0.945, 0.44, t, false).name = 'steerShroud';
+    /* HUMAN-BODY seat solve: driverSeat now marks the JOINTED pelvis
+       centre (-0.064, 0.627, 0.44) — cushion top 0.52 (driver seat
+       +0.02), floor pan top 0.22. aimSpike's chest target rides
+       +0.38 above this point. */
+    t.userData.driverSeat = new THREE.Vector3(-0.064, 0.627, 0.44);
+    t.userData.seatCushionTop = 0.52;
+    t.userData.floorPanTop = 0.22;
     return t;
   }
 
