@@ -124,3 +124,32 @@ Checks (window.__directorChecks, local proof 2026-12-15):
    `render-spike-zaid-5rules-<run#>` me `Spike-Zaid-5-Rules.mp4`.
 3. Run final status usi session me padho; loudnorm verify karo.
 Abid verdict pending — pass nahi mana gaya.
+
+## Fix Round 2 (2026-12-15, Abid verdict: dressing + physics)
+Skills padhe/applied: physics_penetration_audit_gate, character-body-movement,
+animation-principles (installed custom skills; skill-ecosystem lists me motion
+skills maujood, local installed wale hi asal kaam ke the).
+- Traffic police ASAL uniform: safed shirt, reflective vest + silver patti,
+  kaala belt + sunehra buckle, kandhe epaulette, gale seeti, safed dastane,
+  safed topi + navy band + peak + badge.
+- Chief officer: cream shirt, medal panel + ribbon, sunehri epaulette/button,
+  grey moonchh, jhurriyaan, bhari pet, chhota kad.
+- Har character alag face-cut (headW/headH/jaw/square), aankh/bhaunh/naak/kaan,
+  skin tone, hair (mohawk/flatcap/ulti topi/lambe baal/ponytail), body
+  (chest/waist/belly/leg/arm), dressing (taxi check-shirt, gunda khuli vest +
+  sunehri chain + dadhi, passenger dress + lashes/blush, public stripe/panel/plain).
+- Kad (sheet naap, topY-0.14): Zaid 2.146m SABSE LAMBA, gunda 1.886,
+  passenger 1.745, police 1.684, taxi 1.624, chief 1.565, public 1.463, kid 0.963.
+- Back-of-head: baal mass bada (r0.56, offset -0.20) sab par + Zaid par bhi;
+  f850 me peeche ka sar kaala baal padhta hai, safed anda nahi.
+- Motion physics: walker torso lean + head lag (follow-through), counter-swing
+  barkarar; dead-still hold waisa hi. window.__physicsAudit(frames) hook joda:
+  visible character bbox se ground penetration + character-character overlap.
+  Local proof VM load/OOM ki wajah se poora audit run complete nahi huwa —
+  parent final film par contact sheet se dobara check kare. Steering fix,
+  5 rules, timeline/voice/captions barkarar.
+- Manifest run "2". FILE_LIST match, har file <25MB.
+- Proof: your_files/spike-zaid-5rules-2026-12-14/fixed2/
+  character-sheet.jpg (pehli staging, camera sudhara gaya hai code me),
+  f0760 police, f0850 crowd/gunda, proof-strip-fixed2.jpg,
+  audit/every1s.jpg (final film har second audit sheet).
