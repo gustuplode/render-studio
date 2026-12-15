@@ -1,0 +1,26 @@
+[Script Info]
+Title: Ricks Premium V3
+ScriptType: v4.00+
+PlayResX: 720
+PlayResY: 1280
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Cap,DejaVu Sans,54,&H00FFFFFF,&H000000FF,&H002E1020,&H64000000,-1,0,0,0,100,100,0,0,1,4,2,2,24,24,330,1
+Style: Slow,DejaVu Sans,34,&H007AD9FF,&H000000FF,&H002E1020,&H64000000,-1,0,0,0,100,100,6,0,1,3,2,8,24,24,60,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:00.10,0:00:01.60,Cap,,0,0,0,,Topi hawa mein!
+Dialogue: 0,0:00:01.60,0:00:03.30,Cap,,0,0,0,,Aur GOLI maar di!
+Dialogue: 0,0:00:03.50,0:00:05.00,Cap,,0,0,0,,Bheed has padi
+Dialogue: 0,0:00:05.00,0:00:06.80,Cap,,0,0,0,,Paagal hai kya?
+Dialogue: 0,0:00:07.00,0:00:08.60,Cap,,0,0,0,,Lekin topi girne se pehle
+Dialogue: 0,0:00:08.60,0:00:10.50,Cap,,0,0,0,,dusri goli!
+Dialogue: 0,0:00:10.70,0:00:12.60,Cap,,0,0,0,,Andar se sikka
+Dialogue: 0,0:00:12.60,0:00:14.80,Cap,,0,0,0,,seedha haath mein!
+Dialogue: 0,0:00:15.10,0:00:17.00,Cap,,0,0,0,,Asal baat ye thi
+Dialogue: 0,0:00:17.00,0:00:19.20,Cap,,0,0,0,,sikka pehle se topi mein tha!
+Dialogue: 0,0:00:19.50,0:00:21.60,Cap,,0,0,0,,Hasne wala chup
+Dialogue: 0,0:00:21.60,0:00:24.90,Cap,,0,0,0,,uski topi mein pehle se CHHED tha!
+Dialogue: 0,0:00:07.85,0:00:10.55,Slow,,0,0,0,,SLOW-MO
