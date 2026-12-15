@@ -153,3 +153,39 @@ skills maujood, local installed wale hi asal kaam ke the).
   character-sheet.jpg (pehli staging, camera sudhara gaya hai code me),
   f0760 police, f0850 crowd/gunda, proof-strip-fixed2.jpg,
   audit/every1s.jpg (final film har second audit sheet).
+
+## Animation Round 3 (2026-12-15, Abid order: zinda outline/body, bolna, chaal tone)
+Skills padhe/applied: character-body-movement, bellman-body-motion,
+animation-principles, locked_identity_fix_gate (installed custom).
+- LIFE ENGINE (lifeParams, syncSourceChars): outline ek shape me jami nahi —
+  headW/headH/chestR/bellyR har frame liquid deform (quantized 0.01, shape
+  cache bandha), bolte waqt chamdi khinchne jaisa sx/sy ulta-phulta, sar
+  upar-neeche bob+tilt, body rubber lean aage/peeche/side (lag ke saath),
+  haath/pendant secondary lag (grip bandha ho to haath rim par hi rehta hai),
+  shaant hold me halki saans (dead-still se upar Abid ki nayi baat).
+- Reaction shape: gussa chauda squash + aage jhuka + kadak bob; hairan lamba
+  stretch; hasi bounce+tilt; thaka/dukhi gira lean; pareshan side sway.
+- BOLNA: speaking beats par munh phase-wise (8 mouth shapes, har 5 frame,
+  expr ki aankh/bhaunh barkarar) — cop checkpoint, cop drive, chief office/
+  balcony/counter, gunda+crowd, hero shades/phone-gussa/outro, taxi gussa.
+- Chaal tone: poseWalk mood — gussa amp x1.35, kadam lambe, pair uncha, torso
+  0.22 aage, baahen tez swing; thaka amp x0.45, hips neeche, pair ghisat-ta
+  (lift x0.35), kandhe gire lean, baahen dheemi. Shot 10 night cop ab thaka
+  chaal me wheel utha ke. Kuch shots close reaction camera (10/14/16/24).
+- Face tone/colour SABKA SAME #fff6ec (round 2 ke alag skin tones hataye).
+- Body/umar kamar se: chief buddha bhari kamar/pet, police fit patli kamar,
+  passenger young patli kamar, taxi adhed pet, public kamar/pet chaar type.
+  Zaid sabse lamba barkarar. Clothing: chief laal tie, police name plate.
+- Proof staging fix: sheet/proof yaw 2.05 (chehra camera ore), framing fit.
+- Manifest run "3". FILE_LIST match, har file <25MB.
+- Proof: your_files/spike-zaid-5rules-2026-12-14/fixed3/
+  character-sheet.jpg, reaction-strip.jpg, reaction-strip2.jpg,
+  walk-tone.jpg, f0850-crowd.jpg, f0760-police.jpg, f0045-hero.jpg, checks.json.
+- Checks R3 (local headless 360x640, checks.json): kad Zaid 2.148m sabse
+  lamba, gunda 1.884, passenger 1.743, police 1.685, taxi 1.619, chief
+  1.554, public 1.458, kid 0.959. Bolta Zaid outline sx +3.1% (f856) ->
+  -1.9% (f862), sy ulta -3.5% -> +2.6%: liquid saboot. Director: spike
+  angle 0deg, base offset 0, tip-chest 0.275m, grip f45 0.009m f1240 0.
+  Physics audit f45/760/850/1240: character overlap 0; f850 gunda minY
+  -0.006 tha, baseY 0.035 karke fix. f700 grip number hero hidden shot ka
+  hai (check artifact, asal grip shots f45/f1240 sahi).
