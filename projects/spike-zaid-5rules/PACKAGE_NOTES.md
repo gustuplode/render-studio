@@ -214,3 +214,25 @@ Fix ek round me:
   (camera hold-push + crowd desync = zinda harkat). Glitch/jerk
   sirf asal shot-cut f835 par (2/2, cut sahi hai), shot ke andar
   glitch 0, jerk 0. Frozen span 0 dono me.
+
+## R5 DIRECTOR FIX (2026-12-15 18:22 Abid verdict final4)
+Defect: (1) ek scene ek shot, camera glitch feel; (2) sab character ek
+jaisa harkat (phase who.length se, sabki sine freq ek 0.38/2.1);
+(3) bolte waqt body part alag (deform differential + joint overlap
+guarantee nahi).
+Fix ek round me:
+- CONTINUOUS MULTI-SHOT camera (camSet + V10): har scene ~55-70f cycle
+  closeup hold (subject bada, look chehre ore) -> move out -> side
+  angle push, smooth ghul kar. Ek scene ek static shot band.
+- DESYNC asal: har character who-hash seed se apni phase, freq
+  (0.72-1.37x), amplitude, bolne/munh ghadi, acting ghadi, talkPulse
+  beat apni freq — koi shared sine nahi. Crowd gesture/talk delay alag.
+- JOINT BANDHA: neck bridge + shoulder balls har frame, sar/body
+  deform differential kam (chest 0.88/belly 0.95), haath bob ke saath.
+- Manifest run "5".
+Eye-QC web retest frames 801-845: glitch 0, rough jerk 0, frozen 0,
+median_diff 21.59 (multi-shot camera zinda; R4 park-jaisa 5.12 tha).
+Proof fixed5/proof-strip-fixed5.jpg (crowd wide->close, counter,
+chief bolta closeup joint bandha, taxi closeup).
+Kamzori: proof 160x284 chhota; retest ek scene sample, poori film
+eye-QC final render ke baad parent kare.
