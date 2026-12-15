@@ -20,9 +20,12 @@ jobs:
       - name: Render demo video
         working-directory: cartoon_short_10s
         run: npx remotion render src/index.ts BridgeShort ../nimbu-video-only.mp4 --codec=h264 --timeout=300000 --gl=swangle --concurrency=4
+      - name: Install ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - name: Mux audio mix.wav
         run: ffmpeg -y -i nimbu-video-only.mp4 -i cartoon_short_10s/audio/mix.wav -c:v copy -c:a aac -shortest nimbu-demo-rebuild.mp4
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: nimbu-demo-rebuild
           path: |
