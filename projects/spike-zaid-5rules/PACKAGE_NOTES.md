@@ -189,3 +189,28 @@ animation-principles, locked_identity_fix_gate (installed custom).
   Physics audit f45/760/850/1240: character overlap 0; f850 gunda minY
   -0.006 tha, baseY 0.035 karke fix. f700 grip number hero hidden shot ka
   hai (check artifact, asal grip shots f45/f1240 sahi).
+
+## R4 DIRECTOR AUDIT + HUMAN-EYE QC (2026-12-15, Abid order)
+Eye-QC final3: 1805f, cuts sirf 778/801 bade, 39 glitch candidate,
+63 rough jerk. Vision verdict: glitch/jerk zyada-tar asal shot-cut
+frames par hain (cut sahi hai), asal galat: (1) counter shot 19
+~965-1134 camera park/board hi board, (2) blinds shot 15 moti
+pattiyaan frame band karti, (3) crowd sab ek phase/expr/gesture,
+(4) quantized 0.01 deform + munh 5-frame step = smooth nahi,
+(5) kai shot camera static (8/13/15/22/24/28), hook kamzor.
+Fix ek round me:
+- Smooth: deform quantize 0.01 -> 0.0005, munh shape continuous
+  interpolate, bolne ki freq dheemi, khade character halki saans
+  har ek apni phase.
+- Camera har shot hold->fast push->hold->push (camBeat, hook shot
+  tez), V10 shots me bhi; counter shot 3 angle (board->chief
+  close->board punch); blinds patli+upar.
+- Crowd desync: har ek apna expr/role (uchhal/haath/dekh/ishara),
+  hop speed/amp alag, acting ghadi phase-offset.
+- Role: gunda akad dono haath, passenger dari haath upar.
+- Manifest run "4".
+- Eye-QC retest (web headless frames 801-845, eye.py --frames):
+  pehle median_diff 2.27 (camera park/crowd sync), baad 5.12
+  (camera hold-push + crowd desync = zinda harkat). Glitch/jerk
+  sirf asal shot-cut f835 par (2/2, cut sahi hai), shot ke andar
+  glitch 0, jerk 0. Frozen span 0 dono me.
