@@ -621,38 +621,58 @@ const EXPR_MAP = {normal:null, khush:'grin', badihasi:'laugh', garv:'smug',
 const SWEAT_EXPR = {pareshan:1, shock:1, hairan:1};
 /* cast: sab Zaid system, shape/rang alag (police/gunda/passenger/chief/public) */
 const ZAID_CAST = {
+  /* FIX R2 (Abid 2026-12-15): dressing sense role ke hisaab se, har character
+     apna face-cut/hair/body; Zaid sabse lamba (S+legLen dono me). */
   zaid:    {skin:'#fff6ec', hair:'#17121c', main:'#23202a', inner:'#d63a2a', pants:'#2b2833', shoe:'#17141c',
-            hat:'mohawk', glasses:true, chain:true, rest:'smug', shape:{}},
-  police:  {skin:'#ffeedd', hair:'#1c1410', main:'#f7f7f2', inner:'#1d2a4a', pants:'#1d2a4a', shoe:'#141518',
-            hat:'policecap', vest:true, rest:'calm',
-            shape:{headW:0.92, headH:1.04, chestR:0.38, waistR:0.29, hipR:0.32, torso:1.08, legLen:1.40, shoulderX:0.33}},
-  chief:   {skin:'#fff1e2', hair:'#3a3a42', main:'#274156', inner:'#f4ead6', pants:'#1d2a4a', shoe:'#141518',
-            hat:'policecap', mustache:true, rest:'calm',
-            shape:{headW:0.90, headH:1.04, chestR:0.42, waistR:0.33, bellyR:0.35, hipR:0.34, torso:1.10, legLen:1.34, shoulderX:0.35}},
-  gunda:   {skin:'#ffe9d6', hair:'#17121c', main:'#3d2b4a', inner:'#e8c832', pants:'#23202a', shoe:'#17141c',
-            hat:'mohawk', chain:true, rest:'smug',
-            shape:{headW:0.90, headH:1.06, chestR:0.44, waistR:0.30, hipR:0.32, torso:1.12, legLen:1.42, shoulderX:0.36, armLen:1.34}},
-  driverRed:{skin:'#fff3e6', hair:'#241a14', main:'#c92a2a', inner:'#f6efdd', pants:'#3c3630', shoe:'#251f28',
-            hat:'hair', rest:'smile', shape:{headW:0.94, headH:1.04, chestR:0.37, torso:1.08, legLen:1.40}},
-  taxiDrv: {skin:'#ffe9d6', hair:'#241a14', main:'#8a6d47', inner:'#f4ead6', pants:'#4a3a28', shoe:'#251f28',
-            hat:'cap', hatCol:'#6b4a2f', mustache:true, rest:'calm',
-            shape:{headW:0.94, headH:1.03, chestR:0.39, waistR:0.31, torso:1.08, legLen:1.38}},
-  passenger:{skin:'#fff6ec', hair:'#3a2418', main:'#b03a5a', inner:'#f4ead6', pants:'#3c3630', shoe:'#251f28',
-            hat:'hair', rest:'smile', shape:{headW:0.95, headH:1.05, chestR:0.35, torso:1.04, legLen:1.36}},
+            hat:'mohawk', glasses:true, chain:true, rest:'smug', dress:'zaid', shape:{}},
+  police:  {skin:'#ffe3c8', hair:'#1c1410', main:'#f7f7f2', inner:'#1d2a4a', pants:'#1d2a4a', shoe:'#141518',
+            hat:'policecap', vest:true, whistle:true, epaulette:'#1d2a4a', rest:'calm', dress:'police',
+            shape:{headW:0.88, headH:1.02, jaw:0.78, square:0.35, eyeSize:0.95, browW:1.5, nose:0.7, ears:0.6,
+                   chestR:0.36, waistR:0.27, bellyR:0.28, hipR:0.30, torso:1.10, legLen:1.38, shoulderX:0.32, armLen:1.22}},
+  chief:   {skin:'#f2d7b8', hair:'#8a8a92', main:'#efe9da', inner:'#274156', pants:'#1d2a4a', shoe:'#141518',
+            hat:'policecap', mustache:true, epaulette:'#d9a441', medals:true, rest:'calm', dress:'chief',
+            shape:{headW:0.98, headH:0.98, jaw:0.95, square:0.55, eyeSize:0.92, browW:1.7, nose:0.9, ears:0.8,
+                   wrinkles:0.8, chestR:0.44, waistR:0.38, bellyR:0.42, bellyY:0.24, hipR:0.36, torso:1.06,
+                   legLen:1.26, shoulderX:0.36, armLen:1.16}},
+  gunda:   {skin:'#eec39a', hair:'#17121c', main:'#2e2438', inner:'#e8c832', pants:'#23202a', shoe:'#17141c',
+            hat:'mohawk', chain:true, goldChain:true, rest:'smug', dress:'gunda',
+            shape:{headW:0.94, headH:1.00, jaw:1.0, square:0.8, eyeSize:0.9, browW:1.9, nose:1.0, ears:0.7,
+                   beard:{width:0.34, length:0.16}, chestR:0.47, waistR:0.32, bellyR:0.33, hipR:0.33,
+                   torso:1.10, legLen:1.36, shoulderX:0.39, armLen:1.30, stroke:0.038}},
+  driverRed:{skin:'#ffe9d6', hair:'#4a2c14', main:'#c92a2a', inner:'#f6efdd', pants:'#3c3630', shoe:'#251f28',
+            hat:'hair', rest:'smile', dress:'plain',
+            shape:{headW:0.92, headH:1.06, jaw:0.85, eyeSize:1.05, nose:0.5, chestR:0.36, torso:1.08, legLen:1.36}},
+  taxiDrv: {skin:'#e8b98a', hair:'#2a2a2e', main:'#7a8a99', inner:'#f4ead6', pants:'#4a3a28', shoe:'#251f28',
+            hat:'flatcap', hatCol:'#5a4632', mustache:true, rest:'calm', dress:'taxi',
+            shape:{headW:0.96, headH:1.00, jaw:0.92, square:0.4, eyeSize:0.95, browW:1.6, nose:0.9, ears:0.9,
+                   chestR:0.40, waistR:0.34, bellyR:0.38, bellyY:0.26, torso:1.06, legLen:1.32, armLen:1.18}},
+  passenger:{skin:'#ffeedd', hair:'#3a1c10', main:'#b03a5a', inner:'#f6d9e2', pants:'#3c3630', shoe:'#251f28',
+            hat:'longhair', rest:'smile', dress:'dress',
+            shape:{headW:0.84, headH:1.08, jaw:0.62, eyeSize:1.18, browW:0.9, mouthW:1.05, nose:0.35,
+                   lashes:1, blush:0.7, chestR:0.32, waistR:0.24, bellyR:0.25, hipR:0.32, torso:1.08,
+                   legLen:1.34, shoulderX:0.27, armLen:1.18, stroke:0.030}},
 };
 const _pubCols = [['#2e5f8a','#f4ead6'],['#7a4a8a','#f6efdd'],['#3d7a52','#f4ead6'],
   ['#c9852e','#f6efdd'],['#b03a5a','#f4ead6'],['#2f6f73','#f6efdd'],['#8a5a2e','#f4ead6'],['#d0532f','#f6efdd']];
+const _pubSkin = ['#fff3e6','#e8b98a','#c98a5a','#ffeedd','#d9a06b','#fff6ec','#b87a4a','#f2d7b8'];
+const _pubHair = ['#241a14','#0f0f12','#5a3a1c','#8a8a92','#3a1c10','#17121c','#6b4a2f','#2a2a2e'];
 _pubCols.forEach(([main, inner], i) => {
   const nm = i < 3 ? 'pub' + (i + 1) : 'bg' + (i - 2);
-  ZAID_CAST[nm] = {skin:'#fff3e6', hair:'#241a14', main, inner, pants:'#384a6b', shoe:'#251f28',
-    hat: i % 3 === 1 ? 'cap' : 'hair', hatCol:'#3a4a66', rest: i % 2 ? 'smile' : 'calm',
-    shape:{headW:0.92 + (i % 3) * 0.03, headH:1.04, chestR:0.36 + (i % 2) * 0.03,
-           torso:1.06, legLen:1.38 + (i % 3) * 0.04, shoulderX:0.32}};
+  ZAID_CAST[nm] = {skin:_pubSkin[i], hair:_pubHair[i], main, inner, pants:'#384a6b', shoe:'#251f28',
+    hat: i % 4 === 1 ? 'cap' : i % 4 === 3 ? 'longhair' : 'hair', hatCol:['#3a4a66','#8a2e3a','#2f6f73'][i % 3],
+    rest: i % 2 ? 'smile' : 'calm', dress: ['plain','stripes','panel','plain'][i % 4],
+    shape:{headW:0.86 + (i % 4) * 0.045, headH:0.98 + (i % 3) * 0.05, jaw:0.7 + (i % 4) * 0.1,
+           square:(i % 3) * 0.25, eyeSize:0.95 + (i % 3) * 0.08, browW:1.0 + (i % 4) * 0.2,
+           nose:(i % 3) * 0.35, ears:(i % 2) * 0.6, chestR:0.33 + (i % 3) * 0.035,
+           waistR:0.25 + (i % 2) * 0.04, bellyR:0.27 + (i % 3) * 0.03,
+           torso:1.04 + (i % 3) * 0.03, legLen:1.30 + (i % 4) * 0.035, shoulderX:0.29 + (i % 3) * 0.02,
+           armLen:1.16 + (i % 3) * 0.04}};
 });
 ZAID_CAST.bg5 = ZAID_CAST.passenger;
-ZAID_CAST.kid = {skin:'#fff6ec', hair:'#241a14', main:'#d0532f', inner:'#f6efdd', pants:'#2e3a4a',
-  shoe:'#251f28', hat:'cap', hatCol:'#2f6f73', rest:'grin',
-  shape:{headW:1.0, headH:1.0, chestR:0.34, torso:0.95, legLen:1.15}};
+ZAID_CAST.kid = {skin:'#ffeedd', hair:'#241a14', main:'#d0532f', inner:'#f6efdd', pants:'#2e3a4a',
+  shoe:'#251f28', hat:'capback', hatCol:'#2f6f73', rest:'grin', dress:'stripes',
+  shape:{headW:1.02, headH:1.02, jaw:0.6, eyeSize:1.25, browW:0.8, nose:0.3, blush:0.5,
+         chestR:0.32, torso:0.92, legLen:1.05, armLen:1.0, stroke:0.032}};
 for (let i = 1; i <= 3; i++) ZAID_CAST['drv' + i] = ZAID_CAST['pub' + i];
 
 const SRC_CHARS = [];
@@ -2036,7 +2056,7 @@ function screenPx(wp) {
 
 
 window.__stage = 'face';
-const ZAID_S = 0.98, SEAT_Y = 0.46; /* seat par kamar, sar khidki se saaf upar */
+const ZAID_S = 1.02, /* FIX R2: Zaid sabse lamba */ SEAT_Y = 0.46; /* seat par kamar, sar khidki se saaf upar */
 function recolor(holder, hex) {
   const paint = new THREE.MeshStandardMaterial({color: hex, metalness: 0.15, roughness: 0.32, envMapIntensity: 0.7});
   const paintDS = paint.clone(); paintDS.side = THREE.DoubleSide;
@@ -2636,7 +2656,7 @@ function updateGrass(t) {
 }
 
 /* ---------- casting v2: cop (traffic look + reflective vest), S7 driver+passenger ---------- */
-const copC = buildZaidChar('police', {seated: false, expr: 'normal', S: 0.99, headTilt: 0.02});
+const copC = buildZaidChar('police', {seated: false, expr: 'normal', S: 0.95, headTilt: 0.02});
 scene.add(copC.group);
 const copF = faceCtl(copC); copF.phase = 2.2; copF.setExpr('normal');
 const copL = legCtl(copC);
@@ -2865,6 +2885,8 @@ function walkerAt(b, f, x, z, phase, expr, baseY = 0.14) {
   b.__travelYaw = Math.abs(z - pz) > 0.001 ? (z > pz ? 0 : Math.PI) : (b.__travelYaw ?? 0);
   b.c.group.position.set(x, baseY, z);
   poseWalk(b.c, b.lc, phase, 0.9);
+  b.c.torso.rotation.x = 0.06; /* wazan aage: chalne ka jhukaav */
+  b.c.headG.rotation.x = -0.04 + Math.sin(phase * Math.PI * 2 - 0.6) * 0.03; /* sar peeche lag */
   const sw = Math.sin(phase * Math.PI * 2) * 0.20;
   zSolveArm(b.c.armR, 1, 0.30, -0.04 + sw, 1);
   zSolveArm(b.c.armL, -1, -0.30, -0.04 - sw, 1);
@@ -2926,32 +2948,90 @@ function srcStyleFor(c) {
   sty.shape = Object.assign({}, SRC_BASE.shape, cast.shape);
   sty.width = Math.max(0.9, (sty.shape.chestR || 0.34) / 0.34);
   sty.seed = [...c.who].reduce((a, ch) => a + ch.charCodeAt(0), 7);
-  sty.clothes = [
+  /* FIX R2 dressing: role ke hisaab se kapde (police asal uniform, chief officer,
+     taxi check-shirt, gunda vest, passenger dress, public alag pattern) */
+  const D = cast.dress || 'plain';
+  if (D === 'police') sty.clothes = [
+    {t: 'plain', color: '#f7f7f2'},                                   /* safed shirt */
+    {t: 'band', s0: 0.30, s1: 1.02, color: '#d8e021'},                /* reflective vest */
+    {t: 'band', s0: 0.52, s1: 0.62, color: '#c8ccd2'},                /* silver patti */
+    {t: 'band', s0: 0.84, s1: 0.94, color: '#c8ccd2'},
+    {t: 'open', s0: 0.30, s1: 1.10, a0: 0.10, a1: 0.16, inner: '#f7f7f2'}, /* vest khula, shirt dikhe */
+    {t: 'band', s0: 0.10, s1: 0.24, color: '#14161c'},                /* kaala belt */
+    {t: 'buttons', ang: 0, s0: 0.70, s1: 1.06, n: 3, r: 0.030, color: '#1d2a4a'},
+  ];
+  else if (D === 'chief') sty.clothes = [
+    {t: 'plain', color: '#efe9da'},
+    {t: 'panel', s0: 0.78, s1: 1.02, a: 0.34, color: '#274156'},      /* medal panel */
+    {t: 'buttons', ang: 0, s0: 0.34, s1: 0.72, n: 3, r: 0.034, color: '#d9a441'},
+    {t: 'band', s0: 0.10, s1: 0.26, color: '#14161c'},
+    {t: 'band', s0: 1.06, s1: 1.14, color: '#274156'},                /* collar */
+  ];
+  else if (D === 'taxi') sty.clothes = [
+    {t: 'stripes', a: '#7a8a99', b: '#e8e2d2'},                       /* check shirt */
+    {t: 'open', s0: 0.36, s1: 1.10, a0: 0.12, a1: 0.22, inner: '#f4ead6'},
+    {t: 'band', s0: 0.10, s1: 0.22, color: '#4a3a28'},
+    {t: 'buttons', ang: 0.42, s0: 0.62, s1: 0.94, n: 2, r: 0.032, color: '#3a3a42'},
+    {t: 'buttons', ang: -0.42, s0: 0.62, s1: 0.94, n: 2, r: 0.032, color: '#3a3a42'},
+  ];
+  else if (D === 'gunda') sty.clothes = [
+    {t: 'plain', color: '#2e2438'},
+    {t: 'open', s0: 0.22, s1: 1.16, a0: 0.30, a1: 0.52, inner: '#e8c832'}, /* khuli vest, peeli tee */
+    {t: 'ribs', s0: 0.40, s1: 0.90, n: 4, color: '#17121c'},
+    {t: 'band', s0: 0.08, s1: 0.20, color: '#17141c'},
+  ];
+  else if (D === 'dress') sty.clothes = [
     {t: 'plain', color: cast.main},
-    {t: 'open', s0: 0.36, s1: 1.36, a0: 0.14, a1: 0.36, inner: cast.inner},
-    {t: 'band', s0: 0.14, s1: 0.28, color: '#3d3848'},
+    {t: 'panel', s0: 0.30, s1: 1.05, a: 0.42, color: cast.inner},
+    {t: 'band', s0: 0.44, s1: 0.54, color: '#7a2440'},
+    {t: 'buttons', ang: 0, s0: 0.72, s1: 0.98, n: 3, r: 0.028, color: '#f6d9e2'},
+  ];
+  else if (D === 'stripes') sty.clothes = [
+    {t: 'stripes', a: cast.main, b: cast.inner},
+    {t: 'band', s0: 0.10, s1: 0.20, color: '#3d3848'},
+  ];
+  else if (D === 'panel') sty.clothes = [
+    {t: 'plain', color: cast.main},
+    {t: 'panel', s0: 0.34, s1: 1.08, a: 0.40, color: cast.inner},
+    {t: 'band', s0: 0.10, s1: 0.20, color: '#3d3848'},
+  ];
+  else sty.clothes = [
+    {t: 'plain', color: cast.main},
+    {t: 'open', s0: 0.36, s1: 1.20, a0: 0.14, a1: 0.34, inner: cast.inner},
+    {t: 'band', s0: 0.12, s1: 0.24, color: '#3d3848'},
     {t: 'buttons', ang: 0.5, s0: 0.66, s1: 0.98, n: 2, r: 0.035, color: '#c9ccd6'},
     {t: 'buttons', ang: -0.5, s0: 0.66, s1: 0.98, n: 2, r: 0.035, color: '#c9ccd6'},
   ];
   sty.hat = null;
-  sty.hair = (cast.hat === 'hair' || cast.hat === 'cap')
-    ? {color: cast.hair, theta: 0.35, amp: 0.03, spikes: 4, tufts: 1, vol: 0.01} : null;
+  sty.hair = (cast.hat === 'hair' || cast.hat === 'cap' || cast.hat === 'capback' || cast.hat === 'flatcap')
+    ? {color: cast.hair, theta: 0.35, amp: 0.03, spikes: 4, tufts: 1, vol: 0.01}
+    : cast.hat === 'longhair'
+    ? {color: cast.hair, theta: 0.55, amp: 0.05, spikes: 6, tufts: 2, vol: 0.05} : null;
+  if (cast.hat === 'longhair') sty.ponytail = {color: cast.hair, band: '#b03a5a', az: -2.6, length: 0.62};
   c.__srcStyle = sty;
   return sty;
 }
 const _srcMat = (col, rough = 0.8) => new THREE.MeshStandardMaterial({color: col, roughness: rough});
 function srcExtras(c, pose, lag, camD) {
   const cast = c.cast;
-  if (c.who === 'zaid') return srcZaidExtras(pose, lag); /* hero bilkul demo wala */
+  if (c.who === 'zaid') { /* hero demo wala + peeche baal mass mazboot (safed anda nahi) */
+    const zg = srcZaidExtras(pose, lag);
+    const jt0 = srcSolve(pose, new THREE.Vector3(0, 0, 1), srcStyleFor(c).shape);
+    const bp = jt0.head.clone().addScaledVector(jt0.front, -0.20).add(new THREE.Vector3(0, 0.06, 0));
+    const bm0 = new THREE.Mesh(new THREE.SphereGeometry(0.56, 22, 16), _srcMat('#17121c', 0.9));
+    bm0.position.copy(bp); bm0.rotation.y = pose.turn; bm0.scale.set(0.96, 1.10, 0.92);
+    bm0.castShadow = true; zg.add(bm0);
+    return zg;
+  }
   const jt = srcSolve(pose, new THREE.Vector3(0, 0, 1), srcStyleFor(c).shape);
   const g = new THREE.Group(), {head, front, right} = jt;
   /* DIRECTOR FIX: peeche se khali anda nahi — back hair/cap-back identity */
   {
     const toCam = camD ? new THREE.Vector3(...camD).sub(head).normalize() : front.clone();
-    const backP = head.clone().addScaledVector(front, -0.30).add(new THREE.Vector3(0, 0.08, 0));
-    const backCol = cast.hat === 'policecap' ? '#1d2a4a' : (cast.hatCol || cast.hair || '#241a14');
-    const bm = new THREE.Mesh(new THREE.SphereGeometry(0.50, 22, 16), _srcMat(backCol, 0.9));
-    bm.position.copy(backP); bm.rotation.y = pose.turn; bm.scale.set(0.98, 1.06, 0.90);
+    const backP = head.clone().addScaledVector(front, -0.20).add(new THREE.Vector3(0, 0.05, 0));
+    const backCol = cast.hat === 'policecap' ? '#1c1410' : (cast.hair || '#241a14');
+    const bm = new THREE.Mesh(new THREE.SphereGeometry(0.56, 22, 16), _srcMat(backCol, 0.9));
+    bm.position.copy(backP); bm.rotation.y = pose.turn; bm.scale.set(0.96, 1.10, 0.92);
     bm.castShadow = true; g.add(bm);
   }
   const add = (geo, col, p, r = [0, 0, 0], sc = [1, 1, 1], rough = 0.8) => {
@@ -2986,6 +3066,54 @@ function srcExtras(c, pose, lag, camD) {
     const brim = head.clone().addScaledVector(front, 0.50).add(new THREE.Vector3(0, 0.40, 0));
     add(new THREE.SphereGeometry(0.32, 22, 14), cast.hatCol || '#3a4a66', brim, [0.22, pose.turn, 0], [0.95, 0.16, 0.70]);
   }
+  if (cast.hat === 'flatcap') { /* taxi driver flat cap */
+    const top = head.clone().add(new THREE.Vector3(0, 0.44, 0)).addScaledVector(front, 0.04);
+    add(new THREE.SphereGeometry(0.52, 24, 14), cast.hatCol, top, [0.10, pose.turn, 0], [0.94, 0.34, 0.96]);
+    const brim = head.clone().addScaledVector(front, 0.52).add(new THREE.Vector3(0, 0.40, 0));
+    add(new THREE.SphereGeometry(0.30, 22, 14), cast.hatCol, brim, [0.30, pose.turn, 0], [0.95, 0.13, 0.62]);
+    add(new THREE.SphereGeometry(0.05, 10, 8), '#3a2c1c', head.clone().add(new THREE.Vector3(0, 0.60, 0)));
+  }
+  if (cast.hat === 'capback') { /* kid ulti topi */
+    const top = head.clone().add(new THREE.Vector3(0, 0.42, 0));
+    add(new THREE.SphereGeometry(0.52, 24, 14), cast.hatCol, top, [0, pose.turn, 0], [0.92, 0.52, 0.92]);
+    const brim = head.clone().addScaledVector(front, -0.52).add(new THREE.Vector3(0, 0.42, 0));
+    add(new THREE.SphereGeometry(0.32, 22, 14), cast.hatCol, brim, [-0.22, pose.turn, 0], [0.95, 0.16, 0.70]);
+  }
+  if (cast.hat === 'longhair') { /* lambe baal dono taraf + peeche */
+    for (const sg of [-1, 1]) {
+      const p = head.clone().addScaledVector(right, sg * 0.46).addScaledVector(front, -0.10)
+        .add(new THREE.Vector3(0, -0.28, 0));
+      add(new THREE.SphereGeometry(0.30, 18, 14), cast.hair, p, [0, pose.turn, sg * 0.12], [0.55, 1.55, 0.75], 0.9);
+    }
+    const p = head.clone().addScaledVector(front, -0.34).add(new THREE.Vector3(0, -0.30, 0));
+    add(new THREE.SphereGeometry(0.42, 18, 14), cast.hair, p, [0, pose.turn, 0], [0.95, 1.45, 0.70], 0.9);
+  }
+  if (cast.epaulette) { /* kandhe par patti: police navy, chief sunehri */
+    for (const sg of [-1, 1]) {
+      const sh = jt.spine(0.94).p.clone().addScaledVector(right, sg * 0.42).add(new THREE.Vector3(0, 0.10, 0));
+      add(new THREE.BoxGeometry(0.30, 0.07, 0.34), cast.epaulette, sh, [0, pose.turn, sg * -0.18], [1, 1, 1], 0.6);
+      add(new THREE.SphereGeometry(0.045, 10, 8), '#d9a441',
+        sh.clone().addScaledVector(right, sg * 0.10).add(new THREE.Vector3(0, 0.05, 0)), [0, 0, 0], [1, 0.6, 1], 0.3);
+    }
+  }
+  if (cast.whistle) { /* seeti gale me dori ke saath + belt buckle + safed dastane */
+    const chest = jt.spine(0.80).p.clone().addScaledVector(front, 0.44);
+    add(new THREE.CylinderGeometry(0.035, 0.045, 0.16, 10), '#c8ccd2',
+      chest.clone().add(new THREE.Vector3(0, -0.10, 0)), [0.5, pose.turn, 0], [1, 1, 1], 0.3);
+    const waist = jt.spine(0.16).p.clone().addScaledVector(front, 0.42);
+    add(new THREE.BoxGeometry(0.20, 0.13, 0.05), '#d9a441', waist, [0, pose.turn, 0], [1, 1, 1], 0.3);
+    for (const hp of [pose.handR, pose.handL]) {
+      add(new THREE.SphereGeometry(0.105, 14, 10), '#f7f7f2',
+        new THREE.Vector3(hp[0], hp[1], hp[2]), [0, pose.turn, 0], [1, 1.15, 0.85], 0.7);
+    }
+  }
+  if (cast.medals) { /* chief ke medal ribbon */
+    const chest = jt.spine(0.86).p.clone().addScaledVector(front, 0.46);
+    ['#c92a2a', '#2e5f8a', '#d9a441'].forEach((col, i) => {
+      add(new THREE.BoxGeometry(0.11, 0.16, 0.04), col,
+        chest.clone().addScaledVector(right, (i - 1) * 0.14), [0, pose.turn, 0], [1, 1, 1], 0.5);
+    });
+  }
   if (cast.chain) { /* chaandi chain + pendant, lag ke saath (hold me frozen) */
     const neck = jt.spine(0.92).p, chest = jt.spine(0.72).p, pts = [];
     for (let i = 0; i <= 10; i++) {
@@ -2994,7 +3122,7 @@ function srcExtras(c, pose, lag, camD) {
         .addScaledVector(front, 0.3 + Math.cos(a) * 0.1)
         .add(new THREE.Vector3(0, -0.06 - Math.cos(a) * 0.3 + lag.pend[1] * sw, 0)));
     }
-    const tube = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 20, 0.022, 8), _srcMat('#c9ccd6', 0.3));
+    const tube = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 20, cast.goldChain ? 0.030 : 0.022, 8), _srcMat(cast.goldChain ? '#d9a441' : '#c9ccd6', 0.3));
     g.add(tube);
     const pend = chest.clone().addScaledVector(front, 0.42).addScaledVector(right, lag.pend[0])
       .add(new THREE.Vector3(0, 0.02 + lag.pend[1], 0));
@@ -3547,13 +3675,13 @@ function mkCast(look, S) {
   const fc = faceCtl(c); fc.setExpr('normal');
   return {c, fc, lc: legCtl(c), phase: c.phase};
 }
-const chief = mkCast('chief', 0.97);
-const gunda = mkCast('gunda', 1.0);
-const taxiDrv = mkCast('taxiDrv', 0.96);
+const chief = mkCast('chief', 0.93);
+const gunda = mkCast('gunda', 0.96);
+const taxiDrv = mkCast('taxiDrv', 0.94);
 const crowd = [];
 for (let i = 0; i < 14; i++) {
   const b = makeBg(['pub1','pub2','pub3','bg1','bg2','bg3','bg4','bg6','bg7'][i % 9],
-    0.88 + (i % 4) * 0.035, 'normal', i * 1.31);
+    0.86 + (i % 4) * 0.03, 'normal', i * 1.31);
   crowd.push(b);
 }
 /* ---- taxi pehchan: checker stripe + TAXI sign (otherCars[3] peeli) ---- */
@@ -3845,7 +3973,9 @@ function walkChar(b, f, x, z, phase, expr, yaw, baseY = 0.14) {
   b.c.group.visible = true; b.c.group.scale.set(1, 1, 1);
   b.c.group.position.set(x, baseY, z); b.c.group.rotation.y = yaw;
   poseWalk(b.c, b.lc, phase, 0.95);
-  const sw = Math.sin(phase * Math.PI * 2) * 0.20; /* 10.6f/step planted gait */
+  b.c.torso.rotation.x = 0.06;
+  b.c.headG.rotation.x = -0.04 + Math.sin(phase * Math.PI * 2 - 0.6) * 0.03;
+  const sw = Math.sin(phase * Math.PI * 2) * 0.20; /* 10.6f/step planted gait, counter-swing */
   zSolveArm(b.c.armR, 1, 0.30, -0.04 + sw, 1);
   zSolveArm(b.c.armL, -1, -0.30, -0.04 - sw, 1);
   b.fc.setExpr(expr, f); b.c.headG.rotation.z = b.fc.tilt ?? 0.04;
@@ -4295,6 +4425,58 @@ window.__directorChecks = (frames) => {
       spikeVisible: spikeGrp.visible});
   }
   return out;
+};
+
+/* FIX R2: PHYSICS AUDIT (physics-penetration-audit-gate skill) — har sampled
+   frame par visible character bbox: zameen penetration, character-character
+   overlap, kad. Proof ke liye; film render me nahi chalta. */
+window.__physicsAudit = (frames) => {
+  const rows = [];
+  for (const f of frames) {
+    renderFrame(f); scene.updateMatrixWorld(true);
+    const vis = SRC_CHARS.filter(c => c.group.visible && c.srcGroup.children.length);
+    const boxes = vis.map(c => ({who: c.who, bb: new THREE.Box3().setFromObject(c.srcGroup)}));
+    let minY = 9, worst = null;
+    for (const b of boxes) if (b.bb.min.y < minY) { minY = b.bb.min.y; worst = b.who; }
+    const overlaps = [];
+    for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
+      const a = boxes[i].bb, b = boxes[j].bb;
+      const ox = Math.min(a.max.x, b.max.x) - Math.max(a.min.x, b.min.x);
+      const oy = Math.min(a.max.y, b.max.y) - Math.max(a.min.y, b.min.y);
+      const oz = Math.min(a.max.z, b.max.z) - Math.max(a.min.z, b.min.z);
+      if (ox > 0.06 && oy > 0.25 && oz > 0.06)
+        overlaps.push(boxes[i].who + 'x' + boxes[j].who + ':' + ox.toFixed(2) + ',' + oz.toFixed(2));
+    }
+    rows.push({f, n: vis.length, minY: +minY.toFixed(3), minWho: worst, overlaps});
+  }
+  return rows;
+};
+/* FIX R2: CHARACTER SHEET proof — sab cast ek kataar me, kad saaf dikhe */
+window.__sheet = () => {
+  renderFrame(850);
+  const cast = [ZAIDB, COP, chief, gunda, taxiDrv, PASS7, crowd[0], bgKid];
+  for (const c of SRC_CHARS) c.group.visible = false;
+  moveGroup.visible = false;
+  for (const oc of otherCars) oc.holder.visible = false;
+  const heights = [];
+  cast.forEach((b, i) => {
+    const c = b.c; c.group.visible = true; c.group.scale.set(1, 1, 1);
+    c.group.position.set(-3.33 + i * 0.95, 0.14, 24); c.group.rotation.y = 0;
+    poseStand(c, b.lc, 850, 1.2); for (const lg of [b.lc.L, b.lc.R]) { lg.th.rotation.set(0,0,0); lg.sh.rotation.set(0,0,0); lg.ft.rotation.set(0,0,0); } c.hips.position.y = c.sh.legLen * ZD;
+    zSolveArm(c.armR, 1, 0.32, -0.06, 1); zSolveArm(c.armL, -1, -0.32, -0.06, 1);
+    c.torso.rotation.x = 0; c.headG.rotation.z = 0.02;
+    b.fc.setExpr('normal', 850); b.fc.life(850, 0, 0);
+    c.__gripWorldR = null; c.__gripWorldL = null;
+  });
+  camera.fov = 50; camera.position.set(0, 1.45, 16.2); camera.lookAt(0, 1.0, 24);
+  camera.updateProjectionMatrix();
+  scene.updateMatrixWorld(true); syncSourceChars(850); scene.updateMatrixWorld(true);
+  for (const b of cast) {
+    const bb = new THREE.Box3().setFromObject(b.c.srcGroup);
+    heights.push({who: b.c.who, topY: +bb.max.y.toFixed(3), heightM: +(bb.max.y - 0.14).toFixed(3)});
+  }
+  renderer.render(scene, camera);
+  return heights;
 };
 try {
   renderFrame(0);
