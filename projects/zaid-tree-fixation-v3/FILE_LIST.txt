@@ -1,0 +1,17 @@
+./FILE_LIST.txt
+./PACKAGE_NOTES.md
+./audio/mix.ogg
+./audio/mix.ogg.b64
+./render-zaid-tree-fixation-v3.json
+./web/assets/asphalt_diff.jpg
+./web/assets/asphalt_nor.jpg
+./web/assets/asphalt_rough.jpg
+./web/assets/generic_sedan.glb
+./web/assets/grass_diff.jpg
+./web/assets/grass_nor.jpg
+./web/assets/pave_diff.jpg
+./web/assets/pave_nor.jpg
+./web/assets/sky.hdr
+./web/assets/tree.glb
+./web/bundle.js
+./web/index.html
