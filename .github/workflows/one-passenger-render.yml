@@ -18,6 +18,8 @@ jobs:
           npx playwright install --with-deps chromium
       - name: Plan check
         run: python3 tools/film_plan.py check episodes/one-passenger-station/film.json
+      - name: Install ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg && ffmpeg -version | head -1
       - name: Render film with voice
         run: node templates/threejs_film/render_local.mjs episodes/one-passenger-station/film.json --animatic --scale 1
       - name: Rename output
