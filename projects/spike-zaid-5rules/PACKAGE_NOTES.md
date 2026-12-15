@@ -236,3 +236,42 @@ Proof fixed5/proof-strip-fixed5.jpg (crowd wide->close, counter,
 chief bolta closeup joint bandha, taxi closeup).
 Kamzori: proof 160x284 chhota; retest ek scene sample, poori film
 eye-QC final render ke baad parent kare.
+
+## R6 PREMIUM CAMERA REDESIGN (2026-12-15 19:13 Abid verdict final5)
+"Ek baar bhi sahi shot nahi liya, baar baar push-hold lagatar — shot ke
+hisab se sab ho, smooth feel, ek ek shot samajh me aye. Camera angle
+Zack D / Ricks level, unse bhi premium. Version change."
+ROOT LESSON: mechanical push-hold cycle (camBeat + R5 close/out cycle)
+GALAT tha — hata diya (grep camBeat/HOOK_SHOTS = 0). Camera har shot ki
+WAJAH se, ek harkat poore shot par smootherstep (velocity dono sire 0,
+jerk nahi, beech me saans). Zack D: subject bada close eye-level, cut
+word par, impact kick sirf takkar pal. Ricks: framing beat par badle,
+rest wajah ke saath. Premium: har shot ek saaf tasveer, subject kata nahi.
+CAMERA TABLE (shot: kya dikhana / angle / harkat kyun):
+S1 hook dive: gaadi+sheher, upar se neeche aata reveal (motion frame-0).
+S2 spike close: Zaid chehra+spike ek line, eye-level close, saans drift.
+S3 side track: gaadi ke saath behna. S4 takkar: neeche level, impact
+kick f98 sirf. S5 crane reveal sheher. S6 checkpoint keyframe: cop bada,
+brake pal level, settle. S7 buckle close acting drift.
+S8 push tension cop. S9 track taxi gag. S10 track thaka cop ke saath.
+S11 push drill nok. S12 push spike reveal ek baar. S13 drift cop acting.
+S14 push chief hukum. S15 pull crowd reveal eye-level bada.
+S16 push gussa close. S17 crane balcony chief. S18 pull board+jagah.
+S19 drift counter board poora frame (kata nahi, padhna hai).
+S20 push number badla. S21 pull shukriya bheed. S22 drift airbag acting.
+S23 track tez gaadi. S24 drift taxi gussa. S25 track orange.
+S26 push near-miss. S27 drift bridge. S28 push spike chest.
+S29 pull doori aerial (wajah: gap dikhana). S30 push peeli batti.
+S31 drift phone acting. S32 pull outro alvida.
+Base framing premium: S8/S15/S18/S19/S29/S30 camera paas eye-level,
+subject bada, board kata nahi. Locks barkarar sab.
+Manifest run "6".
+Eye-QC retest R6 (web frames 801-815, eye.py --frames): glitch 0,
+rough jerk 0, frozen 0, median_diff 5.03 (R5 machine-cycle sample
+21.59 tha — ab harkat wajah se hai, cycle se nahi; shaant pull).
+Proof fixed6/proof-strip-fixed6.jpg (f45 hero bada, f240 checkpoint,
+f700 spike hub line, f850 crowd, f1000 counter board poora, f1240
+airbag, f1500 taxi, f1790 outro) eye-check kiya. Syntax OK,
+FILE_LIST match 41, koi file 25MB se badi nahi.
+Kamzori: proof 180x320 chhota (local ~38s/frame load me); retest ek
+scene sample; f850 crowd kinare wala character halka kata padhta hai.
