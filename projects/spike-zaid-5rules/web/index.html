@@ -2023,11 +2023,12 @@ function poseWalk(c, lc, phase, amp = 1, mood = 'normal') {
   return bob;
 }
 function poseStand(c, lc, f, sway = 1) {
-  /* RULE 3 DEAD STILL: khada character bilkul ruka, sway/saans nahi */
-  c.hips.position.y = c.sh.legLen * ZD;
-  c.hips.rotation.z = 0;
+  /* R4: khada bhi zinda — halki saans/sway har ek apni phase par (ek saath nahi) */
+  const ph = (c.phase || 0) * 2.7, tt = f / 30;
+  c.hips.position.y = c.sh.legLen * ZD + Math.sin(tt * 1.9 + ph) * 0.006 * sway;
+  c.hips.rotation.z = Math.sin(tt * 1.15 + ph) * 0.016 * sway;
   const torso = c.armR.group.parent;
-  torso.rotation.z = 0;
+  torso.rotation.z = Math.sin(tt * 1.15 + ph - 0.6) * 0.022 * sway;
   for (const [lg, sd] of [[lc.L, -1], [lc.R, 1]]) {
     lg.th.rotation.z = lg.baseZ + sd * 0.05; lg.th.rotation.x = 0;
     lg.sh.rotation.z = -sd * 0.04; lg.sh.rotation.x = 0;
@@ -3177,8 +3178,8 @@ function lifeParams(c, f) {
   else if (expr === 'thaka' || expr === 'dukhi' || expr === 'rona') { sx = 0.02; sy = -0.05; leanF = 0.13; bob = Math.sin(t * 1.4 + ph) * 0.006; tilt = 0.05; }
   else if (expr === 'pareshan') { sx = -0.02; sy = 0.03; leanS = Math.sin(f * 0.5 + ph) * 0.035; tilt = Math.sin(f * 0.5 + ph) * 0.04; }
   /* bolna: har shabd par outline khinchti hai, sar upar-neeche, body jhukti hai */
-  const word = speaking ? Math.sin(f * 0.62 + ph) : 0;
-  const word2 = speaking ? Math.sin(f * 0.62 + ph - 0.9) : 0; /* body peeche lag */
+  const word = speaking ? Math.sin(f * 0.38 + ph) : 0; /* R4 smooth bolna, jitter nahi */
+  const word2 = speaking ? Math.sin(f * 0.38 + ph - 0.9) : 0; /* body peeche lag */
   sx += word * 0.028 * talk; sy += -word * 0.034 * talk;
   bob += Math.abs(word) * 0.016 * talk;
   leanF += word2 * 0.055 * talk; leanS += Math.sin(f * 0.31 + ph) * 0.03 * talk;
@@ -3189,9 +3190,9 @@ function lifeParams(c, f) {
   sx += snap * 0.03; sy += snap * 0.045; bob += Math.abs(snap) * 0.02;
   return {expr, talk, speaking, age, snap, sx, sy, leanF, leanS, bob, tilt,
     swing: word2 * 0.8 * talk + snap * 0.6 + Math.sin(t * 2.1 + ph - 0.7) * 0.08,
-    mouthPhase: Math.floor(f / 5 + c.phase) % TALK_MOUTHS.length};
+    mouthPhase: (f / 4.5 + c.phase) % TALK_MOUTHS.length}; /* R4 continuous */
 }
-const q01 = v => Math.round(v * 100) / 100; /* shape cache bandha rahe */
+const q01 = v => Math.round(v * 2000) / 2000; /* R4 smooth: 0.01 step pop band, continuous deform */
 const _wv = new THREE.Vector3(), _wq = new THREE.Quaternion();
 function srcLocal(c, obj) { /* rig joint world -> source pose D coords */
   obj.getWorldPosition(_wv);
@@ -3209,8 +3210,14 @@ function syncSourceChars(f) {
     let face = SRC_FACES[faceKey] || SRC_FACES.smug;
     const talk = ctl ? (ctl.__talk || 0) : 0;
     const LP = lifeParams(c, f); c.__life = LP;
-    if (LP.speaking && face.mouth !== 'laugh' && face.mouth !== 'o')
-      face = Object.assign({}, face, {mouth: 'talk', talk: TALK_MOUTHS[LP.mouthPhase]});
+    if (LP.speaking && face.mouth !== 'laugh' && face.mouth !== 'o') {
+      const mi = Math.floor(LP.mouthPhase), mf = LP.mouthPhase - mi;
+      const ma = TALK_MOUTHS[mi], mb = TALK_MOUTHS[(mi + 1) % TALK_MOUTHS.length];
+      const sm = mf * mf * (3 - 2 * mf); /* R4 munh shape smooth ghulta hai, step pop nahi */
+      face = Object.assign({}, face, {mouth: 'talk', talk: {
+        w: ma.w + (mb.w - ma.w) * sm, h: ma.h + (mb.h - ma.h) * sm,
+        teeth: ma.teeth || mb.teeth, tongue: ma.tongue, round: ma.round}});
+    }
     const fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(c.group.getWorldQuaternion(_wq));
     const turn = Math.atan2(fwd.x, fwd.z);
     const hips = srcLocal(c, c.hips); hips[1] -= 0.10; hips[1] += LP.bob; /* R3: reaction bob */
@@ -3403,6 +3410,16 @@ function renderV10(f) {
     camP = [camP[0] + Math.sin((f - 265) * 1.15) * 0.028 * imp, camP[1] + Math.cos((f - 265) * 1.35) * 0.020 * imp, camP[2]];
     fov -= 2.4 * imp;
   }
+  /* R4 hold-push V10 shots me bhi (hook shot 2 spike close tez) */
+  { const starts = [0, 29, 60, 82, 183, 209, 271, 313];
+    const f0v = starts[shot - 1] || 0, lenv = (starts[shot] || 313) - f0v;
+    const u = clamp((f - f0v) / Math.max(16, lenv), 0, 1);
+    const seg = (a, b) => { const x = clamp((u - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); };
+    const push = 0.12 * seg(0, 0.3) + 0.43 * seg(0.3, 0.52) + 0.15 * seg(0.52, 0.78) + 0.3 * seg(0.78, 1);
+    const str = (shot === 2 ? 0.075 : shot === 6 ? 0.06 : 0.04);
+    camP = camP.map((v, i) => v + (camL[i] - v) * str * push);
+    camP[1] += Math.sin(u * Math.PI * 2) * 0.01;
+    fov -= (shot === 2 ? 3 : 1.8) * push; }
   camera.fov = fov;
   camera.position.set(camP[0], camP[1], camP[2]);
   camera.lookAt(camL[0], camL[1], camL[2]);
@@ -3547,8 +3564,8 @@ function renderV10(f) {
     scene.updateMatrixWorld(true);
     const torso7 = seatChar(drv7, drv7F, drv7L, inner7, 0.42, f < 289 ? 'pareshan' : 'normal', -0.4, f, 0);
     const torsoP = seatChar(pass7, pass7F, pass7L, inner7, -0.42, 'khush', 0.45, f, 0.5);
-    zSolveArm(pass7.armR, 1, 0.26, -0.10, 1);
-    zSolveArm(pass7.armL, -1, -0.26, -0.10, 1);
+    zSolveArm(pass7.armR, 1, 0.34, 0.42 + 0.05 * Math.sin(f * 0.5), 1); /* dari passenger: haath upar */
+    zSolveArm(pass7.armL, -1, -0.34, 0.42 - 0.05 * Math.sin(f * 0.5), 1);
     const u = easeIO((f - 281) / 8);   /* haath f289 buckle par — click wahi, phir hold */
     const handLocal = V3(lerp(0.74, 0.10, u), lerp(1.18, 0.74, u), lerp(0.02, 0.30, u));
     const anchorW = inner7.localToWorld(V3(0.80, 1.30, -0.08));
@@ -3981,8 +3998,8 @@ const coffeeMug = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.045, 0.12, 
 coffeeMug.visible = false; scene.add(coffeeMug);
 const blindsGrp = new THREE.Group(); scene.add(blindsGrp);
 for (let i = 0; i < 7; i++) {
-  const slat = propBox(6.5, 0.24, 0.04, 0xe8e2d4, 0.9);
-  slat.position.set(0, 3.6 - i * 0.55, 0); slat.rotation.x = 0.55; blindsGrp.add(slat);
+  const slat = propBox(6.5, 0.10, 0.04, 0xe8e2d4, 0.9); /* R4 patli patti, frame band nahi */
+  slat.position.set(0, 4.4 - i * 0.42, 0); slat.rotation.x = 0.55; blindsGrp.add(slat);
 }
 blindsGrp.visible = false;
 
@@ -3992,7 +4009,27 @@ const SHOTS = [[311,8],[375,9],[541,10],[601,11],[652,12],[712,13],[778,14],[801
   [1355,25],[1393,26],[1469,27],[1476,28],[1533,29],[1558,30],[1615,31],[1751,32]]; /* RULE 5: har cut caption word frame par */
 function shotOf(f) { let cur = 8; for (const [start, s] of SHOTS) if (f >= start) cur = s; return cur; }
 const shotStart = s => { for (const [start, ss] of SHOTS) if (ss === s) return start; return 313; };
+/* R4 CAMERA: kabhi park nahi — hold(slow drift) -> fast push -> hold -> push.
+   Hook shot par tez push zyada. Pure function of frame (chunk-safe). */
+let CAM_SHOT = 0, CAM_F0 = 0, CAM_LEN = 60;
+const HOOK_SHOTS = {8:1.5, 11:1.4, 12:1.6, 15:1.2, 16:1.5, 19:1.3, 21:1.4, 22:1.4, 24:1.2, 28:1.4, 31:1.3, 32:1.2};
+function camBeat(f) {
+  const u = clamp((f - CAM_F0) / Math.max(20, CAM_LEN), 0, 1);
+  const seg = (a, b) => { const x = clamp((u - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); };
+  /* hold 0-.30 (sirf 12% push), fast push .30-.52 (55%), hold .52-.78 (70%), push .78-1 (100%) */
+  const push = 0.12 * seg(0, 0.30) + 0.43 * seg(0.30, 0.52) + 0.15 * seg(0.52, 0.78) + 0.30 * seg(0.78, 1);
+  const arc = Math.sin(u * Math.PI) * 0.5 + seg(0.3, 0.52) * 0.5;
+  return {push, arc, u};
+}
 function camSet(p, l, fov, focusZ) {
+  const bt = camBeat(CURF), str = (HOOK_SHOTS[CAM_SHOT] || 1) * 0.055;
+  const dx = l[0] - p[0], dy = l[1] - p[1], dz = l[2] - p[2];
+  const dist = Math.hypot(dx, dy, dz) || 1;
+  const side = str * 0.55 * bt.arc; /* halka arc, frame zinda */
+  p = [p[0] + dx * str * bt.push + (-dz / dist) * side,
+       p[1] + dy * str * bt.push * 0.6 + Math.sin(bt.u * Math.PI * 2) * 0.012,
+       p[2] + dz * str * bt.push + (dx / dist) * side];
+  fov = fov - 2.2 * bt.push * (HOOK_SHOTS[CAM_SHOT] || 1);
   camera.fov = fov; camera.position.set(p[0], p[1], p[2]);
   camera.lookAt(l[0], l[1], l[2]); camera.updateProjectionMatrix();
   sun.position.set(l[0] - 17, 15, focusZ - 7); sun.target.position.set(l[0], 0, focusZ);
@@ -4019,7 +4056,8 @@ function standChar(b, f, x, z, expr, yaw, gest = 0, talk = 0, baseY = 0.14) {
   b.c.group.visible = true; b.c.group.scale.set(1, 1, 1);
   b.c.group.position.set(x, baseY, z); b.c.group.rotation.y = yaw;
   poseStand(b.c, b.lc, f, 1.2);
-  const raise = env3(f, f - (f % 90), 4, 12, 6); /* acting envelope 4/12/6 */
+  const _off = Math.floor((b.phase || 0) * 17) % 90;
+  const raise = env3(f, f - ((f + _off) % 90), 4, 12, 6); /* R4 har ek apni acting ghadi */
   zSolveArm(b.c.armR, 1, 0.34, 0.10 + gest * (0.4 + 0.6 * raise), 1);
   zSolveArm(b.c.armL, -1, -0.29, -0.02 + gest * 0.5, 1);
   b.fc.setExpr(expr, f); b.c.headG.rotation.z = b.fc.tilt ?? 0.04;
@@ -4042,13 +4080,22 @@ function walkChar(b, f, x, z, phase, expr, yaw, baseY = 0.14) {
   scene.updateMatrixWorld(true); zSmoothChar(b.c);
 }
 function crowdAt(f, expr, cx, cz, spread = 1, jump = 0) {
+  /* R4: sab ek saath ek jaisa nahi — har ek apna expr/phase/speed/reaction delay.
+     Kuch uchhalte, kuch khade dekhte, kuch haath hilate, kuch munh par haath. */
+  const EXPRS = {gussa: ['gussa','hairan','pareshan','gussa','soch'],
+                 khush: ['khush','badihasi','khush','hairan','normal'],
+                 normal: ['normal','soch','khush','pareshan','normal']};
   crowd.forEach((b, i) => {
     const row = Math.floor(i / 5), col = i % 5;
-    const x = cx + (col - 2) * 1.05 * spread + (row % 2) * 0.4;
-    const z = cz + (row - 1) * 1.35 * spread;
-    const hop = jump * Math.abs(Math.sin(f * 0.32 + i * 1.7)) * 0.14;
-    standChar(b, f, x, z, expr, 2.05 + 0.25 * Math.sin(i * 2.3),
-      0.55 + (i % 3) * 0.15, talkPulse(f + i * 7, 0, 9999) * 0.9, 0.02 + hop);
+    const x = cx + (col - 2) * 1.05 * spread + (row % 2) * 0.4 + Math.sin(i * 4.1) * 0.13;
+    const z = cz + (row - 1) * 1.35 * spread + Math.cos(i * 3.3) * 0.16;
+    const role = i % 5; /* 0 uchhal, 1 haath hila, 2 dekh, 3 ishara, 4 munh-haath */
+    const hopAmp = role === 0 ? 1 : role === 1 ? 0.45 : 0.08;
+    const hop = jump * hopAmp * Math.abs(Math.sin(f * (0.24 + (i % 4) * 0.045) + i * 2.39)) * 0.14;
+    const e = (EXPRS[expr] || EXPRS.normal)[i % 5];
+    const gest = role === 2 ? 0.12 : role === 4 ? 0.25 : 0.5 + (i % 3) * 0.22;
+    standChar(b, f, x, z, e, 2.05 + 0.3 * Math.sin(i * 2.3) + 0.08 * Math.sin(f * 0.05 + i),
+      gest, talkPulse(f + i * 11, 0, 9999) * (role === 2 ? 0.25 : 0.9), 0.02 + hop);
   });
 }
 function puffsAt(f, x, z, n = 20, col = 0.30) {
@@ -4068,6 +4115,8 @@ function renderFull(f) {
   CURF = f;
   renderer.shadowMap.autoUpdate = false;
   const t = f / 30, shot = shotOf(f), f0 = shotStart(shot), u01 = clamp((f - f0) / 60, 0, 1);
+  CAM_SHOT = shot; CAM_F0 = f0;
+  CAM_LEN = (SHOTS.find(([st]) => st > f0)?.[0] ?? 1807) - f0;
   /* reset */
   for (const b of allBg) b.c.group.visible = false;
   for (const b of crowd) b.c.group.visible = false;
@@ -4207,7 +4256,7 @@ function renderFull(f) {
     focusZ = camSet([lerp(5.9, 6.55, u), 1.68, lerp(2.7, 3.35, u)], [8.35, 1.08, 4.85], 43, 5); /* R3 close */
   } else if (shot === 15) { /* crowd window se */
     blindsGrp.visible = true;
-    blindsGrp.position.set(6.8, 1.6, 10.2); blindsGrp.rotation.y = -0.5;
+    blindsGrp.position.set(6.8, 2.9, 10.2); /* R4 blinds sirf upar, crowd saaf */ blindsGrp.rotation.y = -0.5;
     heroAt(4.4, 26); setCar(teal, {x: -4.4, z: 22, drv: false});
     setCar(taxi, {vis: false}); setCar(orange, {vis: false});
     setCar(otherCars[0], {vis: false}); setCar(otherCars[4], {vis: false}); setCar(otherCars[5], {vis: false});
@@ -4219,6 +4268,8 @@ function renderFull(f) {
     setCar(orange, {vis: false}); setCar(otherCars[0], {vis: false});
     setCar(otherCars[4], {vis: false}); setCar(otherCars[5], {vis: false});
     standChar(gunda, f, 5.0, 16.2, 'gussa', Math.PI / 2 + 0.35, 1.0, 1, 0.035);
+    zSolveArm(gunda.c.armL, -1, -0.52, 0.55 + 0.18 * Math.sin(f * 0.3), 1); /* akad: dono haath utha kar chillata */
+    gunda.c.torso.rotation.x = 0.14;
     standChar(crowd[0], f, 5.3, 18.4, 'gussa', Math.PI / 2 - 0.3, 0.9, 1, 0.02);
     standChar(crowd[1], f, 4.3, 17.3, 'hairan', Math.PI / 2 + 0.1, 0.8, 0.7, 0.02);
     standChar(crowd[2], f, 6.1, 17.1, 'gussa', Math.PI / 2 - 0.5, 0.85, 0.8, 0.02);
@@ -4264,8 +4315,18 @@ function renderFull(f) {
       thankBoard.position.set(4.7, 3.05 + 0.06 * Math.sin(t * 4), 17.2);
       thankBoard.rotation.y = 0.65;
       focusZ = camSet([-0.8, 2.7, 9.8], [4.6, 3.1, 17.5], 52, 17);
+    } else if (shot === 19) {
+      /* R4 counter park nahi: board wide -> chief close hukum -> board punch (3 angle, smooth ghul) */
+      const A = [[965,[2.2,3.4,11.5],[10.6,5.0,17.8],52],[1035,[4.8,4.4,13.6],[10.6,5.1,17.8],45],
+                 [1085,[6.9,3.6,10.8],[9.7,3.8,13.6],42],[1120,[5.2,4.5,13.9],[10.6,5.1,17.8],44],
+                 [1134,[4.6,4.6,13.8],[10.6,5.0,17.8],44]];
+      let a = A[0], b = A[A.length - 1];
+      for (let i = 0; i < A.length - 1; i++) if (f <= A[i + 1][0]) { a = A[i]; b = A[i + 1]; break; }
+      const u = smoother((f - a[0]) / Math.max(1, b[0] - a[0]));
+      focusZ = camSet(a[1].map((v, i) => lerp(v, b[1][i], u)),
+        a[2].map((v, i) => lerp(v, b[2][i], u)), lerp(a[3], b[3], u), 17);
     } else {
-      const u = easeIO((f - f0) / (shot === 19 ? 165 : 44));
+      const u = easeIO((f - f0) / 44);
       focusZ = camSet([lerp(2.2, 4.6, u), lerp(3.4, 4.6, u), lerp(11.5, 13.8, u)],
         [10.6, 5.0, 17.8], lerp(52, 44, u), 17);
     }
