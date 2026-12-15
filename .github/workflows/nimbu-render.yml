@@ -1,0 +1,30 @@
+name: nimbu-demo-rebuild
+on: workflow_dispatch
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract bundle
+        run: tar xzf nimbu-github-render-package.tar.gz
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install
+        working-directory: cartoon_short_10s
+        run: npm install --no-audit --no-fund
+      - name: Still frame 60
+        working-directory: cartoon_short_10s
+        run: npx remotion still src/index.ts BridgeShort ../nimbu-still.png --frame=60 --scale=0.5 --timeout=300000 --gl=swangle
+      - name: Render demo video
+        working-directory: cartoon_short_10s
+        run: npx remotion render src/index.ts BridgeShort ../nimbu-video-only.mp4 --codec=h264 --timeout=300000 --gl=swangle --concurrency=4
+      - name: Mux audio mix.wav
+        run: ffmpeg -y -i nimbu-video-only.mp4 -i cartoon_short_10s/audio/mix.wav -c:v copy -c:a aac -shortest nimbu-demo-rebuild.mp4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nimbu-demo-rebuild
+          path: |
+            nimbu-still.png
+            nimbu-demo-rebuild.mp4
