@@ -3161,36 +3161,39 @@ const TALK_MOUTHS = [
   {w:0.20,h:0.17,teeth:1,tongue:1},{w:0.24,h:0.09,teeth:1},{w:0.12,h:0.14,round:1},
   {w:0.16,h:0.12,tongue:1},{w:0.085,h:0.0},{w:0.20,h:0.055,teeth:1},
   {w:0.075,h:0.08,round:1},{w:0.15,h:0.04,teeth:1}];
-const talkPulse = (f, a, b) => (f < a || f > b) ? 0
-  : (0.55 + 0.45 * Math.sin(f * 0.55)) * Math.min(1, (f - a) / 6, (b - f) / 6 + 0.2);
+const talkPulse = (f, a, b) => { if (f < a || f > b) return 0;
+  const sd = ((a * 2654435761) >>> 0) / 4294967296; /* R5 har bolne-beat apni ghadi */
+  return (0.55 + 0.45 * Math.sin(f * (0.42 + sd * 0.3) + sd * 6.28)) * Math.min(1, (f - a) / 6, (b - f) / 6 + 0.2); };
 function lifeParams(c, f) {
   const ctl = c.__ctl, expr = ctl ? ctl.expr : 'normal';
   const talk = ctl ? (ctl.__talk || 0) : 0;
   const age = ctl ? (ctl.__age ?? 99) : 99;
-  const ph = c.phase * 3.1, t = f / 30;
+  const _sd = c.__seed ?? (c.__seed = [...String(c.who||'x')].reduce((h,ch)=>((h*33+ch.charCodeAt(0))>>>0),7) / 4294967296);
+  const ph = _sd * 6.283 + c.phase * 1.7, t = f / 30;
+  const fMul = 0.72 + _sd * 0.65, aMul = 0.7 + ((_sd * 7.3) % 1) * 0.65; /* R5 koi shared sine nahi */
   const speaking = talk > 0.12;
   const snap = age >= 0 && age < 16 ? Math.sin(age * 0.75) * Math.exp(-age * 0.20) : 0;
   /* reaction shape: gussa chauda-squash, hairan lamba-stretch, hasi bounce, thaka/dukhi gira */
   let sx = 0, sy = 0, leanF = 0, leanS = 0, bob = 0, tilt = 0;
-  if (expr === 'gussa') { sx = 0.055; sy = -0.045; leanF = 0.10; bob = Math.abs(Math.sin(f * 0.9 + ph)) * 0.012; tilt = Math.sin(f * 0.9 + ph) * 0.03; }
+  if (expr === 'gussa') { sx = 0.055; sy = -0.045; leanF = 0.10; bob = Math.abs(Math.sin(f * 0.9 * fMul + ph)) * 0.012 * aMul; tilt = Math.sin(f * 0.9 * fMul + ph) * 0.03 * aMul; }
   else if (expr === 'hairan' || expr === 'shock') { sx = -0.045; sy = 0.075; leanF = -0.06; }
-  else if (expr === 'khush' || expr === 'badihasi') { const b = Math.abs(Math.sin(f * 0.42 + ph)); sx = 0.03 * b; sy = -0.035 * b; bob = b * 0.030; tilt = Math.sin(f * 0.42 + ph) * 0.07; }
-  else if (expr === 'thaka' || expr === 'dukhi' || expr === 'rona') { sx = 0.02; sy = -0.05; leanF = 0.13; bob = Math.sin(t * 1.4 + ph) * 0.006; tilt = 0.05; }
-  else if (expr === 'pareshan') { sx = -0.02; sy = 0.03; leanS = Math.sin(f * 0.5 + ph) * 0.035; tilt = Math.sin(f * 0.5 + ph) * 0.04; }
+  else if (expr === 'khush' || expr === 'badihasi') { const b = Math.abs(Math.sin(f * 0.42 * fMul + ph)); sx = 0.03 * b * aMul; sy = -0.035 * b * aMul; bob = b * 0.030 * aMul; tilt = Math.sin(f * 0.42 * fMul + ph) * 0.07 * aMul; }
+  else if (expr === 'thaka' || expr === 'dukhi' || expr === 'rona') { sx = 0.02; sy = -0.05; leanF = 0.13; bob = Math.sin(t * 1.4 * fMul + ph) * 0.006 * aMul; tilt = 0.05; }
+  else if (expr === 'pareshan') { sx = -0.02; sy = 0.03; leanS = Math.sin(f * 0.5 * fMul + ph) * 0.035 * aMul; tilt = Math.sin(f * 0.5 * fMul + ph) * 0.04 * aMul; }
   /* bolna: har shabd par outline khinchti hai, sar upar-neeche, body jhukti hai */
-  const word = speaking ? Math.sin(f * 0.38 + ph) : 0; /* R4 smooth bolna, jitter nahi */
-  const word2 = speaking ? Math.sin(f * 0.38 + ph - 0.9) : 0; /* body peeche lag */
+  const word = speaking ? Math.sin(f * 0.38 * fMul + ph) : 0; /* R5 har character apni bolne-ghadi */
+  const word2 = speaking ? Math.sin(f * 0.38 * fMul + ph - 0.9 - _sd) : 0; /* body lag bhi apna */
   sx += word * 0.028 * talk; sy += -word * 0.034 * talk;
   bob += Math.abs(word) * 0.016 * talk;
-  leanF += word2 * 0.055 * talk; leanS += Math.sin(f * 0.31 + ph) * 0.03 * talk;
+  leanF += word2 * 0.055 * talk; leanS += Math.sin(f * 0.31 * fMul + ph) * 0.03 * aMul * talk;
   tilt += word2 * 0.045 * talk;
   /* shaant hold: halki saans, outline ek shape me jami nahi */
-  const breathe = Math.sin(t * 2.1 + ph);
+  const breathe = Math.sin(t * 2.1 * fMul + ph);
   sx += breathe * 0.008; sy += -breathe * 0.007; bob += breathe * 0.004;
   sx += snap * 0.03; sy += snap * 0.045; bob += Math.abs(snap) * 0.02;
   return {expr, talk, speaking, age, snap, sx, sy, leanF, leanS, bob, tilt,
-    swing: word2 * 0.8 * talk + snap * 0.6 + Math.sin(t * 2.1 + ph - 0.7) * 0.08,
-    mouthPhase: (f / 4.5 + c.phase) % TALK_MOUTHS.length}; /* R4 continuous */
+    swing: word2 * 0.8 * talk + snap * 0.6 + Math.sin(t * 2.1 * fMul + ph - 0.7) * 0.08 * aMul,
+    mouthPhase: (f / (4.5 / fMul) + ph) % TALK_MOUTHS.length}; /* R5 munh ghadi bhi apni */
 }
 const q01 = v => Math.round(v * 2000) / 2000; /* R4 smooth: 0.01 step pop band, continuous deform */
 const _wv = new THREE.Vector3(), _wq = new THREE.Quaternion();
@@ -3232,7 +3235,7 @@ function syncSourceChars(f) {
     const footR = srcLocal(c, c.legR.foot), footL = srcLocal(c, c.legL.foot);
     const torso = c.torso;
     /* R3 secondary: haath body ke peeche lag (grip bandha ho to haath nahi hilta) */
-    if (!c.__gripWorldR) { handR[1] += LP.swing * 0.03; handL[1] -= LP.swing * 0.03;
+    if (!c.__gripWorldR) { handR[1] += LP.swing * 0.03 + LP.bob * 0.8; handL[1] -= LP.swing * 0.03 - LP.bob * 0.8; /* R5 haath body ke saath, alag nahi */
       handR[0] += LP.leanS * 0.25; handL[0] += LP.leanS * 0.25; }
     const pose = {
       hips, turn,
@@ -3256,10 +3259,19 @@ function syncSourceChars(f) {
     const sty = Object.assign({}, baseSty, {shape: Object.assign({}, baseSty.shape, {
       headW: q01(baseSty.shape.headW * (1 + LP.sx)),
       headH: q01(baseSty.shape.headH * (1 + LP.sy)),
-      chestR: q01((baseSty.shape.chestR || 0.34) * (1 + LP.sx * 0.7)),
-      bellyR: q01((baseSty.shape.bellyR || 0.27) * (1 + LP.sx * 0.9 - LP.sy * 0.4)),
+      chestR: q01((baseSty.shape.chestR || 0.34) * (1 + LP.sx * 0.88)), /* R5 sar-body deform ghula, gap nahi */
+      bellyR: q01((baseSty.shape.bellyR || 0.27) * (1 + LP.sx * 0.95 - LP.sy * 0.25)),
     })});
     const grp = srcBuild(pose, sty, env);
+    /* R5 JOINT BANDHA: gardan + kandha bridge — bolte/deform me sar-haath body se alag kabhi nahi */
+    { const jt = srcSolve(pose, new THREE.Vector3(0, 0, 1), sty.shape);
+      const skinM = new THREE.MeshStandardMaterial({color: 0xfff6ec, roughness: 0.6});
+      const neck = new THREE.Mesh(new THREE.SphereGeometry(0.24, 14, 10), skinM);
+      neck.position.copy(jt.chin).lerp(jt.head, 0.25); neck.scale.set(0.85, 1.25, 0.85); grp.add(neck);
+      const clothM = new THREE.MeshStandardMaterial({color: new THREE.Color(baseSty.stripeA || '#334'), roughness: 0.7});
+      for (const sh of [jt.shoulderR, jt.shoulderL]) {
+        const sb = new THREE.Mesh(new THREE.SphereGeometry(0.17, 12, 10), clothM);
+        sb.position.copy(sh); grp.add(sb); } }
     grp.add(srcExtras(c, pose, lag, env.cam));
     /* paseena: shock/pareshan +8f (zaid_physics), hold me jagah fixed */
     if (ctl && SWEAT_EXPR[ctl.expr] && age >= 8) {
@@ -3415,8 +3427,11 @@ function renderV10(f) {
     const f0v = starts[shot - 1] || 0, lenv = (starts[shot] || 313) - f0v;
     const u = clamp((f - f0v) / Math.max(16, lenv), 0, 1);
     const seg = (a, b) => { const x = clamp((u - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); };
-    const push = 0.12 * seg(0, 0.3) + 0.43 * seg(0.3, 0.52) + 0.15 * seg(0.52, 0.78) + 0.3 * seg(0.78, 1);
-    const str = (shot === 2 ? 0.075 : shot === 6 ? 0.06 : 0.04);
+    const cyc = clamp(lenv / Math.max(1, Math.round(lenv / 58)), 40, 70);
+    const uu = ((f - f0v) % cyc) / cyc;
+    const segU = (a, b) => { const x = clamp((uu - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); };
+    const push = segU(0.02, 0.32) * (1 - segU(0.5, 0.8)) + 0.35 * segU(0.8, 1); /* R5 closeup hold -> move out -> push */
+    const str = (shot === 2 ? 0.16 : shot === 6 ? 0.13 : 0.10);
     camP = camP.map((v, i) => v + (camL[i] - v) * str * push);
     camP[1] += Math.sin(u * Math.PI * 2) * 0.01;
     fov -= (shot === 2 ? 3 : 1.8) * push; }
@@ -4022,6 +4037,20 @@ function camBeat(f) {
   return {push, arc, u};
 }
 function camSet(p, l, fov, focusZ) {
+  /* R5 CONTINUOUS MULTI-SHOT: ek scene ek shot nahi — closeup hold -> move out
+     -> side angle push, har ~55-70f me naya shot, ghul kar (cut-jhatka nahi).
+     Subject bada/saaf: closeup me look chehre ki ore upar. */
+  { const cyc = Math.max(46, Math.min(72, CAM_LEN / Math.max(1, Math.round(CAM_LEN / 62))));
+    const lf = (CURF - CAM_F0) % cyc, u = lf / cyc;
+    const seg = (a, b) => { const x = clamp((u - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); };
+    const close = seg(0.02, 0.30) * (1 - seg(0.48, 0.78));      /* closeup hold beech me */
+    const out = seg(0.48, 0.78) * (1 - seg(0.92, 1.0));         /* move out */
+    const ang = seg(0.55, 0.95);                                 /* naya angle */
+    const dx0 = l[0]-p[0], dy0 = l[1]-p[1], dz0 = l[2]-p[2], d0 = Math.hypot(dx0,dz0)||1;
+    const k = close * 0.25 - out * 0.09;
+    p = [p[0] + dx0*k + (-dz0/d0) * ang * 0.38, p[1] + dy0*k*0.5 + close*0.10, p[2] + dz0*k + (dx0/d0) * ang * 0.38];
+    l = [l[0], l[1] + close * 0.22, l[2]];
+    fov -= close * 4; }
   const bt = camBeat(CURF), str = (HOOK_SHOTS[CAM_SHOT] || 1) * 0.055;
   const dx = l[0] - p[0], dy = l[1] - p[1], dz = l[2] - p[2];
   const dist = Math.hypot(dx, dy, dz) || 1;
@@ -4056,7 +4085,7 @@ function standChar(b, f, x, z, expr, yaw, gest = 0, talk = 0, baseY = 0.14) {
   b.c.group.visible = true; b.c.group.scale.set(1, 1, 1);
   b.c.group.position.set(x, baseY, z); b.c.group.rotation.y = yaw;
   poseStand(b.c, b.lc, f, 1.2);
-  const _off = Math.floor((b.phase || 0) * 17) % 90;
+  const _off = Math.floor((((b.c.__seed ?? 0.37) * 7919) % 1) * 90); /* R5 har ek apni acting ghadi */
   const raise = env3(f, f - ((f + _off) % 90), 4, 12, 6); /* R4 har ek apni acting ghadi */
   zSolveArm(b.c.armR, 1, 0.34, 0.10 + gest * (0.4 + 0.6 * raise), 1);
   zSolveArm(b.c.armL, -1, -0.29, -0.02 + gest * 0.5, 1);
@@ -4095,7 +4124,7 @@ function crowdAt(f, expr, cx, cz, spread = 1, jump = 0) {
     const e = (EXPRS[expr] || EXPRS.normal)[i % 5];
     const gest = role === 2 ? 0.12 : role === 4 ? 0.25 : 0.5 + (i % 3) * 0.22;
     standChar(b, f, x, z, e, 2.05 + 0.3 * Math.sin(i * 2.3) + 0.08 * Math.sin(f * 0.05 + i),
-      gest, talkPulse(f + i * 11, 0, 9999) * (role === 2 ? 0.25 : 0.9), 0.02 + hop);
+      gest * (0.55 + ((i * 37) % 10) / 12), talkPulse(f + i * 23, i * 31, 9999) * (role === 2 ? 0.2 : role === 3 ? 0.45 : 0.9), 0.02 + hop);
   });
 }
 function puffsAt(f, x, z, n = 20, col = 0.30) {
