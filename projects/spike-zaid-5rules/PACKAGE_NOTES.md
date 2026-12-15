@@ -1,0 +1,126 @@
+# spike-zaid-5rules — package notes (staged 2026-12-14)
+
+Abid order: "chat final me jo v10 video usme banao lekin character
+ye wala, har character iske hisab se iske source se bane ho" —
+v10 spike full film (wahi topic/background/scene/cars/camera/
+timeline/original voice/captions) lekin har character demo Zaid
+ke SOURCE system se, 5 animation rules (w2AM1ltiers) ke saath.
+Copy project hai; spike-zaid-v10bg aur chat-final files nahi chhede.
+Full film 60.23s, 1807 frames @30fps, native 720x1280.
+Plain three.js WEB scene: stock `.github/workflows/render.yml` +
+`engine/render.mjs`. NO new workflow. Browser uploads only.
+Parent GitHub upload karega — ye package sirf staged hai.
+Root render.json staging me NAHI chhua gaya.
+
+## Manifest
+`render-spike-zaid-5rules.json` (bundle ke andar; upload time par
+parent isko root `render.json` par copy kare, browser editor,
+sabse aakhir me):
+{"chunks":24,"fps":30,"project":"spike-zaid-5rules","run":"1",
+ "title":"Spike Zaid 5 Rules","total_frames":1807}
+Audio: `audio/mix.ogg` + `audio/mix.ogg.b64` v10bg wala hi
+(original voice + synth SFX, 60.24s, -13.8 LUFS); finish.sh
+.b64 decode karke mux, loudnorm -14. Manifest me audio_url khaali.
+
+## Character: demo Zaid SOURCE system (har character)
+`web/lib/zaid-source.js` = winklore kit char2 + candidates +
+zaid_faces ka verbatim esbuild bundle (three external):
+buildCharacter (bean torso, painted clothes texture, ink stroke
+limbs, ball hands, hook feet, ink-ring head, camera face layer),
+zaidExtras (mohawk strip, chashma maathe par, chaandi chain+
+pendant), ZAID_STYLE, ZAID_FACES.
+Adapter (index.html `syncSourceChars`): purana rig sirf pose
+chalata hai (grip/gait/seat waisa hi), har frame rig joints se
+Pose3 padh kar source character banta hai — bilkul demo
+(ZaidRules.tsx) ki tarah. Hero = zaidExtras exact. Cast sab isi
+system se apna shape/rang/identity: police (safed topi+vest),
+chief (moonchh, bhari), gunda (mohawk+chain), taxi driver (cap+
+moonchh), passenger, public, kid. Naap D=0.5m, kad ~3.74D.
+Purana canvas-face/capsule visual band (inner.visible=false).
+
+## 5 rules (reference w2AM1ltiers)
+1. Har frame naya pose moves me (gait/grip/camera pure function),
+   motion blur nahi.
+2. Snap: `snap5()` ZaidRules.tsx wala exact — move ka 65% pehle
+   5 frame, settle 12f. env3 acting envelope ab snap in/out hai.
+3. Dead still: khada/baitha character bilkul ruka — saans, sway,
+   blink, pendant drift, gaze-ghoomna sab band. Pendant sirf
+   expr-snap par hilta hai, hold me frozen.
+4. Face step: expr change 1 frame me, 0 transition, blink nahi.
+   Shock 1f, sweat +8f.
+5. Cut word par: har shot start nearest caption word frame par
+   shift kiya (pehle median offset 2.5f/83ms, ab 0f sab 32 shots).
+   Shot content/SFX beats absolute frame par waisi hi; sirf cut
+   frame badla (max shift 9f, S07 280->271).
+Physics locks barkarar: planted feet, grip steering bandha,
+spike chest se pehle rukta hai, floating/clipping nahi (proof
+frames me eye-check).
+
+## Checks (2026-12-14, local headless proof)
+- snap5: f+0..5 = 0/23/42/55/62/65%, f+12 = 100%.
+- Dead still: chief+gunda pose hash f790 == f800 (identical);
+  moving hero f45 != f46.
+- Cut-vs-word: 32/32 shots offset 0 frame.
+- Grep purana character system: 0 (sirf "cartoon" shabd path me).
+- Har file <25MB; kul 41 files, ~92MB.
+- Proof frames: f45 interior, f240 checkpoint, f300 taxi/buckle,
+  f700 spike, f760 police, f785 office, f850 crowd, f1000 counter,
+  f1240 airbag, f1500 taxi driver, f1700 phone.
+  Strip: your_files/spike-zaid-5rules-2026-12-14/proof-strip.jpg
+- Local frame ~10-20s (SwiftShader, source character har frame
+  banta hai); GitHub 24 chunk parallel me hoga.
+
+## Director fix (2026-12-15, Abid order: steering direction sahi karo)
+Root cause: spikeGrp origin car origin (0,0,0) par tha, children
+absolute coords par — shot 12 scale 1.18 spike ko hub se upar
+utha deta tha (f700 flange wheel ke upar). Fix:
+- spikeGrp origin = asal GLB hub centre WC (0.408, 0.887, 0.580);
+  children axis-relative; scale ab hub se grow karta hai, kabhi
+  displace nahi. Reveal scale 1.18 hataya.
+- WHEEL_AXIS = asal column direction (0, 0.443, -0.897)
+  (column node -> hub naap); rim radius 0.170 (GLB bbox).
+  Spike len 0.34, base flange chhota (r 0.055) hub par.
+- Grip baahen cross thi (armR->gripL) — uncross; source haath
+  seedha rim point par bandha (sync override), fist sprite band.
+- Seat squash y0.80 khatm: uniform scale 0.76 + neeche seat
+  (hips 0.36), turn -0.12 (chest spike line par). Mohawk roof
+  ke neeche. Shot 2 camera frontal/neeche — roof line upar.
+- Glasses lens 0.34x0.22 -> 0.24x0.15 (kaala bar nahi).
+- Police/taxi cap peak: mota tilted peak (aage-neeche), patti nahi.
+- Back-of-head: baal/cap-back mass har character + hero par.
+- Office: chief/desk align, headW 0.96->0.90, camera paas;
+  asal wajah parked car x8.7 z6.5 chief ke peeche thi — z17.5
+  par hatayi; traffic office shot me hide.
+Checks (window.__directorChecks, local proof 2026-12-15):
+- spike axis vs column axis angle = 0.00 deg; base offset hub
+  se = 0.000 m (har driver shot, ek hi construction).
+- tip-to-chest (car-local chest centre) = 0.275 m gap, positive.
+- grip hand-to-rim error: f45 = 0.009 m, f1240 = 0.000 m.
+- character top Y f45 = 1.361 m, roof bahari ~1.43 m,
+  clearance ~+0.07 m (mohawk roof ke neeche).
+- Proof: your_files/spike-zaid-5rules-2026-12-14/fixed/
+  f0045 f0240 f0700 f0760 f0785 f0850 f1240 f1500 +
+  proof-strip-fixed.jpg. Har frame eye-check kiya.
+- FILE_LIST match (41 files), har file <25MB, root render.json
+  untouched (2026-12-05 wala hi).
+
+## Kamzori (sach, director fix ke baad)
+- Peeche/side se face oval ab bhi safed padhta hai (source
+  face-layer camera-bias); baal/mohawk/cap rim identity deta
+  hai par poora back-head nahi banta. Camera-cover wala tareeka
+  aazmaya — 3/4 view me face dhak deta tha, isliye hataya.
+- Taxi/police moonchh closeup me halki padhti hai.
+- Spike tip upper-chest/neck junction ki taraf padhta hai
+  (column axis asal hai; cartoon chest hub se neeche hai) —
+  gap saaf hai, penetration nahi, line hub->tip->chest ek hai.
+- Baitha character uniform 0.76 scale par hai (squash nahi,
+  par khade character se chhota padhta hai car ke andar).
+
+## Finish chain (parent, browser se)
+1. `projects/spike-zaid-5rules/` browser web-UI upload.
+   UPLOAD COMPLETENESS GATE: repo list FILE_LIST.txt se diff.
+2. Manifest root `render.json` par copy (sabse aakhir me).
+   Push par render.yml: 24 chunk -> finish -> release
+   `render-spike-zaid-5rules-<run#>` me `Spike-Zaid-5-Rules.mp4`.
+3. Run final status usi session me padho; loudnorm verify karo.
+Abid verdict pending — pass nahi mana gaya.
