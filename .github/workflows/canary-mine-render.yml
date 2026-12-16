@@ -1,0 +1,31 @@
+name: canary-mine
+on: workflow_dispatch
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract bundle
+        run: tar xzf canary-mine-package.tar.gz
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg && ffmpeg -version | head -1
+      - name: Install
+        working-directory: templates/threejs_film
+        run: |
+          npm install --no-audit --no-fund
+          npx playwright install --with-deps chromium
+      - name: Plan check
+        run: python3 tools/film_plan.py check episodes/canary-mine/film.json
+      - name: Render film with voice
+        run: node templates/threejs_film/render_local.mjs episodes/canary-mine/film.json --animatic --scale 1
+      - name: Rename output
+        run: cp episodes/canary-mine/out/animatic.mp4 canary-mine.mp4
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: canary-mine
+          path: canary-mine.mp4
