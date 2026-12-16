@@ -1,0 +1,32 @@
+name: target-fixation-v5-sharp-60fps
+on: workflow_dispatch
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract bundle
+        run: tar xzf target-fixation-v5-package.tar.gz
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - name: Install
+        working-directory: templates/threejs_film
+        run: |
+          npm install --no-audit --no-fund
+          npx playwright install --with-deps chromium
+      - name: Plan check
+        run: python3 tools/film_plan.py check episodes/target-fixation-tree/film.json
+      - name: Render 5s demo 60fps
+        run: |
+          F=$(python3 -c "print(','.join(map(str,range(300))))")
+          node templates/threejs_film/render_local.mjs episodes/target-fixation-tree/film.json --frames $F --scale 0.5 --stills-dir demo-frames
+          ffmpeg -y -v error -framerate 60 -i demo-frames/f_%05d.png -i episodes/target-fixation-tree/voice/voice.mp3 -t 5 -map 0:v -map 1:a -c:v libx264 -crf 17 -pix_fmt yuv420p -r 60 -c:a aac -shortest v5-5s-demo-60fps.mp4
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: target-fixation-v5-demo
+          path: v5-5s-demo-60fps.mp4
