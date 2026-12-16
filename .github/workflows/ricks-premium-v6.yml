@@ -1,0 +1,132 @@
+name: Ricks Premium V6 HDRI Blender Render
+
+# FINAL (Abid 2026-12-16): V5 physics + Poly Haven FULL 4K HDRI.
+# Push-triggered: pushing projects/ricks-premium-v6/** or this workflow
+# starts the render. 12 matrix jobs x 50 frames = 600 frames, 24fps,
+# 720x1280 Cycles, finish assembles MP4 with captions + audio at
+# -14 LUFS and publishes Release ricks-premium-v6-<run_number>.
+# HDRI (20.7MB) connector push limit se bada hai, isliye workflow use
+# Poly Haven se seedha download karke sha256 verify karta hai.
+
+on:
+  push:
+    paths:
+      - "projects/ricks-premium-v6/**"
+      - ".github/workflows/ricks-premium-v6.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        chunk: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+      fail-fast: false
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cache Blender tarball
+        uses: actions/cache@v4
+        with:
+          path: blender.tar.xz
+          key: blender-4.2.3-linux-x64
+      - name: Cache Blender 4.2.3 (extracted dir)
+        uses: actions/cache@v4
+        with:
+          path: blender-4.2.3-linux-x64
+          key: blender-4.2.3-linux-x64-extracted-v1
+      - name: Download + extract Blender 4.2.3
+        run: |
+          if [ -x blender-4.2.3-linux-x64/blender ]; then
+            echo "Extracted Blender restored from cache."
+          else
+            if [ ! -f blender.tar.xz ]; then
+              curl -L --retry 3 -o blender.tar.xz "https://download.blender.org/release/Blender4.2/blender-4.2.3-linux-x64.tar.xz" \
+                || curl -L --retry 3 -o blender.tar.xz "https://mirrors.ocf.berkeley.edu/blender/release/Blender4.2/blender-4.2.3-linux-x64.tar.xz" \
+                || curl -L --retry 3 -o blender.tar.xz "https://ftp.nluug.nl/pub/graphics/blender/release/Blender4.2/blender-4.2.3-linux-x64.tar.xz"
+            fi
+            tar -xJf blender.tar.xz
+          fi
+          ./blender-4.2.3-linux-x64/blender --version
+      - name: Decode base64 assets (connector push is UTF-8 only)
+        run: |
+          python3 - <<'PYEOF'
+          import base64, glob
+          for p in glob.glob("projects/ricks-premium-v6/**/*.b64", recursive=True):
+              open(p[:-4], "wb").write(base64.b64decode(open(p).read()))
+          print("decoded", len(glob.glob("projects/ricks-premium-v6/**/*.b64", recursive=True)))
+          PYEOF
+      - name: Download Poly Haven FULL 4K HDRI (CC0) + verify sha256
+        run: |
+          mkdir -p projects/ricks-premium-v6/assets/hdri
+          curl -L --retry 3 -o projects/ricks-premium-v6/assets/hdri/kloofendal_48d_partly_cloudy_puresky_4k.hdr \
+            "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/4k/kloofendal_48d_partly_cloudy_puresky_4k.hdr"
+          echo "3061c00a16ecae748e84fd6c44c04804f539c118bb66325db858bad87b11bf88  projects/ricks-premium-v6/assets/hdri/kloofendal_48d_partly_cloudy_puresky_4k.hdr" | sha256sum -c -
+          ls -lh projects/ricks-premium-v6/assets/hdri/
+      - name: Build scene (bpy, deterministic, V5 physics + HDRI)
+        run: |
+          SAVE_BLEND=1 PROJECT_DIR=$PWD/projects/ricks-premium-v6 RESX=720 SAMPLES=24 \
+            ./blender-4.2.3-linux-x64/blender -b --factory-startup -noaudio \
+            --python projects/ricks-premium-v6/build_scene_v6.py
+          ls -lh projects/ricks-premium-v6/scene_v6.blend
+      - name: Render chunk ${{ matrix.chunk }}
+        run: |
+          START=$(( ${{ matrix.chunk }} * 50 + 1 ))
+          END=$(( (${{ matrix.chunk }} + 1) * 50 ))
+          if [ $END -gt 600 ]; then END=600; fi
+          echo "frames $START-$END"
+          mkdir -p frames
+          time ./blender-4.2.3-linux-x64/blender -b projects/ricks-premium-v6/scene_v6.blend \
+            -o frames/f_#### -s $START -e $END -a
+          echo "frames rendered: $(ls frames/*.png | wc -l)"
+          GOT=$(ls frames/*.png | wc -l)
+          test "$GOT" = "50"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ricks-v6-frames-${{ matrix.chunk }}
+          path: frames/*.png
+          retention-days: 1
+
+  finish:
+    needs: render
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ricks-v6-frames-*
+          merge-multiple: true
+          path: frames
+      - name: Decode audio
+        run: base64 -d projects/ricks-premium-v6/audio_v2.ogg.b64 > audio_v2.ogg
+      - name: Assemble MP4 + captions + QA + Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "frames downloaded: $(ls frames/*.png | wc -l)"
+          test "$(ls frames/*.png | wc -l)" = "600"
+          if ! command -v ffmpeg >/dev/null 2>&1; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-dejavu-core || true
+          fi
+          ffmpeg -version | head -1
+          mkdir -p out
+          ffmpeg -v error -y -framerate 24 -i frames/f_%04d.png \
+            -i audio_v2.ogg \
+            -map 0:v:0 -map 1:a:0 \
+            -vf "subtitles=projects/ricks-premium-v6/captions.ass" \
+            -af "loudnorm=I=-14:TP=-1.5:LRA=11" \
+            -c:v libx264 -preset slow -crf 17 -pix_fmt yuv420p \
+            -c:a aac -b:a 192k -shortest -movflags +faststart \
+            "out/Ricks-Premium-V6-HDRI.mp4"
+          ffprobe -v error -show_entries format=duration \
+            -show_entries stream=width,height,r_frame_rate \
+            -of default=noprint_wrappers=1 "out/Ricks-Premium-V6-HDRI.mp4"
+          ffmpeg -i "out/Ricks-Premium-V6-HDRI.mp4" -af ebur128 -f null - 2>&1 | grep -E "^\s+I:" | tail -1
+          ffmpeg -v error -y -i "out/Ricks-Premium-V6-HDRI.mp4" \
+            -vf "fps=1,scale=180:320,tile=5x5" -frames:v 1 out/qa_sheet.jpg
+          ls -la out/
+          TAG="ricks-premium-v6-${{ github.run_number }}"
+          gh release create "$TAG" out/Ricks-Premium-V6-HDRI.mp4 out/qa_sheet.jpg \
+            --title "Ricks Premium V6 HDRI (Blender run ${{ github.run_number }})" \
+            --notes "V5 physics + Poly Haven full 4K HDRI (kloofendal_48d_partly_cloudy_puresky, CC0). Blender 4.2 Cycles: 600 frames @24fps 720x1280 in 12 parallel chunks, assembled on GitHub Actions."
