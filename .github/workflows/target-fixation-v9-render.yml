@@ -1,0 +1,67 @@
+name: target-fixation-v9-final-60fps
+on: workflow_dispatch
+jobs:
+  render-chunks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        chunk: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract bundle
+        run: tar xzf target-fixation-v9-package.tar.gz
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - name: Install
+        working-directory: templates/threejs_film
+        run: |
+          npm install --no-audit --no-fund
+          npx playwright install --with-deps chromium
+      - name: Plan check
+        if: matrix.chunk == 0
+        run: python3 tools/film_plan.py check episodes/target-fixation-v9angles/film.json
+      - name: Render chunk frames scale 1
+        run: |
+          START=$(( ${{ matrix.chunk }} * 300 ))
+          END=$(( START + 299 ))
+          if [ $END -gt 3594 ]; then END=3594; fi
+          F=$(python3 -c "print(','.join(map(str,range($START,$END+1))))")
+          node templates/threejs_film/render_local.mjs episodes/target-fixation-v9angles/film.json --frames $F --scale 1 --stills-dir chunk-frames
+          ls chunk-frames | wc -l
+          tar czf chunk-${{ matrix.chunk }}.tar.gz chunk-frames
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: v9-chunk-${{ matrix.chunk }}
+          path: chunk-${{ matrix.chunk }}.tar.gz
+  merge:
+    needs: render-chunks
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract bundle for voice
+        run: tar xzf target-fixation-v9-package.tar.gz
+      - name: Install ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: v9-chunk-*
+          merge-multiple: true
+      - name: Join frames and mux voice
+        run: |
+          mkdir -p all-frames
+          for c in chunk-*.tar.gz; do tar xzf $c -C /tmp; cp /tmp/chunk-frames/*.png all-frames/; rm -rf /tmp/chunk-frames; done
+          ls all-frames | wc -l
+          ffmpeg -y -v error -framerate 60 -i all-frames/f_%05d.png -i episodes/target-fixation-v9angles/voice/voice.mp3 -map 0:v -map 1:a -c:v libx264 -crf 17 -pix_fmt yuv420p -r 60 -c:a aac -shortest target-fixation-v9-final.mp4
+          ffprobe -v error -show_entries format=duration -show_entries stream=codec_type,width,height,r_frame_rate -of default=nw=1 target-fixation-v9-final.mp4
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: target-fixation-v9-final
+          path: target-fixation-v9-final.mp4
