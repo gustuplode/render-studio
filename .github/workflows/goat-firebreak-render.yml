@@ -22,8 +22,7 @@ jobs:
         run: |
           npm install --no-audit --no-fund
           npx playwright install --with-deps chromium
-      - name: Plan check
-        if: matrix.chunk == 0
+      - name: Plan check (every chunk - bakes camera_baked.json)
         run: python3 tools/film_plan.py check episodes/goat-firebreak/film.json
       - name: Render chunk
         run: |
