@@ -28,10 +28,12 @@ jobs:
         run: |
           RANGES=("0-512" "513-1025" "1026-1538" "1539-2049")
           node templates/threejs_film/render_local.mjs episodes/goat-firebreak/film.json --animatic --scale 1 --range ${RANGES[${{ matrix.chunk }}]} --no-voice --out chunk-${{ matrix.chunk }}.mp4
+          ls -la chunk-${{ matrix.chunk }}.mp4
       - uses: actions/upload-artifact@v4
         with:
           name: goat-chunk-${{ matrix.chunk }}
           path: chunk-${{ matrix.chunk }}.mp4
+          if-no-files-found: error
   merge:
     needs: render
     runs-on: ubuntu-latest
@@ -55,3 +57,4 @@ jobs:
         with:
           name: goat-firebreak
           path: goat-firebreak.mp4
+          if-no-files-found: error
